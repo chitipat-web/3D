@@ -1,7 +1,7 @@
 // Checks of the circuit's hills and banked corners, and what they do to a bike.
 //   node tools/check-track.mjs
-import { Track, RideSim, STOCK, ROAD_HALF, WALL } from '../src/ride-physics.js';
-import { VERGE, country, shoulder } from '../src/ride-ground.js';
+import { Track, RideSim, STOCK, ROAD_HALF } from '../src/ride-physics.js';
+import { REACH, WALL, bedEnd, bedStart, country, footing, shoulder } from '../src/ride-ground.js';
 
 const fails = [];
 const check = (name, value, lo, hi, unit = '') => {
@@ -13,9 +13,9 @@ const t = new Track();
 const max = (a) => a.reduce((m, v) => Math.max(m, v), -Infinity);
 const min = (a) => a.reduce((m, v) => Math.min(m, v), Infinity);
 
-check('highest above the lowest point', max(t.h) - min(t.h), 12, 40, ' m');
-check('steepest climb', max(t.climb) * 100, 3, 8, ' %');
-check('steepest way down', -min(t.climb) * 100, 3, 8, ' %');
+check('highest above the lowest point', max(t.h) - min(t.h), 25, 45, ' m');
+check('steepest climb', max(t.climb) * 100, 6, 11, ' %');
+check('steepest way down', -min(t.climb) * 100, 6, 11, ' %');
 check('sharpest crest', -1 / min(t.hollow), 700, 4000, ' m radius');
 check('deepest dip', 1 / max(t.hollow), 700, 4000, ' m radius');
 check('level by the stands', max([...Array(76).keys()].map((i) => Math.abs(t.h[t.at(i - 38)]))), 0, 0.03, ' m');
@@ -28,13 +28,13 @@ t.k.forEach((k, i) => {
   help = Math.max(help, Math.abs(t.bank[i]));
 });
 check('tight corners banked the wrong way', wrong, 0, 0, ' samples');
-check('steepest banking', help * 100, 3, 8, ' %');
+check('steepest banking', help * 100, 5, 10, ' %');
 
 // one smooth surface: the bike's height is the mesh's, without steps
 let step = 0;
 let gap = 0;
 let slope = 0;
-for (let i = 0; i < t.n; i++) for (const off of [-WALL + 1, -ROAD_HALF, 0, ROAD_HALF, WALL - 1]) {
+for (let i = 0; i < t.n; i++) for (const off of [1 - t.wall(i, -1), -ROAD_HALF, 0, ROAD_HALF, t.wall(i, 1) - 1]) {
   const [x0, z0] = t.point(i, off);
   const [x1, z1] = t.point(i + 1, off);
   let last = null;
@@ -51,18 +51,64 @@ for (let i = 0; i < t.n; i++) for (const off of [-WALL + 1, -ROAD_HALF, 0, ROAD_
 }
 check('bike above or below the road as drawn', gap, 0, 0.002, ' m');
 check('largest step in 20 cm', step, 0, 0.02, ' m');
-check('largest change of slope in 20 cm', slope * 100, 0, 0.3, ' %');
+check('largest change of slope in 20 cm', slope * 100, 0, 0.4, ' %');
 
 // the shoulder runs into the country round it
 let edge = 0;
 let steep = 0;
 for (let i = 0; i < t.n; i += 5) for (const s of [-1, 1]) {
-  const [x, z] = t.point(i, s * VERGE);
-  edge = Math.max(edge, Math.abs(shoulder(t, i, s * VERGE) - country(t, x, z).y));
-  for (let d = 6; d < VERGE; d += 2) steep = Math.max(steep, Math.abs(shoulder(t, i, s * (d + 2)) - shoulder(t, i, s * d)) / 2);
+  const far = t.wall(i, s) + REACH;
+  const [x, z] = t.point(i, s * far);
+  edge = Math.max(edge, Math.abs(shoulder(t, i, s * far) - country(t, x, z).y));
+  for (let d = 6; d < far; d += 2) steep = Math.max(steep, Math.abs(shoulder(t, i, s * (d + 2)) - shoulder(t, i, s * d)) / 2);
 }
 check('shoulder meets the grass', edge, 0, 0.001, ' m');
 check('steepest shoulder', steep * 100, 0, 25, ' %');
+
+// barriers: never on the road, further back outside corners, in smooth lines
+{
+  const both = [...t.edge.l, ...t.edge.r];
+  check('barrier nearest to the road', min(both), ROAD_HALF + 3, WALL, ' m');
+  check('sharpest turn of the barrier line', max([t.edge.l, t.edge.r].flatMap((e) => [...e].map((v, i) => Math.abs(e[t.at(i + 1)] - v) / t.step))), 0, 0.6);
+  check('least run-off outside a corner', min(t.corners.map((c) => max(Array.from({ length: c.b - c.a }, (_, j) => t.wall(c.a + j, c.out))))), 20, 40, ' m');
+  // behind the barrier there is room before the next part of the circuit
+  let room = Infinity;
+  for (let i = 0; i < t.n; i += 3) for (const s of [-1, 1]) {
+    const [x, z] = t.point(i, s * t.wall(i, s));
+    for (let j = 45; j < t.n - 45; j += 3) {
+      const o = t.at(i + j);
+      const d = Math.hypot(t.x[o] - x, t.z[o] - z);
+      if (d < 60) room = Math.min(room, d - t.wall(o, (x - t.x[o]) * Math.sin(t.yaw[o]) + (z - t.z[o]) * Math.cos(t.yaw[o])));
+    }
+  }
+  check('room between two barriers', room, 12, 1e4, ' m');
+  const on = (i, off) => footing(t, { i: t.at(i), off });
+  const wrongs = t.corners.filter((c) => {
+    const i = (c.a + c.b) >> 1;
+    return on(i, 0) !== 'road' || on(i, c.out * 6.5) !== 'kerb' || on(i, c.out * (bedStart(c, i) + 1)) !== c.kind || on(i, c.out * (bedEnd(t, c, i) - 1)) !== c.kind || on(i, -c.out * 9) !== 'grass';
+  });
+  check('corners without kerb, bed or grass where they belong', wrongs.length, 0, 0);
+}
+
+// rolling to a stop from 25 m/s without touching the brakes
+{
+  const reach = (kind) => {
+    const c = t.corners.find((q) => q.kind === (kind === 'gravel' ? 'gravel' : 'paved'));
+    const s = new RideSim(t, STOCK, false);
+    s.reset((c.a + c.b) >> 1);
+    let [x, v] = [0, 25];
+    for (; v > 0.5 && x < 2000; x += v / 120) {
+      Object.assign(s, { ground: kind, off: kind !== 'paved' });
+      s.v = v;
+      v -= (s.drag(v) + s.soft(v)) / 120;
+    }
+    return x;
+  };
+  const [gravel, grass, paved] = ['gravel', 'grass', 'paved'].map(reach);
+  check('rolls from 90 km/h in gravel', gravel, 40, 110, ' m');
+  check('  on grass', grass / gravel, 1.3, 5, ' times as far');
+  check('  on tarmac', paved / grass, 1.3, 40, ' times as far');
+}
 
 // a bike rolling without power gains what the hill gives, and stands still on it
 {
@@ -100,7 +146,7 @@ for (const real of [false, true]) {
     if (s.fall) falls++;
   }
   const name = real ? 'realistic' : 'easy';
-  check(`${name}: least weight on the tyres`, lo, 0.7, 0.95);
+  check(`${name}: least weight on the tyres`, lo, 0.65, 0.95);
   check(`${name}: most`, hi, 1.05, 1.3);
   check(`${name}: falls`, falls, 0, 0);
 }

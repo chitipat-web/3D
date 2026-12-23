@@ -2,7 +2,7 @@
 // riding model (src/ride-physics.js), and runs the cameras, controls and HUD.
 import * as THREE from 'three';
 import { FA, RA, SD, PIVOT, R_FRONT, R_REAR, steerAt } from './layout.js';
-import { Track, RideSim, keySteer, WALL, STOCK } from './ride-physics.js';
+import { Track, RideSim, keySteer, STOCK } from './ride-physics.js';
 import { tune, setupKey, pilotLap } from './tuning.js';
 import { LapPath } from './ghost-path.js';
 import { Ghost } from './ghost.js';
@@ -21,12 +21,12 @@ const RIDER_LIFT = { chase: 0.5, both: 0.5, side: 0.16, front: 0.16, rider: 0 };
 const CAMERA_NAMES = { chase: 'ตามหลัง', both: 'สองคัน', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่' };
 const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Controls'];
 const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
-const LAPS = 'zx6r-ride-laps-3'; // best laps, one for each mode and set of accessories
+const LAPS = 'zx6r-ride-laps-4'; // best laps, one for each mode and set of accessories
 const MODE = 'zx6r-ride-mode'; // 'real' or 'easy'
-// Records from before the circuit had hills, and from before the engine and
-// brakes were fitted to road tests: only shown, not raced against.
-const FLAT_LAPS = 'zx6r-ride-laps-2';
-const OLD_LAPS = 'zx6r-ride-laps';
+// Records from before the circuit was rebuilt, from before it had hills, and
+// from before the engine and brakes were fitted to road tests: only shown, not
+// raced against. Oldest first.
+const OLD_LAPS = ['zx6r-ride-laps', 'zx6r-ride-laps-2', 'zx6r-ride-laps-3'];
 const OLD_BEST = 'zx6r-ride-best';
 const CROWN = { f: 0.0664, r: 0.104 }; // radius of each tyre's crown
 // whose lap the ghost rides
@@ -45,6 +45,7 @@ const FALLS = {
   over: ['รถคว่ำไปข้างหน้า', 'เบรกหน้าแรงจนล้อหลังลอย'],
   lock: ['ล้อหน้าล็อก', 'เบรกสุดแรงโดยไม่มี ABS'],
   grass: ['ลื่นบนหญ้า', 'หญ้ายึดยางได้ไม่ถึงครึ่งของถนน'],
+  gravel: ['ล้มในบ่อกรวด', 'กรวดนิ่ม ล้อจมและยึดได้น้อย'],
   wall: ['ชนแบริเออร์', 'หลุดโค้งเพราะเข้าเร็วเกินไป'],
 };
 
@@ -122,7 +123,7 @@ export class Ride {
       const saved = JSON.parse(localStorage.getItem(LAPS));
       if (saved && typeof saved === 'object') for (const [k, v] of Object.entries(saved)) if (v && v.t > 0) this.laps[k] = { t: +v.t, s: Array.isArray(v.s) ? v.s : null, o: Array.isArray(v.o) ? v.o : null, lead: +v.lead || 0 };
       this.sim.real = localStorage.getItem(MODE) !== 'easy';
-      for (const name of [OLD_LAPS, FLAT_LAPS]) {
+      for (const name of OLD_LAPS) {
         const old = JSON.parse(localStorage.getItem(name));
         if (old && typeof old === 'object') for (const [k, v] of Object.entries(old)) if (v && v.t > 0) this.old[k] = +v.t;
       }
@@ -760,7 +761,7 @@ export class Ride {
   // keeps a place d metres inside the barrier; true if it had to
   #fence(p, d) {
     const spot = this.track.locate(p.x, p.z, this.sim.pos.i);
-    const over = Math.abs(spot.off) - (WALL - d);
+    const over = Math.abs(spot.off) - (this.track.wall(spot.i, spot.off) - d);
     if (over <= 0) return false;
     p.x -= Math.sin(spot.yaw) * Math.sign(spot.off) * over;
     p.z -= Math.cos(spot.yaw) * Math.sign(spot.off) * over;
@@ -785,17 +786,17 @@ export class Ride {
     if (fall) {
       if (fall.t > fall.air && v > 1) {
         const p = at(Math.random() - 0.5, fall.side * 0.36);
-        if (sim.off) effects.rub('bike', p, vel, 1, true, dt);
+        if (sim.off) effects.rub('bike', p, vel, 1, sim.ground, dt);
         else effects.scrape(p, vel, dt);
         scrape = clamp(v / 18, 0, 1) * (sim.off ? 0.35 : 1);
       }
-      if (this.tumble?.sliding && this.withRider) effects.rub('body', tmp.copy(this.tumble.pos).setY(this.#ground(this.tumble.pos.x, this.tumble.pos.z)), tmp2.copy(this.tumble.v), 0.35, sim.off, dt);
-    } else if (sim.off && v > 5) effects.rub('dust', at(RA.x, 0), vel, clamp(v / 25, 0.2, 0.8), true, dt);
+      if (this.tumble?.sliding && this.withRider) effects.rub('body', tmp.copy(this.tumble.pos).setY(this.#ground(this.tumble.pos.x, this.tumble.pos.z)), tmp2.copy(this.tumble.v), 0.35, sim.ground, dt);
+    } else if (sim.off && v > 5) effects.rub('dust', at(RA.x, 0), vel, clamp(v / 25, 0.2, 0.8), sim.ground, dt);
     else if (sim.real && v > 3) {
       const rear = clamp(Math.abs(L.slide) * 4 + (L.use.r - 1) * 3, 0, 1);
       const front = clamp(L.locked * 6 + (L.wash - 0.3) * 1.2, 0, 1);
-      if (rear > 0.12) effects.rub('rear', at(RA.x, 0), vel, rear, false, dt);
-      if (front > 0.12) effects.rub('front', at(FA.x, 0), vel, front, false, dt);
+      if (rear > 0.12) effects.rub('rear', at(RA.x, 0), vel, rear, 'road', dt);
+      if (front > 0.12) effects.rub('front', at(FA.x, 0), vel, front, 'road', dt);
       squeal = Math.max(rear, front, clamp((Math.max(L.use.f, L.use.r) - 0.9) * 2.5, 0, 0.3));
     }
     const { height } = this.renderer.domElement;
@@ -929,7 +930,7 @@ export class Ride {
       onRoad(pos);
       // stay on this side of the barrier
       const spot = this.track.locate(pos.x, pos.z, sim.pos.i);
-      const over = Math.abs(spot.off) - (WALL - 0.75);
+      const over = Math.abs(spot.off) - (this.track.wall(spot.i, spot.off) - 0.75);
       if (over > 0) pos.addScaledVector(right(spot.yaw), -Math.sign(spot.off) * over);
       pos.y = Math.max(this.#ground(pos.x, pos.z) + 0.16, pos.y);
       if (!calm && (this.view === 'chase' || (this.view === 'both' && !this.facing))) {
@@ -1029,9 +1030,12 @@ export class Ride {
       // large one at once
       const over = this.ghostTime + dt - now - (this.wasOn ? this.ghostLap.t : 0);
       this.slip = Math.abs(over) < 0.8 ? over : 0;
+      // still to come to the line itself, it is at the end of its last lap
+      this.tail = this.slip < 0 && this.wasOn ? this.ghostLap : null;
       if (!this.slip) ghost.restart();
     } else if (lap !== this.ghostLap || this.ghostTime === null || !dt) {
       this.slip = 0;
+      this.tail = null;
       ghost.restart();
     }
     if (now !== null) {
@@ -1045,7 +1049,7 @@ export class Ride {
       this.them.style.fill = $('#ride-near').style.color = GHOSTS[who].tint;
     }
     const t = this.ghostTime;
-    const p = t === null ? null : path.at(t);
+    const p = t === null ? null : t < 0 && this.tail ? this.paths.get(this.tail).at(this.tail.t + t) : path.at(t);
     // past its own finish it fades away
     const want = !on || !p ? 0 : 1 - smoothstep(t, lap.t + 0.7, lap.t + 1.7);
     ghost.update(p, sim, this.camera, want, dt);

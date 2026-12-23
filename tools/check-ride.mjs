@@ -1,6 +1,7 @@
 // Checks of the riding model: road shape, acceleration, top speed, braking,
 // and laps on autopilot.  node tools/check-ride.mjs
-import { Track, RideSim, keySteer, ROAD_HALF, WALL } from '../src/ride-physics.js';
+import { Track, RideSim, keySteer, ROAD_HALF } from '../src/ride-physics.js';
+import { WALL } from '../src/ride-ground.js';
 
 const fails = [];
 const check = (name, value, lo, hi, unit = '') => {
@@ -109,7 +110,7 @@ const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 for (let i = 0; i < 60 * 180; i++) {
   if (i % 40 === 0) c.input = { throttle: rnd() < 0.85 ? 1 : 0, brake: rnd() < 0.12 ? 1 : 0, steer: rnd() * 2.4 - 1.2 };
   c.step(1 / 60);
-  if (!(Math.abs(c.pos.off) <= WALL) || !Number.isFinite(c.x + c.v + c.lean + c.front.x + c.rear.x)) out++;
+  if (!(Math.abs(c.pos.off) <= t.wall(c.pos.i, c.pos.off)) || !Number.isFinite(c.x + c.v + c.lean + c.front.x + c.rear.x)) out++;
 }
 check('careless rider outside the walls', out, 0, 0);
 console.log(fails.length ? `${fails.length} FAILED: ${fails.join(', ')}` : 'ride OK');

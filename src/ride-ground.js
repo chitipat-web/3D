@@ -7,12 +7,16 @@ const smooth = (t) => t * t * (3 - 2 * t);
 const ease = (v, a, b) => smooth(clamp((v - a) / (b - a), 0, 1));
 
 // metres along the lap -> height. Level past the stands, a rise before the
-// first corner, down into the valley, a climb to the far side and back.
-const PROFILE = [[0, 0], [150, 0], [230, 1.5], [285, 1.7], [365, -1.2], [470, -6.6], [590, -11], [710, -13.4], [820, -13.4], [930, -11], [1040, -5.6], [1150, 0.6], [1260, 5], [1360, 6.6], [1450, 5.6], [1560, 1.4], [1690, -4.6], [1790, -7], [1880, -6.6], [1990, -3], [2100, 1.2], [2190, 2.8], [2290, 1.6], [2400, -1.6], [2490, -2.6], [2590, -1.7], [2700, -0.2], [2790, 0]];
-const STEEPEST = 0.055; // how far a tight corner is banked, rise over run
-const LEVEL = [[1770, 1860, 0.15]]; // corners that give less help: from, to, share
+// first corner and a plunge into the valley, a long climb to the far side, a
+// steep way down behind the hill, and a last rise back to the stands.
+const PROFILE = [[0, 0], [165, 0], [235, 2.2], [300, 2.6], [360, -0.6], [500, -11.4], [600, -16], [700, -18], [820, -17.6], [930, -13], [1040, -4.8], [1150, 4.2], [1260, 11.2], [1340, 13.6], [1425, 13.2], [1515, 8.4], [1600, 1.2], [1690, -6.4], [1780, -9.4], [1880, -8.6], [1980, -3.8], [2090, 2.4], [2170, 4.8], [2240, 4.7], [2340, 0.6], [2440, -3.2], [2520, -3.7], [2620, -2], [2730, -0.1], [2790, 0]];
+const STEEPEST = 0.06; // how far a tight corner is banked, rise over run
+// corners built differently: from, to, share of that banking
+const BANKS = [[700, 990, 1.5], [1735, 1870, 0.15], [2500, 2680, 1.25]];
+export const REACH = 14; // how far behind the barrier the shoulder is modelled
 const EDGE = 7.6; // the banking eases off outside the kerbs...
-const FLAT = 15; // ...and is gone at the barrier
+const FLAT = 15; // ...and is gone here
+export const WALL = 14; // barrier along the straights, from the centre line
 
 // metres of banked width at `off`, right of the centre line
 export function banked(off) {
@@ -53,7 +57,7 @@ export function layGround(track) {
     while (j < PROFILE.length - 1 && PROFILE[j + 1][0] <= s) j++;
     const [s0, h0] = PROFILE[j];
     const [s1, h1] = PROFILE[j + 1] || [length, PROFILE[0][1]];
-    h[i] = h0 + (h1 - h0) * smooth((s - s0) / (s1 - s0));
+    h[i] = h0 + ((h1 - h0) * (s - s0)) / (s1 - s0);
   }
   track.h = blur(h, 14, 3);
   // level with the start line, all the way past the stands
@@ -61,13 +65,116 @@ export function layGround(track) {
   track.h = track.h.map((v) => v - base);
   const bend = blur(k, 7, 3);
   track.bank = blur(bend.map((q, i) => {
-    const flat = LEVEL.find(([a, b]) => i * step >= a && i * step <= b);
-    return STEEPEST * Math.tanh(q * 62) * (flat ? flat[2] : 1);
+    const own = BANKS.find(([a, b]) => i * step >= a && i * step <= b);
+    return STEEPEST * Math.tanh(q * 62) * (own ? own[2] : 1);
   }), 6, 2);
   track.climb = slopes(track.h, step);
   track.hollow = slopes(track.climb, step);
   track.twist = slopes(track.bank, step);
 }
+
+// ---------------------------------------------------------------- run-off
+// runs of samples where f(i) holds, each at least `min` samples long
+export function runs(track, f, min) {
+  const out = [];
+  let a = -1;
+  for (let i = 0; i <= track.n; i++) {
+    const on = i < track.n && f(i);
+    if (on && a < 0) a = i;
+    if (!on && a >= 0) {
+      if (i - a >= min) out.push([a, i]);
+      a = -1;
+    }
+  }
+  return out;
+}
+
+export const PIT = { from: -78, to: 96, open: -152, close: 168 }; // metres from the start line: pit wall, and where the lane leaves and joins the road
+const PIT_WALL = 9.8;
+const KERB = [6, 7.1]; // from the centre line
+const TRAP = 9.2; // where the gravel starts
+
+// Where the barriers stand, further back outside corners that are reached fast,
+// and what lies between road and barrier. Needs the racing line's speeds.
+//   track.edge.l / .r   metres from the centre line to the barrier
+//   track.corners       { a, b, out, kind, apron }: samples, the side a bike
+//                       runs wide to (+1 right), 'gravel' or 'paved', and how
+//                       far out tarmac goes before the gravel
+//   track.kerbs         [from, to] samples with kerbs on both sides
+export function layVerges(track) {
+  const { n, step } = track;
+  track.kerbs = [];
+  track.corners = [];
+  const edge = { l: new Float64Array(n).fill(WALL), r: new Float64Array(n).fill(WALL) };
+  const each = (a, b, f) => { for (let i = Math.round(a); i <= b; i++) f(track.at(i), i); };
+  for (const [a, b] of runs(track, (i) => Math.abs(track.k[i]) > 1 / 210, 10)) {
+    const out = -Math.sign(track.k[(a + b) >> 1]);
+    track.kerbs.push([Math.max(0, a - 5), Math.min(n, b + 9)]);
+    let [fast, slow] = [0, 99];
+    each(a - 60, a + 5, (i) => { fast = Math.max(fast, track.lineV[i]); });
+    each(a, b, (i) => { slow = Math.min(slow, track.lineV[i]); });
+    const paved = slow > 38 || (track.corners.at(-1)?.kind === 'paved' && a - track.corners.at(-1).b < 12);
+    const wide = clamp(3 + (fast - slow) * 0.6, 6, 20);
+    each(a - 16, b + 6, (i) => { edge[out < 0 ? 'l' : 'r'][i] = WALL + wide; });
+    track.corners.push({ a, b, out, kind: paved ? 'paved' : 'gravel', apron: !paved && fast > 49 && fast - slow > 24 ? 12.6 : 0, fast, slow });
+  }
+  // not into the next part of the circuit
+  for (const [side, s] of [['l', -1], ['r', 1]]) {
+    const e = edge[side];
+    for (let i = 0; i < n; i++) {
+      if (e[i] <= WALL) continue;
+      for (; e[i] > WALL; e[i] -= 1) {
+        const [x, z] = track.point(i, s * (e[i] + REACH));
+        let near = Infinity;
+        for (let j = 40; j < n - 40; j += 4) near = Math.min(near, Math.hypot(track.x[track.at(i + j)] - x, track.z[track.at(i + j)] - z));
+        if (near > WALL + REACH + 1) break;
+      }
+    }
+    edge[side] = blur(e, 11, 3);
+  }
+  // the pit wall, and the plastic barriers that close the lane at both ends
+  each(PIT.open / step, PIT.close / step, (i) => { edge.r[i] = PIT_WALL; });
+  edge.r = blur(edge.r, 4, 2);
+  each((PIT.open + 14) / step, (PIT.close - 14) / step, (i) => { edge.r[i] = PIT_WALL; });
+  track.edge = edge;
+}
+
+// metres from the centre line to the barrier on that side (+ right), at sample
+// i or between two
+export function wallAt(track, i, side) {
+  if (!track.edge) return WALL;
+  const e = side < 0 ? track.edge.l : track.edge.r;
+  const j = Math.floor(i);
+  return e[track.at(j)] + (e[track.at(j + 1)] - e[track.at(j)]) * (i - j);
+}
+
+// how far the bed outside a corner has opened at sample i, 0..1
+export const opened = (c, i) => smooth(clamp(Math.min(i - c.a + 12, c.b + 6 - i) / 14, 0, 1));
+// outer edge of gravel or run-off tarmac there
+export const bedEnd = (track, c, i) => {
+  const w = wallAt(track, i, c.out);
+  return TRAP + Math.max(0, w - (c.kind === 'paved' ? 1.2 : 3) - TRAP) * opened(c, i);
+};
+export const bedStart = (c, i) => (c.apron ? TRAP - 1.6 + (c.apron - TRAP + 1.6) * opened(c, i) : c.kind === 'paved' ? TRAP - 1.6 : TRAP);
+
+// What a wheel stands on at a place given by locate: 'road', 'kerb', 'paved',
+// 'gravel' or 'grass'.
+export function footing(track, p) {
+  const d = Math.abs(p.off);
+  if (d <= KERB[0]) return 'road';
+  if (!track.corners) return d > KERB[1] + 0.1 ? 'grass' : 'road';
+  const i = p.i;
+  if (d <= KERB[1] + 0.1) return track.kerbs.some(([a, b]) => i >= a && i <= b) ? 'kerb' : 'road';
+  const c = track.corners.find((q) => i >= q.a - 12 && i <= q.b + 6 && q.out * p.off > 0);
+  if (!c) return p.off > 0 && inPits(track, i) ? 'paved' : 'grass';
+  const [from, to] = [bedStart(c, i), bedEnd(track, c, i)];
+  if (c.apron && d < from) return 'paved';
+  return d >= from && d <= to ? c.kind : 'grass';
+}
+export const inPits = (track, i) => {
+  const s = i * track.step;
+  return s < PIT.close - 6 || s > track.length + PIT.open + 6;
+};
 
 const LEVEL_ROAD = { y: 0, climb: 0, bank: 0, hollow: 0 };
 
@@ -110,18 +217,20 @@ export function noise2(x, y) {
 
 // Height of the grass at x, z, away from the road: follows the parts of the
 // circuit nearby, and rolls more the further from them it is. Gives
-// { y, d }, d being the distance to the centre line.
+// { y, d, i, side, wall }: height, distance to the centre line, the nearest
+// sample, the side of the road, and how far out the barrier is there.
 export function country(track, x, z) {
   let sum = 0;
   let all = 0;
   let near = Infinity;
+  let at = 0;
   // every third sample: x, z, sine and cosine of its heading, height, bank
   const road = (track.sparse ??= Float64Array.from([...track.h].flatMap((h, i) => (i % 3 ? [] : [track.x[i], track.z[i], Math.sin(track.yaw[i]), Math.cos(track.yaw[i]), h, track.bank[i]]))));
   for (let i = 0; i < road.length; i += 6) {
     const dx = x - road[i];
     const dz = z - road[i + 1];
     const d2 = dx * dx + dz * dz;
-    if (d2 < near) near = d2;
+    if (d2 < near) [near, at] = [d2, i];
     const w = 1 / ((d2 + 20) * (d2 + 20));
     sum += w * (road[i + 4] - road[i + 5] * banked(clamp(dx * road[i + 2] + dz * road[i + 3], -FLAT, FLAT)));
     all += w;
@@ -131,17 +240,20 @@ export function country(track, x, z) {
   const far = Math.hypot(x, z - 280);
   y += ease(d, 28, 170) * (1 - ease(far, 900, 1400)) * ((noise2(x * 0.0042 + 7, z * 0.0042 + 3) - 0.45) * 17 + (noise2(x * 0.013, z * 0.013 + 5) - 0.5) * 4);
   // the stands and garages are on level ground
-  const flat = (1 - ease(Math.abs(x - track.x[0]), 72, 120)) * (1 - ease(Math.abs(z - track.z[0]), 40, 80));
+  const flat = (1 - ease(Math.abs(x - track.x[0] - 10), 100, 170)) * (1 - ease(-(z - track.z[0]), 40, 80)) * (1 - ease(z - track.z[0], 78, 125));
   y += (track.h[0] - y) * flat;
-  return { y, d };
+  // which side of the road it is on, and how far away the barrier is there
+  const side = (x - road[at]) * road[at + 2] + (z - road[at + 1]) * road[at + 3] < 0 ? -1 : 1;
+  const i = (at / 6) * 3;
+  return { y, d, i, side, wall: wallAt(track, i, side) };
 }
 
-export const VERGE = 30; // how far from the centre line the shoulder is modelled
-// Height at sample i, `off` metres to the right, out to VERGE: road and
-// shoulder as built, then into the country round it.
+// Height at sample i, `off` metres to the right, out to REACH past the
+// barrier: road and run-off as built, then into the country round it.
 export function shoulder(track, i, off) {
   const near = heightAt(track, i, off);
-  const t = ease(Math.abs(off), FLAT + 0.4, 24.5);
+  const w = wallAt(track, i, off);
+  const t = ease(Math.abs(off), w + 0.6, w + 10);
   if (!t) return near;
   const [x, z] = track.point(i, off);
   return near + (country(track, x, z).y - near) * t;

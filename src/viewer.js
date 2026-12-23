@@ -115,7 +115,7 @@ gtao.overrideVisibility = function () {
   const cache = this._visibilityCache;
   this.scene.traverse((o) => {
     cache.set(o, o.visible);
-    if (o.isPoints || o.isLine || (o.material && !Array.isArray(o.material) && (o.material.transparent || (o.isInstancedMesh && o.material.alphaTest > 0)))) o.visible = false;
+    if (o.isPoints || o.isLine || (o.material && !Array.isArray(o.material) && (o.material.transparent || (o.material.alphaTest > 0 && (o.isInstancedMesh || o.userData.cards))))) o.visible = false;
   });
   if (rider) rider.skipHidden(true);
 };

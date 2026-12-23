@@ -75,7 +75,7 @@ export class Effects {
     this.group = new THREE.Group();
     this.group.name = 'RideEffects';
     this.sparks = new Pool(small ? 160 : 340, THREE.AdditiveBlending);
-    this.smoke = new Pool(small ? 60 : 110, THREE.NormalBlending);
+    this.smoke = new Pool(small ? 100 : 200, THREE.NormalBlending);
     this.group.add(this.smoke.points, this.sparks.points);
     this.due = {};
     this.road = null; // height of the road at x, z
@@ -99,11 +99,20 @@ export class Effects {
   }
 
   // k 0..1: how hard the tyre (or body) rubs; grass throws up dust instead
-  rub(key, p, vel, k, grass, dt) {
-    for (let i = this.#count(key, 45 * k, dt); i > 0; i--) {
-      V.copy(vel).multiplyScalar(rnd(0.08, 0.3)).add({ x: rnd(-0.5, 0.5), y: rnd(0.25, 0.9), z: rnd(-0.5, 0.5) });
+  // on: what it is on, as in footing (ride-ground.js)
+  rub(key, p, vel, k, on, dt) {
+    const dust = { grass: [0.36, 0.3, 0.18], gravel: [1.15, 1.06, 0.92] }[on];
+    // gravel is ploughed up, and flies along with what ploughed it
+    const loose = on === 'gravel';
+    for (let i = this.#count(key, (loose ? 90 : 45) * k, dt); i > 0; i--) {
+      V.copy(vel).multiplyScalar(loose ? rnd(0.45, 0.92) : rnd(0.08, 0.3)).add({ x: rnd(-0.5, 0.5), y: loose ? rnd(0.4, 1.9) : rnd(0.25, 0.9), z: rnd(-0.5, 0.5) });
       const g = rnd(0.72, 0.86);
-      this.smoke.add({ x: p.x + rnd(-0.06, 0.06), y: p.y + 0.05, z: p.z + rnd(-0.06, 0.06) }, V, { life: rnd(0.5, 1.2), c: grass ? [0.36 * g, 0.3 * g, 0.18 * g] : [g, g, g * 1.02], size: rnd(0.16, 0.3), k: (grass ? 0.5 : 0.3) * (0.5 + 0.5 * k) });
+      this.smoke.add({ x: p.x + rnd(-0.06, 0.06), y: p.y + 0.05, z: p.z + rnd(-0.06, 0.06) }, V, { life: rnd(0.5, 1.2), c: dust ? dust.map((q) => q * g) : [g, g, g * 1.02], size: loose ? rnd(0.3, 0.7) : rnd(0.16, 0.3), k: (dust ? 0.5 : 0.3) * (0.5 + 0.5 * k), stone: false });
+      if (!loose) continue;
+      // and a stone or two
+      V.copy(vel).multiplyScalar(rnd(0.45, 1)).add({ x: rnd(-1.4, 1.4), y: rnd(1, 4.6), z: rnd(-1.4, 1.4) });
+      const h = rnd(0.1, 0.34);
+      this.smoke.add({ x: p.x + rnd(-0.1, 0.1), y: p.y + 0.03, z: p.z + rnd(-0.1, 0.1) }, V, { life: rnd(0.4, 0.9), c: [h, h * 0.92, h * 0.78], size: rnd(0.025, 0.06), k: 1, stone: true });
     }
   }
 
@@ -127,6 +136,13 @@ export class Effects {
       return [q.size, 1 - a * a, 5, 1.4];
     });
     this.smoke.update(dt, (q, d, a) => {
+      if (q.stone) {
+        q.v.y -= 9.81 * d;
+        q.p.addScaledVector(q.v, d);
+        const floor = (this.road ? this.road(q.p.x, q.p.z) : 0) + 0.01;
+        if (q.p.y < floor) q.age = q.life;
+        return [q.size, q.k, 1, 0.3];
+      }
       q.v.multiplyScalar(Math.exp(-d * 2.2));
       q.p.addScaledVector(q.v, d);
       return [q.size * (1 + 3.2 * a), q.k * Math.min(1, a * 9) * (1 - a) ** 1.4, 1, 1.5];

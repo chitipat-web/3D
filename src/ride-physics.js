@@ -4,7 +4,7 @@
 // +Z right. Metres, seconds, radians.
 import * as THREE from 'three';
 import { CG, G, Limits, fallStep, startFall } from './ride-real.js';
-import { heightAt, layGround, surface } from './ride-ground.js';
+import { footing, heightAt, layGround, layVerges, surface, wallAt } from './ride-ground.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -60,7 +60,6 @@ const LAYOUT = [
   [120, 574], [24, 498], [-58, 408], [-150, 372], [-246, 414], [-352, 402], [-404, 312], [-352, 226], [-250, 206], [-226, 140], [-288, 104], [-352, 74], [-376, 34], [-340, 4], [-250, 0], [-160, 0],
 ];
 export const ROAD_HALF = 6; // half the road's width
-export const WALL = 15; // barrier, from the centre line
 
 export class Track {
   constructor(layout = LAYOUT, step = 2) {
@@ -90,6 +89,7 @@ export class Track {
     this.#frames(this.x, this.z, this.yaw, this.k);
     layGround(this);
     this.#line();
+    layVerges(this);
   }
 
   at(i) {
@@ -176,6 +176,11 @@ export class Track {
   // height of the road and its shoulders, `off` metres right of sample i
   height(i, off = 0) {
     return heightAt(this, i, off);
+  }
+
+  // metres from the centre line to the barrier on that side (+ right)
+  wall(i, side) {
+    return wallAt(this, i, side);
   }
 
   // the road under a place found with locate
@@ -326,6 +331,7 @@ export class RideSim {
     this.pos = track.locate(this.x, this.z);
     this.#stand();
     this.off = false;
+    this.ground = 'road'; // what is under the wheels (footing in ride-ground.js)
     this.lapTime = 0;
     this.lapOn = false;
     this.split = []; // times along this lap, and metres right of the centre
@@ -470,7 +476,7 @@ export class RideSim {
     drive = clamp(drive, -4, Math.min(long, LIFT * road.weight));
     // the brakes and the engine share what the tyres can hold
     const brake = Math.max(0, Math.min(this.brk * STOP, Math.min(long, STOP * road.weight) + Math.min(0, drive)));
-    const drag = this.drag(v) + (this.off ? 1.4 + 0.004 * v * v : 0);
+    const drag = this.drag(v) + this.soft(v);
     let a = drive - (v > 0 ? brake + drag : 0) - G * Math.sin(road.slope);
     let nv = v + a * dt;
     if (nv < 0 || (nv < 0.15 && this.thr < 0.02)) nv = 0;
@@ -497,7 +503,7 @@ export class RideSim {
     this.#bars(s, dt);
     const slow = v < 5;
     if (slow) limits.follow(this.#balance(this.steer.x * kMax * v * v), dt);
-    const drag = v > 0 ? this.drag(v) + (this.off ? 1.4 + 0.004 * v * v : 0) : 0;
+    const drag = v > 0 ? this.drag(v) + this.soft(v) : 0;
     const r = limits.step(this, dt, Math.max(v, 1.5), Math.max(engine, -4), v > 0 ? this.brk * (this.aids ? 9.6 : 15) : 0, s, kMax, this.aids);
     let nv = v + (r.push - drag - G * Math.sin(this.road.slope)) * dt;
     if (nv < 0 || (nv < 0.15 && this.thr < 0.02)) nv = 0;
@@ -547,6 +553,11 @@ export class RideSim {
     this.lean = lean;
   }
 
+  // slowed down by grass, and far more by deep gravel, m/s2
+  soft(v) {
+    return this.ground === 'gravel' ? 3.4 * Math.min(1, v / 4) + 0.003 * v * v : this.off ? 1.4 + 0.004 * v * v : 0;
+  }
+
   // along the road, or along the barrier
   #move(dt, nv) {
     const { track } = this;
@@ -556,9 +567,10 @@ export class RideSim {
     this.dist += nv * dt;
     if (this.dist) this.run += dt;
     const p = track.locate(this.x, this.z, this.pos.i);
-    this.off = Math.abs(p.off) > ROAD_HALF + 1.2;
+    this.ground = footing(track, p);
+    this.off = this.ground === 'grass' || this.ground === 'gravel';
     this.hit = Math.max(0, this.hit - dt);
-    const wall = WALL - 0.8;
+    const wall = track.wall(p.i, p.off) - 0.8;
     if (Math.abs(p.off) > wall) {
       // slide along the barrier
       const side = Math.sign(p.off);
@@ -631,7 +643,7 @@ export class RideSim {
     const { spec } = this;
     const { bank, weight } = this.road;
     const load = this.fall ? 0 : weight / Math.cos(this.lean - bank) - 1;
-    const rough = nv < 0.5 ? 0 : Math.min(1, nv / 30) * (this.off ? 0.011 : 0.0011);
+    const rough = nv < 0.5 ? 0 : Math.min(1, nv / 30) * (this.off ? 0.011 : this.ground === 'kerb' ? 0.0045 : 0.0011);
     const bump = (d) => rough * (Math.sin(d * 1.9) + Math.sin(d * 4.7 + 1) * 0.6 + Math.sin(d * 9.1 + 2) * 0.3);
     spring(this.front, clamp(-this.accel * 0.0046 + load * 0.035 + bump(this.dist + WHEELBASE), -0.03, 0.05), 15, 0.55, dt);
     spring(this.rear, clamp(this.accel * 0.0026 + load * 0.028 + bump(this.dist), -0.03, 0.042), 14, 0.55, dt);

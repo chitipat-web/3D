@@ -1,0 +1,98 @@
+// Building blocks for the circuit: strips that follow the road, and materials.
+import * as THREE from 'three';
+import { ROAD_TILE } from './ride-textures.js';
+
+// Strip along the track. rows: across it, [offset, height above the ground, u,
+// colour], or a function of the sample index that gives them. Colour, if any,
+// is a grey, [r, g, b] or [r, g, b, alpha]. v runs along the road, one unit per
+// `tile` metres. line: offsets count from the racing line. ground(i, off):
+// height of what it lies on, the built road and run-off if left out.
+export function ribbon(track, rows, { from = 0, to = track.n, tile = ROAD_TILE, every = 1, line = false, ground = (i, d) => track.height(i, d) } = {}) {
+  const pos = [];
+  const uv = [];
+  const col = [];
+  const idx = [];
+  const across = typeof rows === 'function' ? rows : () => rows;
+  const w = across(from).length;
+  let k = 0;
+  // whole number of tiles round the lap
+  const per = to - from === track.n ? track.length / Math.round(track.length / tile) : tile;
+  for (let i = from; ; i = Math.min(to, i + every)) {
+    for (const [off, y, u, c] of across(i)) {
+      const d = off + (line ? track.lineOff[track.at(i)] : 0);
+      const [x, z] = track.point(i, d);
+      pos.push(x, y + ground(i, d), z);
+      uv.push(u, (i * track.step) / per);
+      if (c !== undefined) col.push(...(Array.isArray(c) ? c : [c, c, c]));
+    }
+    if (k) for (let j = 0; j < w - 1; j++) {
+      const a = (k - 1) * w + j;
+      idx.push(a, a + 1, a + w, a + 1, a + w + 1, a + w);
+    }
+    k++;
+    if (i === to) break;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (col.length) g.setAttribute('color', new THREE.Float32BufferAttribute(col, col.length / (k * w)));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// the same rows on the other side of the road, still facing up
+export const mirrored = (side, rows) => (side > 0 ? rows : rows.map(([d, ...q]) => [-d, ...q]).reverse());
+
+// lifted a little towards the eye, so that paint does not flicker on the road
+export const offset = (m, f, u) => Object.assign(m, { polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: u });
+export const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.75, ...o });
+
+export const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+// one colour all over, for parts merged into one mesh with vertexColors
+export function tinted(g, col) {
+  const c = new THREE.Color(col);
+  g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+  return g;
+}
+// Box with rounded edges, like something inflated. Its bottom is left out.
+export function pillow(w, h, d, r) {
+  const g = new THREE.BoxGeometry(w, h, d, 3, 3, 3);
+  const p = g.attributes.position;
+  const nm = g.attributes.normal;
+  const v = new THREE.Vector3();
+  const flat = (a, s) => (Math.abs(a) > s * 0.4 ? Math.sign(a) : 0); // on that face
+  for (let i = 0; i < p.count; i++) {
+    const at = [[p.getX(i), w], [p.getY(i), h], [p.getZ(i), d]];
+    // the outer rows sit on the corner of the rounding, the inner ones where it starts
+    v.set(...at.map(([a, s]) => flat(a, s)));
+    nm.setXYZ(i, ...v.clone().normalize().toArray());
+    const k = v.length() > 0 ? r / v.length() : 0;
+    p.setXYZ(i, ...at.map(([a, s], q) => { const e = v.getComponent(q); return e ? e * (s / 2 - r + k) : Math.sign(a) * (s / 2 - r); }));
+  }
+  g.setIndex(Array.from(g.index.array).slice(0, 162).concat(Array.from(g.index.array).slice(216)));
+  return g;
+}
+
+// Cards of leaves and grass are lit as the ground under them is, from whichever
+// side they are seen.
+export function upright(m) {
+  m.onBeforeCompile = (h) => { h.fragmentShader = h.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;'); };
+  m.customProgramCacheKey = () => 'upright';
+  return m;
+}
+// The texture at two more sizes on top of itself, so that it neither repeats in
+// the distance nor goes flat under the wheels.
+export function layered(m, near = 3.7, far = 0.083) {
+  m.onBeforeCompile = (h) => {
+    h.fragmentShader = h.fragmentShader.replace('#include <map_fragment>', `
+      vec4 c0 = texture2D( map, vMapUv );
+      vec3 c1 = texture2D( map, vMapUv.yx * ${near.toFixed(3)} + 0.37 ).rgb;
+      vec3 c2 = texture2D( map, vMapUv * ${far.toFixed(3)} + 0.11 ).rgb;
+      vec3 mean = textureLod( map, vec2( 0.5 ), 12.0 ).rgb;
+      float close = exp( -length( vViewPosition ) * 0.06 );
+      diffuseColor.rgb *= c0.rgb * mix( vec3( 1.0 ), c1 / mean, 0.25 + 0.5 * close ) * mix( vec3( 1.0 ), c2 / mean, 0.7 );`);
+  };
+  m.customProgramCacheKey = () => 'layered' + near + far;
+  return m;
+}

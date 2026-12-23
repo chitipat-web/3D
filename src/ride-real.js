@@ -182,7 +182,7 @@ export class Limits {
     this.heat.r += (work(this.use.r, abs(this.slide) * (spin || lossR > 0 ? 1 : 0.2)) - air(this.heat.r)) * dt;
 
     // --- too far
-    if (abs(lean) > 1.1) this.fell = sim.off ? 'grass' : lossF >= lossR ? (bf > 1.5 ? 'brake' : 'front') : 'rear';
+    if (abs(lean) > 1.1) this.fell = sim.off ? (sim.ground === 'gravel' ? 'gravel' : 'grass') : lossF >= lossR ? (bf > 1.5 ? 'brake' : 'front') : 'rear';
     if (abs(this.slide) > 0.62) this.fell = 'rear';
     if (this.pitch > 1.1) this.fell = 'loop';
     if (this.pitch < -0.9) this.fell = 'over';
@@ -207,7 +207,7 @@ export class Limits {
 }
 
 // ---------------------------------------------------------------- falling
-// kind: 'front' 'brake' 'rear' 'high' 'loop' 'over' 'lock' 'grass' 'wall'
+// kind: 'front' 'brake' 'rear' 'high' 'loop' 'over' 'lock' 'grass' 'gravel' 'wall'
 export function startFall(sim, kind) {
   const L = sim.limits;
   const to = sign(L.tilt) || sign(sim.kappa) || 1;
@@ -232,7 +232,7 @@ export function fallStep(sim, dt) {
   f.t += dt;
   const flying = f.t < f.air;
   const { bank, slope } = sim.road;
-  const nv = max(0, sim.v - ((flying ? 0.5 : sim.off ? 6.5 : 5) + G * sin(slope)) * dt);
+  const nv = max(0, sim.v - ((flying ? 0.5 : sim.ground === 'gravel' ? 9 : sim.off ? 6.5 : 5) + G * sin(slope)) * dt);
   f.turn += f.rate * min(1, nv / f.v0) * dt;
   // over on its side, with a small bounce
   L.tiltRate += (11 * f.side + 9 * sin(L.tilt)) * dt * (flying ? 0.7 : 1);
