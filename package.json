@@ -15,6 +15,7 @@
   "devDependencies": {
     "delaunator": "^5.0.1",
     "esbuild": "^0.24.2",
+    "meshoptimizer": "^1.3.0",
     "playwright": "^1.56.1",
     "three": "0.170.0"
   }

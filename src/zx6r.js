@@ -2,17 +2,21 @@
 import * as THREE from 'three';
 import { createMaterials, applyLivery, LIVERIES } from './materials.js';
 import { FA, RA } from './layout.js';
-import { buildWheel, buildFrontBrakes, buildRearBrake, buildFrontEnd, buildControls } from './chassis.js';
+import { buildWheel, buildFrontBrakes, buildRearBrake, buildFrontEnd } from './chassis.js';
+import { buildControls } from './controls.js';
 import { buildFrame, buildSwingarm, buildChain, buildRearShock, buildFootControls } from './frame.js';
 import { buildEngine, buildExhaust } from './engine.js';
 import { buildBodywork } from './body.js';
-import { sideLivery, frontLivery, tankLogo } from './livery.js';
+import { sideLivery, frontLivery, tankLogo, tailDecal } from './livery.js';
 
 const TEXTURES = {
   decalSide: (L) => sideLivery(L, false),
   decalSideL: (L) => sideLivery(L, true),
   decalFront: (L) => frontLivery(L),
   tankLogo: (L) => tankLogo(L),
+  screenLogo: (L) => tankLogo(L, '#f4f3f1'),
+  tailMark: (L) => tailDecal(L, false),
+  tailMarkL: (L) => tailDecal(L, true),
 };
 
 export { LIVERIES };

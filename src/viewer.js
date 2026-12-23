@@ -87,6 +87,7 @@ function setLights(on) {
   M.led.emissiveIntensity = on ? 7 : 0;
   M.ledRed.emissiveIntensity = on ? 5 : 0.12;
   M.lampFacets.emissiveIntensity = on ? 0.12 : 0;
+  M.lampCut.emissiveIntensity = on ? 0.35 : 0;
   beam.intensity = on ? 10 : 0;
   $('#toggle-lights').setAttribute('aria-pressed', String(on));
 }
@@ -182,19 +183,19 @@ const EXPLODE = {
   Nose: [0.34, 0.12, 0],
   Windscreen: [0.22, 0.36, 0],
   Instruments: [0.04, 0.3, 0],
+  DashHood: [0.04, 0.24, 0],
+  DashPanels: [0.04, 0.16, 0],
+  TankTray: [0, 0.08, 0.1],
   Mirrors: [0.14, 0.3, 0.06],
-  UpperSideCowl: [0.08, 0.06, 0.34],
-  MidSideCowl: [0.06, -0.02, 0.44],
+  SideCowls: [0.06, 0.02, 0.36],
+  CowlBolts: [0.06, 0.02, 0.36],
   RadiatorVents: [0.04, -0.02, 0.3],
-  SideCover: [0, 0.08, 0.36],
   TankPocket: [0, 0.08, 0.36],
   InnerDeck: [0.05, 0.1, 0.2],
-  SeatSideCover: [-0.04, 0.12, 0.3],
   FairingLiner: [0.06, 0.02, 0.24],
   LowerFairing: [0.04, -0.08, 0.42],
   FairingSlots: [0.04, -0.08, 0.42],
   InnerCover: [0.04, 0.08, 0.14],
-  FrontSignals: [0.08, -0.02, 0.48],
   BellyPan: [0, -0.18, 0],
   Tank: [0.02, 0.38, 0],
   Seats: [-0.06, 0.3, 0],
@@ -215,6 +216,8 @@ const EXPLODE = {
   Exhaust: [0, -0.16, 0.3],
   Frame: [0, 0.08, 0],
 };
+// parts of a group that travel further than the rest: [name start, dy, dz]
+const EXPLODE_EXTRA = [['MidSideCowl', -0.03, 0.12], ['FrontSignal', -0.03, 0.18], ['SideCover', 0.05, -0.04], ['DeckSheet', 0.08, -0.12]];
 const exploders = [];
 {
   const box = new THREE.Box3();
@@ -230,7 +233,8 @@ const exploders = [];
         if (box.isEmpty()) continue;
         box.getCenter(c);
         const side = Math.abs(c.z) > 0.03 ? Math.sign(c.z) : 0;
-        if (side) entry.kids.push({ obj: k, base: k.position.clone(), dz: side * off[2] });
+        const [, ey, ez] = EXPLODE_EXTRA.find(([n]) => k.name.startsWith(n)) || [0, 0, 0];
+        if (side) entry.kids.push({ obj: k, base: k.position.clone(), dy: ey, dz: side * (off[2] + ez) });
       }
     }
     exploders.push(entry);
@@ -243,7 +247,7 @@ function applyExplode(k) {
   for (const e of exploders) {
     const kk = THREE.MathUtils.smootherstep(k, 0, 1);
     e.obj.position.copy(e.base).addScaledVector(e.off, kk);
-    for (const kid of e.kids) kid.obj.position.set(kid.base.x, kid.base.y, kid.base.z + kid.dz * kk);
+    for (const kid of e.kids) kid.obj.position.set(kid.base.x, kid.base.y + kid.dy * kk, kid.base.z + kid.dz * kk);
   }
 }
 // silhouette samples (world-space vertices) used to frame the bike tightly

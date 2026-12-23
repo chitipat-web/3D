@@ -1,12 +1,14 @@
 // 636 cc inline-four, radiator and exhaust system.
 import * as THREE from 'three';
-import { DEG, sweep, rrect, shape, circlePts, extrude, rbox, cyl, rod, tube, place, merge, latheZ, loft, mirrorZ, clamp, kf, lerp, flipGeometry } from './geom.js';
+import { buildSilencer, onFace } from './silencer.js';
+import { cage } from './cage.js';
+import { PT } from './points.js';
+import { DEG, sweep, rrect, shape, extrude, rbox, cyl, rod, tube, place, merge, latheZ, loft, mirrorZ, clamp, lerp } from './geom.js';
 import { buildPanel } from './panel.js';
-import { CRANK, CYL_DIR, CYL_FWD, SPROCKET_F } from './layout.js';
+import { CRANK, CYL_DIR, CYL_FWD } from './layout.js';
 import { mesh } from './chassis.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
-const segPts = (A, B, n) => Array.from({ length: n + 1 }, (_, i) => A.clone().lerp(B, i / n));
 const at = (d, f = 0, z = 0) => CRANK.clone().addScaledVector(CYL_DIR, d).addScaledVector(CYL_FWD, f).setZ(z);
 
 function finTexture() {
@@ -290,14 +292,6 @@ export function buildEngine(M) {
   return grp;
 }
 
-// Muffler cross-section (a = up, b = inward)
-function mufflerSection(scale = 1) {
-  const p = [
-    [0.074, -0.034], [0.074, 0.03], [0.05, 0.056], [-0.04, 0.058], [-0.072, 0.032], [-0.072, -0.03], [-0.045, -0.06], [0.046, -0.062],
-  ];
-  return p.map(([a, b]) => [a * scale, b * scale]);
-}
-
 export function buildExhaust(M) {
   const grp = new THREE.Group();
   grp.name = 'Exhaust';
@@ -357,18 +351,36 @@ export function buildExhaust(M) {
   // the link pipe up to the silencer's front cover; a lower one covers the
   // left side of the pre-chamber.
   const guards = [];
-  guards.push(
-    buildPanel({
-      // (v14: re-traced lower at the back, where it stays level down to
-      // y 0.21 in front of the tyre; a lower step in front over the collector)
-      // (v18: behind the pedal it rises to just under the swing arm, as in
-      // the right-side photo; through the gap under the swing arm the left
-      // photo shows it too)
-      outline: [[-0.06, 0.302, 1], [-0.15, 0.298], [-0.205, 0.295, 1], [-0.228, 0.31], [-0.25, 0.336, 1], [-0.29, 0.36], [-0.34, 0.362], [-0.385, 0.346], [-0.42, 0.321], [-0.445, 0.303, 1], [-0.455, 0.27], [-0.449, 0.235], [-0.432, 0.214, 1], [-0.36, 0.205], [-0.25, 0.198], [-0.15, 0.193], [-0.06, 0.193, 1]],
-      surface: (x, y) => 0.13 + 0.1 * clamp((-0.08 - x) / 0.34, 0, 1) - 0.5 * (y - 0.265) ** 2,
-      roll: 0.006, flange: 0.014, spacing: 0.012,
-    })
-  );
+  // right: one moulded shield with a fold along its middle, and the small
+  // separate tab between it, the frame and the lower fairing (triangulated)
+  {
+    const q = { ...PT };
+    const add = (n, d) => q[n].map((v, k) => v + d[k]);
+    q.ga = add('lgA', [0, 0, 0]);
+    q.m1 = [-0.325, 0.27, 0.178];
+    q.u1 = [-0.268, 0.313, 0.146];
+    q.t1 = [-0.345, 0.352, 0.128];
+    q.t2 = [-0.24, 0.35, 0.112];
+    q.l1 = [-0.245, 0.19, 0.1];
+    q.i0 = add('lgE', [0.004, -0.006, -0.05]);
+    q.i1 = add('lgE2', [0.004, -0.004, -0.05]);
+    q.i2 = [-0.245, 0.186, 0.05];
+    q.i3 = add('lgF', [0, -0.002, -0.04]);
+    q.e1 = [-0.43, 0.26, 0.166];
+    q.e2 = add('ga', [0.012, 0.01, -0.05]);
+    q.e3 = add('e1', [0.01, -0.004, -0.05]);
+    guards.push(cage({
+      pts: q, levels: 3, thick: 0.004, round: 0.0014, fair: 0, out: { from: [-0.28, 0.27, 0.02] },
+      pin: ['lgA', 'lgD', 'lgG', 'm1', 'lgB', 'lgC'],
+      faces: [['lgA', 'lgB', 'u1', 'm1'], ['m1', 'u1', 'lgC', 'lgD'], ['lgB', 't1', 't2', 'u1'], ['u1', 't2', 'lgC'], ['lgA', 'm1', 'lgE2', 'lgE', 'e1'], ['m1', 'lgD', 'l1', 'lgE2'], ['lgD', 'lgG', 'lgF', 'l1'], ['lgE', 'lgE2', 'i1', 'i0'], ['lgE2', 'l1', 'i2', 'i1'], ['l1', 'lgF', 'i3', 'i2'], ['lgA', 'e1', 'e3', 'e2'], ['e1', 'lgE', 'i0', 'e3']],
+      crease: [[1.8, 'lgA', 'm1', 'lgD', 'lgG'], [1.6, 'lgB', 'u1', 'lgC'], [1.8, 'lgE', 'lgE2', 'l1', 'lgF'], [1.8, 'lgA', 'e1', 'lgE']],
+      corner: ['lgC', 'lgG', 'lgF', 'lgD'],
+    }));
+    guards.push(cage({
+      pts: { a: add('ptA', [0.002, 0, 0]), b: add('ptB', [-0.002, 0, 0]), c: add('ptC', [-0.001, 0.003, 0]), d: add('ptD', [0.006, 0.004, -0.002]), m: [-0.155, 0.274, 0.154] },
+      faces: [['a', 'b', 'm'], ['b', 'c', 'm'], ['c', 'd', 'm'], ['d', 'a', 'm']], levels: 3, thick: 0.004, round: 0.0014, out: [0, 0, 1], corner: ['a', 'b', 'c', 'd'], fair: 0,
+    }));
+  }
   guards.push(
     mirrorZ(
       buildPanel({
@@ -380,114 +392,19 @@ export function buildExhaust(M) {
   );
   grp.add(mesh(merge(guards), M.heatGuard, 'HeatGuards'));
   const gb = [];
-  for (const [x, y] of [[-0.39, 0.247], [-0.193, 0.203], [-0.289, 0.312]]) {
-    const z = 0.13 + 0.1 * clamp((-0.08 - x) / 0.34, 0, 1) - 0.5 * (y - 0.265) ** 2;
-    gb.push(place(cyl(0.0075, 0.0075, 0.006, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, z + 0.002] }));
+  // recessed bolts of the right shield
+  const cups = [];
+  for (const n of ['lgb1', 'lgb2', 'lgb3']) {
+    const h = onFace(guards[0], PT[n][0], PT[n][1]);
+    if (!h) continue;
+    const r = new THREE.Quaternion().setFromUnitVectors(v3(0, 1, 0), h.n);
+    const put = (g, d) => g.applyQuaternion(r).translate(...h.p.clone().addScaledVector(h.n, d).toArray());
+    cups.push(put(new THREE.TorusGeometry(0.0098, 0.0016, 8, 28).rotateX(Math.PI / 2), 0.0003), put(cyl(0.0052, 0.0058, 0.004, 18), 0.0014));
   }
+  grp.add(mesh(merge(cups), M.frame, 'ShieldBolts'));
   for (const [x, y] of [[-0.23, 0.243], [-0.3, 0.245]]) gb.push(place(cyl(0.0065, 0.0065, 0.006, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, -(0.118 - 0.4 * (y - 0.245) ** 2) - 0.002] }));
   grp.add(mesh(merge(gb), M.bolt, 'HeatGuardBolts'));
 
-  // stock silencer: brushed stainless canister angled up towards the tail
-  // (traced from the right-side studio photo). Its rear end is cut back
-  // underneath into a chamfered "beak" and finished with a polished rim
-  // round a dark face and a rounded-triangle outlet (side, rear and rear 3/4
-  // photos).
-  // (v19: re-traced from a close crop of the right-side photo: the canister
-  // tapers slightly, 17 cm deep at the front and 15.5 cm at the back, its
-  // top runs from (-0.65, 0.563) to (-0.83, 0.632) and its axis is 1 cm
-  // higher than before; at the back its top corner is cut away at 45 deg
-  // down to (-0.9, 0.565) and the face below stands upright to the bottom
-  // corner at (-0.907, 0.505); profiles are in units of the front section,
-  // scaled by Hs along the canister)
-  const A = v3(-0.548, 0.427, 0.176);
-  const B = v3(-0.878, 0.571, 0.176);
-  const dir = B.clone().sub(A).normalize();
-  const secA = new THREE.Vector3(0, 1, 0).addScaledVector(dir, -dir.y).normalize(); // section height axis
-  const secB = new THREE.Vector3().crossVectors(dir, secA).normalize();
-  const H0 = 0.17;
-  const Hs = (s) => lerp(H0, 0.155, clamp(s / 0.38, 0, 1));
-  const prof = rrect(H0, 0.122, 0.034, 4);
-  const S0 = 0.26;
-  const C0 = A.clone().addScaledVector(dir, S0);
-  const body = sweep(segPts(A, C0, 10), (t) => prof.map(([a, b]) => [(a * Hs(t * S0)) / H0, b]), { steps: 10, up: v3(0, 1, 0), spline: false, caps: false });
-  // end: each section point runs on to the cut (shortest at the top, where
-  // the corner is chamfered away)
-  const sEnd = kf([[-0.085, 0.357], [-0.06, 0.366], [-0.016, 0.378], [0.031, 0.361], [0.085, 0.347]]);
-  const at3 = (s, a, b) => A.clone().addScaledVector(dir, s).addScaledVector(secA, (a * Hs(s)) / H0).addScaledVector(secB, b);
-  const endRings = [];
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8;
-    endRings.push(prof.map(([a, b]) => at3(lerp(S0, sEnd(a), t), a, b).toArray()));
-  }
-  // orient a loft so its faces point away from (or, for the recess, towards)
-  // the silencer axis: probe one vertex's normal against its offset
-  const facing = (g, outward) => {
-    const pos = g.attributes.position;
-    const nrm = g.attributes.normal;
-    const i = Math.floor(pos.count / 2);
-    const p = new THREE.Vector3().fromBufferAttribute(pos, i);
-    const c = A.clone().addScaledVector(dir, p.clone().sub(A).dot(dir));
-    const d = new THREE.Vector3().fromBufferAttribute(nrm, i).dot(p.sub(c));
-    return (d < 0) === outward ? flipGeometry(g) : g;
-  };
-  const endSeg = facing(loft(endRings, { closed: true, su: 1, sv: 1 }), true);
-  grp.add(mesh(merge([body, endSeg]), M.brushed, 'Silencer'));
-  // polished rim, then the recessed dark face
-  const inner = (k, rec) => prof.map(([a, b]) => at3(sEnd(a) - rec, a * k, b * k).toArray());
-  const rimG = loft([endRings[8], inner(0.97, 0.002), inner(0.84, 0.008)], { closed: true, su: 1, sv: 1 });
-  rimG.computeVertexNormals();
-  if (rimG.attributes.normal.getX(0) * dir.x + rimG.attributes.normal.getY(0) * dir.y < 0) flipGeometry(rimG); // faces rearwards
-  const wallG = facing(loft([inner(0.84, 0.008), inner(0.84, 0.03)], { closed: true, su: 1, sv: 1 }), false);
-  const face = inner(0.84, 0.03);
-  const fc = face.reduce((acc, p) => [acc[0] + p[0] / face.length, acc[1] + p[1] / face.length, acc[2] + p[2] / face.length], [0, 0, 0]);
-  const fpos = [...fc];
-  face.forEach((p) => fpos.push(...p));
-  const fidx = [];
-  for (let i = 0; i < face.length; i++) fidx.push(0, 1 + i, 1 + ((i + 1) % face.length));
-  const faceG = new THREE.BufferGeometry();
-  faceG.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
-  faceG.setIndex(fidx);
-  faceG.computeVertexNormals();
-  if (new THREE.Vector3().fromBufferAttribute(faceG.attributes.normal, 0).dot(dir) < 0) flipGeometry(faceG);
-  grp.add(mesh(rimG, M.exhaustTip, 'SilencerEndCap'));
-  grp.add(mesh(merge([wallG, faceG]), M.engineBlack, 'SilencerFace'));
-  // rounded-triangle outlet (point down) with a polished lip
-  const tri = [];
-  const corners = [[0.05, 0.04], [0.05, -0.04], [-0.05, 0.0]];
-  for (let c = 0; c < 3; c++) {
-    const [a0, b0] = corners[c];
-    const [a1, b1] = corners[(c + 1) % 3];
-    for (let k = 0; k < 6; k++) {
-      const t = k / 6;
-      tri.push([lerp(a0, a1, t), lerp(b0, b1, t)]);
-    }
-  }
-  const lipPts = tri.map(([a, b]) => at3(sEnd(a) - 0.028, a * 0.86, b * 0.86));
-  lipPts.push(lipPts[0].clone());
-  grp.add(mesh(tube(lipPts, 0.0035, 60, 6), M.exhaustTip, 'SilencerOutlet'));
-  // black front cone/heat shield tapering into the link pipe
-  const F0 = v3(-0.405, 0.37, 0.172);
-  const F1 = A.clone().addScaledVector(dir, 0.03);
-  const cone = sweep(segPts(F0, F1, 10), (t) => {
-    // (ends 4.5% over the canister so the joint reads as a clean lip)
-    const k = 0.6 + 0.445 * Math.pow(t, 0.8);
-    return rrect(Hs(0.03) * k, 0.122 * k, 0.034 * k, 4);
-  }, { steps: 10, up: v3(0, 1, 0), spline: false });
-  grp.add(mesh(cone, M.engineBlack, 'SilencerCone'));
-  // black cover on the top of the canister, toward the wheel, from the cone
-  // back; its rear part lifts off as a thin blade, 2 cm clear of the top,
-  // and curls down at the tip over the chamfered corner (side photo: blade
-  // at (-0.78, 0.635) and (-0.825, 0.66), tip at (-0.853, 0.651); 3/4 photo)
-  const gapS = kf([[0.2, -0.003], [0.24, 0.004], [0.3, 0.015], [0.345, 0.021], [0.368, 0.014], [0.385, 0.002]]);
-  const cover = sweep(segPts(A.clone().addScaledVector(dir, 0.02), A.clone().addScaledVector(dir, 0.385), 24), (t) => {
-    const sc = lerp(0.02, 0.385, t);
-    const h = Hs(sc) / 2;
-    const w = lerp(0.105, 0.045, clamp((sc - 0.12) / 0.265, 0, 1));
-    const g = sc < 0.2 ? -0.003 : gapS(sc);
-    return rrect(0.007, w, 0.0025, 2).map(([a, b]) => [a + h + 0.0035 + g, b + 0.057 - w / 2]);
-  }, { steps: 24, up: v3(0, 1, 0), spline: false });
-  grp.add(mesh(cover, M.engineBlack, 'SilencerCover'));
-  // hanger to the pillion footpeg bracket
-  grp.add(mesh(rod(v3(-0.66, 0.565, 0.165), v3(-0.55, 0.615, 0.138), 0.009, 8), M.frame, 'SilencerHanger'));
+  buildSilencer(M, grp);
   return grp;
 }

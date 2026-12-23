@@ -266,18 +266,6 @@ export function mirrorRing(half, { centerCrease = false } = {}) {
   return left.concat(right);
 }
 
-// Map crease indices of a half-ring (0 = centre) onto the mirrored full ring.
-export function mirrorCreases(halfCreases, halfLen, centerCrease = false) {
-  const c = halfLen - 1;
-  const out = [];
-  for (const h of halfCreases) {
-    if (h === 0) continue;
-    out.push(c + h, c - h);
-  }
-  if (centerCrease) out.push(c);
-  return out;
-}
-
 // ---------------------------------------------------------------------------
 // Lathe around the Z axis. prof = [[r, z], ...] traced so that the surface
 // normal (dz, -dr) points outward.
@@ -493,24 +481,68 @@ export function place(g, { p = [0, 0, 0], r = [0, 0, 0], s = null, order = 'XYZ'
   return g;
 }
 
+// drop the zero-area triangles of a triangle soup (bevels of tight corners)
+function dropSlivers(g) {
+  const p = g.attributes.position;
+  const keep = [];
+  const [a, b, c] = [0, 0, 0].map(() => new THREE.Vector3());
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i);
+    b.fromBufferAttribute(p, i + 1).sub(a);
+    c.fromBufferAttribute(p, i + 2).sub(a);
+    if (b.cross(c).lengthSq() > 1e-22) keep.push(i, i + 1, i + 2);
+  }
+  if (keep.length === p.count) return g;
+  const out = new THREE.BufferGeometry();
+  for (const [k, q] of Object.entries(g.attributes)) {
+    const n = q.itemSize;
+    const v = new Float32Array(keep.length * n);
+    keep.forEach((i, j) => { for (let d = 0; d < n; d++) v[j * n + d] = q.array[i * n + d]; });
+    out.setAttribute(k, new THREE.BufferAttribute(v, n));
+  }
+  return out;
+}
+
+// a vertex whose face normals cancelled out takes the direction of its largest
+// triangle, so that no zero-length normal reaches the shaders or the exports
+function fixNormals(g) {
+  const n = g.attributes.normal;
+  const p = g.attributes.position;
+  const bad = new Map();
+  for (let i = 0; i < n.count; i++) if (n.getX(i) ** 2 + n.getY(i) ** 2 + n.getZ(i) ** 2 < 1e-8) bad.set(i, new THREE.Vector3());
+  if (!bad.size) return;
+  const [a, b, c] = [0, 0, 0].map(() => new THREE.Vector3());
+  const ix = g.index.array;
+  for (let i = 0; i < ix.length; i += 3) {
+    const t = [ix[i], ix[i + 1], ix[i + 2]];
+    if (!t.some((v) => bad.has(v))) continue;
+    a.fromBufferAttribute(p, t[0]);
+    b.fromBufferAttribute(p, t[1]).sub(a);
+    c.fromBufferAttribute(p, t[2]).sub(a);
+    b.cross(c);
+    for (const v of t) if (bad.has(v) && b.lengthSq() > bad.get(v).lengthSq()) bad.get(v).copy(b);
+  }
+  for (const [i, v] of bad) {
+    if (v.lengthSq() === 0) v.set(0, 1, 0);
+    v.normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+  }
+}
+
 export function merge(list) {
   const flat = list.filter(Boolean).map((g) => {
     let x = g;
-    if (!x.index) x = mergeVertices(x, 1e-7);
+    if (!x.index) x = mergeVertices(dropSlivers(x), 1e-7);
     if (!x.attributes.uv) {
       x.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(x.attributes.position.count * 2).fill(0), 2));
     }
     if (!x.attributes.normal) x.computeVertexNormals();
+    fixNormals(x);
     for (const k of Object.keys(x.attributes)) if (!['position', 'normal', 'uv'].includes(k)) x.deleteAttribute(k);
     x.clearGroups();
     return x;
   });
   return mergeGeometries(flat, false);
 }
-
-// Planar UV projection helpers (metres -> texture space).
-export const uvSide = (x0, x1, y0, y1) => (p) => [(p[0] - x0) / (x1 - x0), (p[1] - y0) / (y1 - y0)];
-export const uvTop = (x0, x1, z0, z1) => (p) => [(p[0] - x0) / (x1 - x0), (p[2] - z0) / (z1 - z0)];
-export const uvFront = (z0, z1, y0, y1) => (p) => [(p[2] - z0) / (z1 - z0), (p[1] - y0) / (y1 - y0)];
 
 export { mergeGeometries, mergeVertices };

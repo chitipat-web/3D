@@ -30,8 +30,8 @@ export const FORK_Z = 0.103; // fork tube centre spacing (half)
 
 // Fork stations (distance along the fork axis from the axle)
 export const S_LOWER_CLAMP = 0.47;
-export const S_UPPER_CLAMP = 0.6;
-export const S_FORK_TOP = 0.635;
+export const S_UPPER_CLAMP = 0.652;
+export const S_FORK_TOP = 0.67;
 
 // Swing-arm pivot and engine reference
 export const PIVOT = new THREE.Vector3(-0.137, 0.43, 0);

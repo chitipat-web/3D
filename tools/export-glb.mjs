@@ -22,7 +22,7 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(f).pipe(res);
 });
 await new Promise((r) => server.listen(0, r));
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage();
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 await page.route(/https:\/\/cdn\.jsdelivr\.net\/npm\/three@[^/]+\/(.*)$/, (route) => {
@@ -41,5 +41,6 @@ fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, Buffer.from(b64, 'base64'));
 console.log('saved', out, (fs.statSync(out).size / 1e6).toFixed(2), 'MB');
 console.log('bbox', JSON.stringify(bbox), 'stats', JSON.stringify(stats), 'fonts', await page.evaluate(() => window.__fontsOk));
+console.log('triangles', await page.evaluate(() => window.__slim));
 await browser.close();
 server.close();

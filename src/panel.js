@@ -379,12 +379,3 @@ export function splitByZ(g) {
   return [gr, gl];
 }
 
-// ------------------------------------------------------------------ surfaces
-// Separable monotone-cubic interpolation over a table: rows (ys) x cols (xs).
-export function tableSurface(xs, ys, table) {
-  const rowFns = table.map((row) => kf(xs.map((x, i) => [x, row[i]])));
-  return (x, y) => {
-    const col = ys.map((yy, j) => [yy, rowFns[j](x)]);
-    return kf(col)(y);
-  };
-}

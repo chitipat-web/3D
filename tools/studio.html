@@ -163,8 +163,14 @@ try {
     const v = q.get('camE').split(',').map(Number);
     views.camE = { e: v };
   }
+  if (q.get('camP')) {
+    // photo-solved perspective camera with a principal point offset:
+    // px,py,pz,yaw,pitch,roll (radians, Euler YXZ),fov,ppx,ppy (pixels)
+    views.camP = { k: q.get('camP').split(',').map(Number) };
+  }
   const list = (q.get('views') || 'side,front34,rear34,front,top').split(',');
   const camera = new THREE.PerspectiveCamera(30, W / H, 0.05, 200);
+  if (q.get('camP')) camera.near = 2;
   const shots = [];
   if (q.get('ortho') === 'side19') {
     // matches the calibrated 2019 KRT studio side photo (1300 x 710, left side)
@@ -203,7 +209,13 @@ try {
     const v = views[name];
     if (!v) continue;
     camera.aspect = W / H;
-    if (v.e) {
+    camera.clearViewOffset();
+    if (v.k) {
+      camera.fov = v.k[6];
+      camera.position.set(v.k[0], v.k[1], v.k[2]);
+      camera.rotation.set(v.k[4], v.k[3], v.k[5], 'YXZ');
+      camera.setViewOffset(W, H, -v.k[7], -v.k[8], W, H);
+    } else if (v.e) {
       camera.fov = v.e[6];
       camera.position.set(v.e[0], v.e[1], v.e[2]);
       camera.rotation.set(v.e[3], v.e[4], v.e[5], 'YXZ');
@@ -219,6 +231,9 @@ try {
   if (q.get('export')) {
     let bytes;
     bike.updateMatrixWorld(true);
+    const { slimDown } = await import('./simplify.js');
+    window.__slim = await slimDown(bike, { error: q.get('export') === 'usdz' ? 0.0002 : 0.0001 });
+    bike.userData = { model: 'Kawasaki Ninja ZX-6R 2019' }; // the materials and texture painters stay out of the file
     if (q.get('export') === 'usdz') {
       const { USDZExporter } = await import('three/addons/exporters/USDZExporter.js');
       bytes = await new USDZExporter().parseAsync(bike, { quickLookCompatible: true, maxTextureSize: 2048 });

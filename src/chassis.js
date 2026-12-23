@@ -1,8 +1,7 @@
 // Rolling chassis: wheels, tyres, brakes, front suspension and controls.
 import * as THREE from 'three';
-import {
-  DEG, latheZ, sweep, rrect, circle, shape, circlePts, extrude, rbox, cyl, rod, tube, place, merge, combine,
-} from './geom.js';
+import { DEG, latheZ, sweep, rrect, shape, circlePts, extrude, rbox, cyl, place, merge, mirrorZ } from './geom.js';
+import { frontDiscs, buildFrontBrakes as frontBrakes, forkBottom, petalRing, carrierShape } from './brakes.js';
 import {
   R_FRONT, R_REAR, FA, RA, SD, PF, OFFSET, forkAt, steerAt, FORK_Z, S_LOWER_CLAMP, S_UPPER_CLAMP, S_FORK_TOP,
 } from './layout.js';
@@ -71,47 +70,6 @@ function tyreBump(front, kind = 'bump') {
 }
 
 // ---------------------------------------------------------------------------
-// Petal (wave) brake disc with drilled holes.
-// ---------------------------------------------------------------------------
-function petalDisc(Rout, Rin, lobes, depth, holeRows) {
-  const outer = [];
-  const n = lobes * 14;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    const w = 1 - Math.abs(Math.cos((lobes * a) / 2));
-    outer.push([(Rout - depth * Math.pow(w, 0.8)) * Math.cos(a), (Rout - depth * Math.pow(w, 0.8)) * Math.sin(a)]);
-  }
-  const holes = [circlePts(0, 0, Rin, 72, true)];
-  for (let k = 0; k < lobes; k++) {
-    const a0 = (k / lobes) * Math.PI * 2;
-    for (const [r, offs, hr] of holeRows) {
-      for (const o of offs) {
-        const a = a0 + o;
-        holes.push(circlePts(r * Math.cos(a), r * Math.sin(a), hr, 10, true));
-      }
-    }
-  }
-  return shape(outer, holes);
-}
-
-function discCarrier(Rout, Rhub, arms) {
-  const outer = circlePts(0, 0, Rout, 72);
-  const holes = [circlePts(0, 0, Rhub, 40, true)];
-  for (let k = 0; k < arms; k++) {
-    const a0 = ((k + 0.5) / arms) * Math.PI * 2;
-    const win = [];
-    const span = (Math.PI * 2) / arms / 2 - 0.12;
-    const r1 = Rhub + 0.018;
-    const r2 = Rout - 0.012;
-    for (let i = 0; i <= 8; i++) win.push([r2 * Math.cos(a0 - span + (2 * span * i) / 8), r2 * Math.sin(a0 - span + (2 * span * i) / 8)]);
-    const span1 = span * 0.55;
-    for (let i = 8; i >= 0; i--) win.push([r1 * Math.cos(a0 - span1 + (2 * span1 * i) / 8), r1 * Math.sin(a0 - span1 + (2 * span1 * i) / 8)]);
-    holes.push(win.reverse());
-  }
-  return shape(outer, holes);
-}
-
-// ---------------------------------------------------------------------------
 // Wheel assembly (tyre, rim, spokes, hub, discs, sprocket). Built at origin,
 // axle along Z.
 // ---------------------------------------------------------------------------
@@ -163,7 +121,7 @@ export function buildWheel(M, front) {
 
   // --- spokes (6, gently tapered)
   for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * Math.PI * 2 + 0.26;
+    const a = (k / 6) * Math.PI * 2 + (front ? 0.52 : 0.26);
     const path = [];
     for (let i = 0; i <= 8; i++) {
       const t = i / 8;
@@ -188,51 +146,71 @@ export function buildWheel(M, front) {
   parts.push(latheZ(hubProf, 48));
   grp.add(mesh(merge(parts), M.wheel, 'Rim'));
 
-  // --- rim pin stripes (livery colour)
+  // --- rim tape in the livery colour: two long arcs on each side that start
+  // with slanted dashes behind a small "636"
   const stripeG = [];
+  const textG = [];
+  const zf = fl + 0.0005;
   for (const s of [-1, 1]) {
-    const ring = new THREE.RingGeometry(0.2085, 0.2135, 120, 1);
-    if (s < 0) ring.rotateY(Math.PI);
-    ring.translate(0, 0, s * (fl + 0.0004));
-    stripeG.push(ring);
+    for (const a0 of [0.95, 0.95 + Math.PI]) {
+      // both tapes run rearward over the top: text first, then the arc
+      const dir = (a) => (s > 0 ? 1.75 - a : a - 0.05);
+      const arc = (from, to) => {
+        const n = Math.max(2, Math.round((to - from) / 0.03));
+        const g = new THREE.BufferGeometry();
+        const pos = [];
+        const idx = [];
+        const lean = 0.035; // slanted ends
+        for (let i = 0; i <= n; i++) {
+          const a = from + ((to - from) * i) / n;
+          for (const [r, o] of [[0.2095, 0], [0.2185, lean]]) pos.push(r * Math.cos(dir(a + o)), r * Math.sin(dir(a + o)), s * zf);
+          if (i) {
+            const k = 2 * i;
+            idx.push(k - 2, k, k - 1, k - 1, k, k + 1);
+          }
+        }
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 2 ? s : 0)), 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
+        // the z mirror flips the winding along with the angle, so both face out
+        g.setIndex(idx);
+        return g;
+      };
+      stripeG.push(arc(a0, a0 + 0.05), arc(a0 + 0.075, a0 + 0.14), arc(a0 + 0.165, a0 + 1.9));
+      const t = new THREE.PlaneGeometry(0.034, 0.0105);
+      if (s < 0) t.rotateY(Math.PI);
+      const at = dir(a0 - 0.1);
+      t.rotateZ(at + (s > 0 ? -Math.PI / 2 : Math.PI / 2) + (s < 0 ? Math.PI : 0));
+      t.translate(0.2145 * Math.cos(at), 0.2145 * Math.sin(at), s * zf);
+      textG.push(t);
+    }
   }
-  grp.add(mesh(merge(stripeG), M.rimStripe, 'RimStripe'));
+  const tape = mesh(merge(stripeG), M.rimStripe, 'RimStripe');
+  grp.add(tape);
+  const tex636 = textTexture('636', { w: 256, h: 80, color: '#e4e3e0', font: 'italic 900 88px "Kanit", Arial, sans-serif' });
+  if (tex636) grp.add(mesh(merge(textG), new THREE.MeshStandardMaterial({ map: tex636, transparent: true, depthWrite: false, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }), 'RimTapeText'));
 
   // --- axle stub
   grp.add(mesh(place(cyl(0.0125, 0.0125, front ? 0.27 : 0.31, 20), { r: [Math.PI / 2, 0, 0] }), M.chrome, 'Axle'));
 
   // --- brake discs
   if (front) {
-    const discShape = petalDisc(0.155, 0.104, 12, 0.0065, [
-      [0.117, [-0.075, 0.03], 0.0033],
-      [0.129, [-0.04, 0.07], 0.0033],
-      [0.141, [-0.1, 0.005, 0.11], 0.003],
-    ]);
-    const discG = extrude(discShape, 0.005, 0, 1, 6);
-    const carrierG = extrude(discCarrier(0.106, 0.034, 6), 0.007, 0.0008, 1, 6);
-    const discs = [];
-    const carriers = [];
-    const bobs = [];
-    for (const s of [-1, 1]) {
-      const z = s * 0.068;
-      discs.push(discG.clone().translate(0, 0, z));
-      carriers.push(carrierG.clone().translate(0, 0, z - s * 0.002));
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        bobs.push(place(cyl(0.0068, 0.0068, 0.011, 14), { r: [Math.PI / 2, 0, 0], p: [0.1045 * Math.cos(a), 0.1045 * Math.sin(a), z] }));
-        bobs.push(place(cyl(0.0045, 0.0045, 0.013, 10), { r: [Math.PI / 2, 0, 0], p: [0.05 * Math.cos(a + 0.5), 0.05 * Math.sin(a + 0.5), z - s * 0.002] }));
-      }
-    }
-    grp.add(mesh(merge(discs), M.disc, 'BrakeDiscs'));
-    grp.add(mesh(merge(carriers), M.aluDark, 'DiscCarriers'));
-    grp.add(mesh(merge(bobs), M.bolt, 'DiscBobbins'));
+    frontDiscs(M, grp);
   } else {
-    const discShape = petalDisc(0.11, 0.07, 10, 0.006, [
-      [0.081, [-0.09, 0.09], 0.0028],
-      [0.093, [-0.04, 0.12], 0.0028],
-    ]);
-    const discG = extrude(discShape, 0.005, 0, 1, 6).translate(0, 0, 0.09);
-    const carrier = extrude(discCarrier(0.072, 0.03, 5), 0.008, 0.0008, 1, 6).translate(0, 0, 0.086);
+    // petal disc on five bobbins, black carrier, and the ABS tone ring
+    const discShape = petalRing({ R: 0.1115, Ri: 0.0745, lobes: 25, wave: 0.0034, tabs: 5, rBob: 0.0655, holes: [[0.1015, 0.2], [0.0925, 0.55], [0.0835, 0.85]], hr: 0.0032 });
+    const discG = extrude(discShape, 0.005, 0.0004, 1, 6).translate(0, 0, 0.09);
+    const slots = [circlePts(0, 0, 0.0475, 48, true)];
+    for (let k = 0; k < 44; k++) {
+      const b = (k / 44) * Math.PI * 2;
+      slots.push([[0.0502, -0.0011], [0.0502, 0.0011], [0.0566, 0.0011], [0.0566, -0.0011]].map(([r, w]) => [r * Math.cos(b) - w * Math.sin(b), r * Math.sin(b) + w * Math.cos(b)]));
+    }
+    const tone = extrude(shape(circlePts(0, 0, 0.0585, 64), slots), 0.0016, 0, 1, 4).translate(0, 0, 0.099);
+    grp.add(mesh(tone, M.disc, 'RearToneRing'));
+    const carrier = extrude(carrierShape({ rHub: 0.03, rRing: 0.044, rOut: 0.066, rBob: 0.0655, tabs: 5 }), 0.007, 0.0008, 1, 6).translate(0, 0, 0.087);
+    const bob = [];
+    for (let k = 0; k < 5; k++) bob.push(place(cyl(0.0066, 0.0066, 0.0095, 20), { r: [Math.PI / 2, 0, 0], p: [0.0655 * Math.cos((k / 5) * Math.PI * 2), 0.0655 * Math.sin((k / 5) * Math.PI * 2), 0.0925] }));
+    grp.add(mesh(merge(bob), M.bolt, 'RearDiscBobbins'));
     grp.add(mesh(discG, M.disc, 'RearDisc'));
     grp.add(mesh(carrier, M.aluDark, 'RearDiscCarrier'));
     // sprocket (43T) on the left (v19, side, naked and 3/4 photos): bright,
@@ -327,63 +305,7 @@ function textTexture(text, { w = 512, h = 128, color = '#d8dadd', font = 'italic
   return t;
 }
 
-const CAL_ANG = 158 * DEG;
-
-// Rounded bar between two points (w = thickness along Z-ish, h = height).
-function beam(A, B, w, h, r = 0.005) {
-  const len = A.distanceTo(B);
-  const g = rbox(len, h, w, r);
-  const dir = new THREE.Vector3().subVectors(B, A).normalize();
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir));
-  const m = A.clone().add(B).multiplyScalar(0.5);
-  g.translate(m.x, m.y, m.z);
-  return g;
-}
-
-export function buildFrontBrakes(M) {
-  const grp = new THREE.Group();
-  grp.name = 'FrontCalipers';
-  const ang = CAL_ANG;
-  const decalTex = textTexture('NISSIN', { color: '#cfd2d6' });
-  for (const s of [-1, 1]) {
-    const zc = s * 0.074;
-    const body = caliperBody(0.132, ang, 0.86, zc, 0.072, 0.056, 0.01);
-    const extra = [];
-    // mounting ears at both ends with radial bolts
-    for (const da of [-0.43, 0.43]) {
-      const a = ang + da;
-      extra.push(place(rbox(0.03, 0.028, 0.03, 0.006), { p: [0.124 * Math.cos(a), 0.124 * Math.sin(a), zc + s * 0.024], r: [0, 0, a] }));
-    }
-    // pad pin
-    extra.push(place(cyl(0.004, 0.004, 0.08, 10), { r: [Math.PI / 2, 0, 0], p: [0.16 * Math.cos(ang), 0.16 * Math.sin(ang), zc] }));
-    const cal = mesh(merge([body, ...extra]), M.caliper, 'Caliper');
-    cal.position.copy(FA);
-    grp.add(cal);
-    if (decalTex) {
-      const d = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.07, 0.0175),
-        new THREE.MeshStandardMaterial({ map: decalTex, transparent: true, roughness: 0.5, metalness: 0.3, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })
-      );
-      d.name = 'NissinLogo';
-      d.position.set(FA.x + 0.132 * Math.cos(ang), FA.y + 0.132 * Math.sin(ang), zc + s * 0.0368);
-      if (s > 0) d.rotation.set(0, 0, ang - Math.PI / 2);
-      else d.rotation.set(0, Math.PI, 1.5 * Math.PI - ang);
-      grp.add(d);
-    }
-  }
-  // brake hoses: from caliper up to the lower clamp area
-  const hoses = [];
-  for (const s of [-1, 1]) {
-    const a = ang - 0.3;
-    const start = new THREE.Vector3(FA.x + 0.16 * Math.cos(a), FA.y + 0.16 * Math.sin(a), s * 0.1);
-    const mid1 = forkAt(0.22).add(new THREE.Vector3(-0.055, 0, s * 0.125));
-    const mid2 = forkAt(0.4).add(new THREE.Vector3(-0.045, 0, s * 0.1));
-    const end = steerAt(S_LOWER_CLAMP - 0.02).add(new THREE.Vector3(0.02, 0, s * 0.02));
-    hoses.push(tube([start, mid1, mid2, end], 0.0045, 40, 8));
-  }
-  grp.add(mesh(merge(hoses), M.rubber, 'BrakeHoses'));
-  return grp;
-}
+export const buildFrontBrakes = (M) => frontBrakes(M, textTexture);
 
 export function buildRearBrake(M) {
   const grp = new THREE.Group();
@@ -400,6 +322,13 @@ export function buildRearBrake(M) {
 // ---------------------------------------------------------------------------
 // Front suspension: inverted Showa SFF-BP fork, triple clamps, front axle.
 // ---------------------------------------------------------------------------
+// end of the front axle: a bright ring round a deep hexagon socket
+function axleHead(z) {
+  const outer = circlePts(0, 0, 0.0185, 40);
+  const g = extrude(shape(outer, [circlePts(0, 0, 0.0105, 6, true)]), 0.008, 0.0012, 2, 8);
+  return g.translate(FA.x, FA.y, z - 0.002);
+}
+
 export function buildFrontEnd(M) {
   const grp = new THREE.Group();
   grp.name = 'FrontFork';
@@ -407,6 +336,7 @@ export function buildFrontEnd(M) {
   const inner = [];
   const feet = [];
   const caps = [];
+  const dark = [];
   const align = (g, s0, s1, z) => {
     // geometry built along +Y from 0..(s1-s0); orient along SD and move
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), SD);
@@ -419,39 +349,35 @@ export function buildFrontEnd(M) {
     const z = s * FORK_Z;
     // outer tube with seal holder ring at its base
     const prof = [
-      [0.0001, 0], [0.0285, 0], [0.0305, 0.004], [0.0305, 0.028], [0.0278, 0.034], [0.0278, S_FORK_TOP - 0.262],
-      [0.0255, S_FORK_TOP - 0.255], [0.0001, S_FORK_TOP - 0.255],
+      [0.0001, 0], [0.0275, 0], [0.0292, 0.003], [0.0292, 0.021], [0.0282, 0.022], [0.0282, 0.0235], [0.0292, 0.0245], [0.0292, 0.044], [0.0284, 0.045], [0.0284, 0.0465], [0.0288, 0.0475],
+      [0.0282, 0.06], [0.0278, S_FORK_TOP - 0.205], [0.0255, S_FORK_TOP - 0.198], [0.0001, S_FORK_TOP - 0.198],
     ].map(([r, h]) => new THREE.Vector2(r, h));
-    outer.push(align(new THREE.LatheGeometry(prof, 32), 0.262, 0, z));
+    outer.push(align(new THREE.LatheGeometry(prof, 32), 0.205, 0, z));
     inner.push(align(cyl(0.0205, 0.0205, 0.2, 28).translate(0, 0.1, 0), 0.08, 0, z));
     // axle bracket (fork foot)
     const footProf = [
       [0.0001, 0], [0.024, 0], [0.0265, 0.01], [0.0265, 0.12], [0.0235, 0.135], [0.0001, 0.135],
     ].map(([r, h]) => new THREE.Vector2(r, h));
     feet.push(align(new THREE.LatheGeometry(footProf, 28), -0.02, 0, z));
-    // axle boss
-    feet.push(place(cyl(0.025, 0.025, 0.05, 24), { r: [Math.PI / 2, 0, 0], p: [FA.x, FA.y, s * 0.104] }));
-    // radial caliper mounting lugs reaching back from the fork foot
-    for (const [sA, th] of [[-0.005, CAL_ANG + 0.43], [0.12, CAL_ANG - 0.43]]) {
-      const A = forkAt(sA).addScaledVector(PF, -0.012);
-      const B = new THREE.Vector3(FA.x + 0.122 * Math.cos(th), FA.y + 0.122 * Math.sin(th), 0);
-      feet.push(beam(new THREE.Vector3(A.x, A.y, s * 0.099), new THREE.Vector3(B.x, B.y, s * 0.099), 0.024, 0.022));
-    }
-    // fork caps / adjusters
-    const topP = forkAt(S_FORK_TOP);
-    caps.push(align(cyl(0.0205, 0.0215, 0.016, 6).translate(0, 0.008, 0), S_FORK_TOP, 0, z));
-    caps.push(align(cyl(0.008, 0.008, 0.012, 16).translate(0, 0.022, 0), S_FORK_TOP, 0, z));
-    void topP;
+    // forged axle clamp and caliper bracket
+    const fb = forkBottom();
+    feet.push(s > 0 ? fb.body : mirrorZ(fb.body));
+    caps.push(s > 0 ? fb.bolts : mirrorZ(fb.bolts));
+    // fork cap: black, with a hex and the preload and damping adjusters
+    dark.push(align(new THREE.LatheGeometry([[0.0001, 0], [0.0252, 0], [0.0252, 0.0045], [0.0238, 0.006], [0.0001, 0.006]].map(([r, h]) => new THREE.Vector2(r, h)), 36), S_FORK_TOP, 0, z));
+    dark.push(align(cyl(0.0148, 0.0152, 0.007, 6).translate(0, 0.0095, 0), S_FORK_TOP, 0, z));
+    caps.push(align(cyl(0.0062, 0.0066, 0.005, 20).translate(0, 0.0152, 0), S_FORK_TOP, 0, z));
   }
   grp.add(mesh(merge(outer), M.forkOuter, 'ForkOuterTubes'));
   grp.add(mesh(merge(inner), M.forkInner, 'ForkStanchions'));
   grp.add(mesh(merge(feet), M.forkOuter, 'ForkFeet'));
   grp.add(mesh(merge(caps), M.alu, 'ForkCaps'));
+  grp.add(mesh(merge(dark), M.engineDark, 'ForkCapNuts'));
 
   // axle nut / head
   grp.add(mesh(merge([
-    place(cyl(0.02, 0.02, 0.014, 6), { r: [Math.PI / 2, 0, 0], p: [FA.x, FA.y, -0.135] }),
-    place(cyl(0.022, 0.022, 0.012, 24), { r: [Math.PI / 2, 0, 0], p: [FA.x, FA.y, 0.134] }),
+    place(cyl(0.0115, 0.012, 0.012, 28), { r: [Math.PI / 2, 0, 0], p: [FA.x, FA.y, -0.133] }),
+    axleHead(0.133),
   ]), M.alu, 'FrontAxleEnds'));
 
   // triple clamps: plates normal to the steering axis
@@ -472,103 +398,13 @@ export function buildFrontEnd(M) {
     return mesh(g, mat, name);
   };
   grp.add(clamp(S_LOWER_CLAMP, 0.032, M.aluDark, 'LowerTripleClamp'));
-  grp.add(clamp(S_UPPER_CLAMP, 0.018, M.alu, 'UpperTripleClamp'));
+  grp.add(clamp(S_UPPER_CLAMP, 0.018, M.yoke, 'UpperTripleClamp'));
   // steering stem nut
   const stem = steerAt(S_UPPER_CLAMP + 0.012);
   const stemG = cyl(0.017, 0.017, 0.014, 24);
   stemG.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), SD));
   stemG.translate(stem.x, stem.y, 0);
   grp.add(mesh(stemG, M.alu, 'StemNut'));
-  return grp;
-}
-
-function RAKE_Z() {
-  return Math.atan2(SD.y, SD.x) - Math.PI / 2;
-}
-
-// ---------------------------------------------------------------------------
-// Clip-on handlebars, grips, levers, switchgear, master cylinder, mirrors are
-// in body.js (the mirrors mount on the fairing).
-// ---------------------------------------------------------------------------
-const v3c = (x, y, z) => new THREE.Vector3(x, y, z);
-
-export function buildControls(M) {
-  const grp = new THREE.Group();
-  grp.name = 'Controls';
-  const bars = [];
-  const grips = [];
-  const black = [];
-  const levers = [];
-  const ends = [];
-  const cups = [];
-  for (const s of [-1, 1]) {
-    // clip-ons clamp the fork tubes above the top yoke (traced from the
-    // 2019 side photos, where the grips stand clear of the fairing)
-    const c = forkAt(S_FORK_TOP - 0.004);
-    const cz = s * FORK_Z;
-    // clamp ring
-    const ring = cyl(0.033, 0.033, 0.024, 24);
-    ring.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), SD));
-    ring.translate(c.x, c.y, cz);
-    bars.push(ring);
-    // bar: outward, swept back 20 deg, dropping 12 deg
-    const sweepA = 20 * DEG;
-    const dropA = 12 * DEG;
-    const dir = new THREE.Vector3(-Math.sin(sweepA) * Math.cos(dropA), -Math.sin(dropA), s * Math.cos(sweepA) * Math.cos(dropA)).normalize();
-    const start = new THREE.Vector3(c.x, c.y, cz).addScaledVector(dir, 0.03);
-    const end = new THREE.Vector3(c.x, c.y, cz).addScaledVector(dir, 0.235);
-    bars.push(rod(start, end, 0.011, 16));
-    const g0 = new THREE.Vector3(c.x, c.y, cz).addScaledVector(dir, 0.108);
-    const g1 = new THREE.Vector3(c.x, c.y, cz).addScaledVector(dir, 0.228);
-    grips.push(rod(g0, g1, 0.0165, 20));
-    // grip flange + bar end
-    grips.push(rod(g0.clone().addScaledVector(dir, -0.004), g0.clone().addScaledVector(dir, 0.004), 0.021, 20));
-    const be0 = new THREE.Vector3(c.x, c.y, cz).addScaledVector(dir, 0.23);
-    const be1 = new THREE.Vector3(c.x, c.y, cz).addScaledVector(dir, 0.252);
-    ends.push(rod(be0, be1, 0.0175, 20));
-    // switch housing
-    const sw = new THREE.Vector3(c.x, c.y, cz).addScaledVector(dir, 0.08);
-    const swG = rbox(0.06, 0.05, 0.045, 0.012);
-    swG.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir));
-    swG.translate(sw.x - 0.005, sw.y + 0.004, sw.z);
-    black.push(swG);
-    // lever perch + lever (in front of the grip)
-    const perch = new THREE.Vector3(c.x, c.y, cz).addScaledVector(dir, 0.1);
-    black.push(place(rbox(0.05, 0.035, 0.035, 0.008), { p: [perch.x + 0.02, perch.y, perch.z] }));
-    const lv = [];
-    for (let i = 0; i <= 10; i++) {
-      const t = i / 10;
-      const p = perch.clone().addScaledVector(dir, 0.012 + t * 0.14);
-      p.x += 0.045 + 0.012 * Math.sin(Math.PI * t) - 0.01 * t;
-      p.y -= 0.005 * t;
-      lv.push(p);
-    }
-    levers.push(sweep(lv, (t) => rrect(0.012, 0.007 - 0.002 * t, 0.003, 2), { steps: 20, up: new THREE.Vector3(0, 1, 0) }));
-    if (s > 0) {
-      // front brake master cylinder + reservoir
-      const mc = perch.clone().add(new THREE.Vector3(0.0, 0.0, -s * 0.035));
-      black.push(place(cyl(0.012, 0.012, 0.06, 16), { r: [0, 0, Math.PI / 2], p: [mc.x + 0.005, mc.y + 0.004, mc.z] }));
-      // reservoir on a stay ahead of the bar, standing above the switchgear
-      // (it shows over the tank line in both side photos): pale cup, black cap
-      const res = new THREE.Vector3(0.5, 0.956, 0.128);
-      black.push(tube([mc.clone().add(new THREE.Vector3(0, 0.012, 0)), mc.clone().lerp(res, 0.5).add(new THREE.Vector3(0, 0.03, 0)), res], 0.0045, 16, 8));
-      cups.push(place(cyl(0.019, 0.017, 0.036, 20), { p: [res.x, res.y + 0.018, res.z] }));
-      black.push(place(cyl(0.0205, 0.0205, 0.009, 20), { p: [res.x, res.y + 0.04, res.z] }));
-      black.push(sweep([v3c(res.x - 0.012, res.y + 0.006, res.z - 0.018), v3c(0.47, 0.9, 0.11)], () => rrect(0.01, 0.006, 0.002, 1), { steps: 3, up: new THREE.Vector3(1, 0, 0), spline: false }));
-    } else {
-      // clutch cable (disappears behind the fairing)
-      const cs = perch.clone().add(new THREE.Vector3(0.02, 0.0, 0.02));
-      black.push(tube([cs, cs.clone().add(new THREE.Vector3(0.05, -0.03, 0.03)), new THREE.Vector3(0.42, 0.72, -0.1)], 0.0045, 24, 8));
-    }
-  }
-  grp.add(mesh(merge(bars), M.aluDark, 'ClipOns'));
-  grp.add(mesh(merge(grips), M.rubber, 'Grips'));
-  grp.add(mesh(merge(black), M.plastic, 'Switchgear'));
-  // levers and bar-end weights are black in the 2019 photos; the brake fluid
-  // cup is pale translucent plastic under a black cap
-  grp.add(mesh(merge(levers), M.aluDark, 'Levers'));
-  grp.add(mesh(merge(ends), M.engineBlack, 'BarEnds'));
-  grp.add(mesh(merge(cups), M.fluidCup, 'ReservoirCup'));
   return grp;
 }
 

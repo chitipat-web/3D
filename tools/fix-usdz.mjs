@@ -2,6 +2,7 @@
 // schema validators: primvar `varname` must be a string and UsdTransform2d's
 // `inputs:in` a float2. Re-packs the archive uncompressed with every file's
 // data aligned to 64 bytes, as the USDZ spec requires.
+// Also trims the numbers in the text layers to 5 decimals.
 //   node tools/fix-usdz.mjs models/kawasaki-zx6r-2019.usdz
 import fs from 'node:fs';
 
@@ -39,7 +40,10 @@ for (const e of entries) {
   const after = before
     .replace(/token inputs:varname = /g, () => (fixes++, 'string inputs:varname = '))
     .replace(/token inputs:in\.connect = /g, () => (fixes++, 'float2 inputs:in.connect = '));
-  if (after !== before) e.data = Buffer.from(after, 'utf8');
+  // the exporter writes 7 digits: a hundredth of a millimetre is enough, and
+  // makes the text a good deal shorter
+  const short = after.replace(/-?\d+\.\d{4,}(e-?\d+)?/g, (v) => String(+(+v).toFixed(5)));
+  if (short !== before) e.data = Buffer.from(short, 'utf8');
 }
 
 // ---- write an aligned, stored zip

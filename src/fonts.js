@@ -6,8 +6,6 @@ const FACES = [
   ['Kanit', 'kanit-800-italic-latin.woff2', { weight: '800', style: 'italic' }],
   ['Kanit', 'kanit-900-italic-latin.woff2', { weight: '900', style: 'italic' }],
 ];
-export const LIVERY_FONT_FILES = FACES.map((f) => f[1]);
-
 // base: URL of assets/fonts/ relative to the page. The single-file build sets
 // window.__ZX6R_FONTS = { file: base64 } to embed them. Resolves true when
 // every face loaded.

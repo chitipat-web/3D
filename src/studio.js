@@ -28,6 +28,7 @@ export async function loadStudioHDR(renderer, source = STUDIO_HDR, { overhead = 
     } else {
       tex = await loader.loadAsync(source);
     }
+    neutralise(tex);
     tex.mapping = THREE.EquirectangularReflectionMapping;
     const pm = new THREE.PMREMGenerator(renderer);
     let env;
@@ -52,6 +53,28 @@ export async function loadStudioHDR(renderer, source = STUDIO_HDR, { overhead = 
     console.warn('studio HDRI unavailable, using the procedural studio', e);
     return null;
   }
+}
+
+// The HDRI's soft boxes are bluish; the press photos were balanced to neutral
+// white with warm blacks. Scale the channels to a warm-neutral mean and pull
+// the remaining colour towards grey.
+function neutralise(tex, keep = 0.3, white = [1.03, 1, 0.955]) {
+  const d = tex.image && tex.image.data;
+  if (!d) return;
+  const half = tex.type === THREE.HalfFloatType;
+  const get = half ? THREE.DataUtils.fromHalfFloat : (v) => v;
+  const put = half ? THREE.DataUtils.toHalfFloat : (v) => v;
+  const mean = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4 * 13) for (let k = 0; k < 3; k++) mean[k] += Math.min(get(d[i + k]), 4);
+  const m = (mean[0] + mean[1] + mean[2]) / 3;
+  if (!(m > 0)) return;
+  const gain = mean.map((v, k) => (m / v) * white[k]);
+  for (let i = 0; i < d.length; i += 4) {
+    const c = [0, 1, 2].map((k) => get(d[i + k]) * gain[k]);
+    const y = 0.25 * c[0] + 0.6 * c[1] + 0.15 * c[2];
+    for (let k = 0; k < 3; k++) d[i + k] = put(Math.min(65000, y * white[k] * (1 - keep) + c[k] * keep));
+  }
+  tex.needsUpdate = true;
 }
 
 function gradientSphere(top, horizon, bottom) {
@@ -113,7 +136,7 @@ export function addStudioLights(scene, { dark = false, shadowSize = 2048 } = {})
   key.shadow.normalBias = 0.01;
   key.shadow.radius = 4;
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xdfe7ff, dark ? 0.5 : 0.7);
+  const fill = new THREE.DirectionalLight(0xfff4e8, dark ? 0.5 : 0.7);
   fill.position.set(-3, 2.2, -2.5);
   scene.add(fill);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x404040, dark ? 0.25 : 0.35);
@@ -121,10 +144,53 @@ export function addStudioLights(scene, { dark = false, shadowSize = 2048 } = {})
   return { key, fill, hemi };
 }
 
+// Soft contact shadow under the bike, as in the press photos: dark and tight
+// where the tyres touch, wide and pale along the body between them.
+function contactShadow() {
+  if (typeof document === 'undefined') return null;
+  const W = 1024;
+  const H = 512;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d');
+  // plane covers x -1.7..1.7, z -0.85..0.85
+  const blob = (x, z, rx, rz, a, core = 0) => {
+    g.save();
+    g.translate(((x + 1.7) / 3.4) * W, ((z + 0.85) / 1.7) * H);
+    g.scale((rx / 3.4) * W, (rz / 1.7) * H);
+    const r = g.createRadialGradient(0, 0, core, 0, 0, 1);
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      r.addColorStop(t, `rgba(20,16,13,${a * (1 - t * t * (3 - 2 * t))})`);
+    }
+    g.fillStyle = r;
+    g.beginPath();
+    g.arc(0, 0, 1, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  };
+  blob(0, 0, 1.35, 0.52, 0.34);
+  blob(0.05, 0, 0.85, 0.3, 0.3);
+  for (const x of [0.7, -0.7]) {
+    blob(x, 0, 0.42, 0.2, 0.42);
+    blob(x, 0, 0.17, 0.085, 0.8, 0.25);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.7), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
+  m.position.z = 0.0012;
+  m.renderOrder = -1;
+  m.name = 'ContactShadow';
+  return m;
+}
+
 export function createFloor(color) {
   const floor = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshStandardMaterial({ color, roughness: 0.95, metalness: 0 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   floor.name = 'Floor';
+  const cs = contactShadow();
+  if (cs) floor.add(cs);
   return floor;
 }

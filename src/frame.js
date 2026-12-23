@@ -1,7 +1,8 @@
 // Frame, sub-frame, swing-arm, rear suspension, chain, foot controls.
 import * as THREE from 'three';
-import { DEG, kf, clamp, sweep, rrect, circle, shape, circlePts, extrude, rbox, cyl, rod, tube, place, merge, latheZ, loft, mirrorZ, flipGeometry } from './geom.js';
-import { RA, PIVOT, SPROCKET_F, CHAIN_Z, steerAt, S_LOWER_CLAMP, S_UPPER_CLAMP, SD } from './layout.js';
+import { buildCastings } from './castings.js';
+import { DEG, kf, sweep, rrect, shape, extrude, rbox, cyl, rod, tube, place, merge, loft, mirrorZ, flipGeometry } from './geom.js';
+import { RA, PIVOT, SPROCKET_F, CHAIN_Z, steerAt, S_LOWER_CLAMP, S_UPPER_CLAMP } from './layout.js';
 import { mesh } from './chassis.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -98,8 +99,8 @@ export function buildFrame(M) {
       v3(0.3, 0.785, s * 0.135),
       v3(0.16, 0.737, s * 0.152),
       v3(0.02, 0.683, s * 0.152),
-      v3(-0.085, 0.642, s * 0.142),
-      v3(-0.13, 0.615, s * 0.132),
+      v3(-0.085, 0.652, s * 0.13),
+      v3(-0.13, 0.635, s * 0.12),
     ];
     parts.push(
       sweep(path, (t) => rrect(THREE.MathUtils.lerp(0.135, 0.09, t), THREE.MathUtils.lerp(0.05, 0.042, t), 0.012, 3), {
@@ -107,38 +108,12 @@ export function buildFrame(M) {
         up: UP,
       })
     );
-    // pivot section: vertical member down past the swing-arm pivot
-    // (v16: re-traced from both side photos: 8-9 cm deep, from x -0.20 to
-    // -0.12, with the engine showing in front of it; the gusset above
-    // joins it to the spar)
-    parts.push(
-      sweep([v3(-0.16, 0.7, s * 0.13), v3(-0.16, 0.56, s * 0.13), v3(-0.157, 0.44, s * 0.13), v3(-0.152, 0.335, s * 0.128)], (t) =>
-        rrect(THREE.MathUtils.lerp(0.085, 0.095, t), 0.044, 0.014, 3), { steps: 24, up: v3(1, 0, 0) })
-    );
-    // (v18: the naked-chassis photo shows the casting running on down below
-    // the pivot, narrowing, to a bolt at (-0.157, 0.256): the lower engine
-    // mount and the linkage's tie-rod mount)
-    parts.push(
-      sweep([v3(-0.152, 0.345, s * 0.128), v3(-0.156, 0.295, s * 0.127), v3(-0.159, 0.243, s * 0.126)], (t) =>
-        rrect(THREE.MathUtils.lerp(0.092, 0.06, t), THREE.MathUtils.lerp(0.044, 0.036, t), 0.014, 3), { steps: 12, up: v3(1, 0, 0) })
-    );
-    // sub-frame / shock mount boss at the top rear corner
-    parts.push(place(rbox(0.05, 0.045, 0.044, 0.01), { p: [-0.18, 0.705, s * 0.13], r: [0, 0, 0.3] }));
-    // cast gusset joining the spar's rear end to the pivot section, up to
-    // the side cover (v16: both side photos show it solid from x -0.21 to
-    // -0.05 below the side cover's silver line, with a big bolt at
-    // (-0.18, 0.665); the naked-chassis photo agrees)
-    parts.push(plate([[-0.214, 0.732], [-0.15, 0.75], [-0.09, 0.742], [-0.035, 0.72], [0.035, 0.69], [0.052, 0.6], [0.025, 0.586], [-0.05, 0.576], [-0.095, 0.567], [-0.118, 0.552], [-0.2, 0.6]], s * 0.141, 0.02, [], 0.004));
-
     // front engine hanger: cast plate under the spar down to the head mount,
     // just outside the cylinder head (v16: re-traced from the naked-chassis
     // photo; its front edge is the rear edge of the see-through gap behind
     // the radiator)
-    parts.push(plate([[0.268, 0.555], [0.278, 0.578], [0.288, 0.6], [0.298, 0.62], [0.31, 0.64], [0.322, 0.66], [0.336, 0.674], [0.356, 0.688], [0.372, 0.718], [0.33, 0.738], [0.27, 0.724], [0.236, 0.672], [0.214, 0.62], [0.196, 0.565], [0.186, 0.528], [0.198, 0.506], [0.226, 0.51], [0.25, 0.53]], s * 0.158, 0.016, [], 0.003));
+    parts.push(plate([[0.25, 0.552], [0.258, 0.576], [0.267, 0.6], [0.275, 0.62], [0.284, 0.64], [0.294, 0.662], [0.312, 0.68], [0.345, 0.692], [0.372, 0.718], [0.33, 0.738], [0.27, 0.724], [0.236, 0.672], [0.214, 0.62], [0.196, 0.565], [0.186, 0.528], [0.198, 0.506], [0.226, 0.51], [0.25, 0.53]], s * 0.158, 0.016, [], 0.003));
 
-    parts.push(beam(v3(-0.13, 0.42, s * 0.13), v3(-0.03, 0.28, s * 0.14), 0.022, 0.035));
-    // dark hex socket in the polished swing-arm pivot cap (see FrameBolts)
-    parts.push(place(cyl(0.0075, 0.0075, 0.004, 6), { r: [Math.PI / 2, 0, 0], p: [PIVOT.x, PIVOT.y, s * 0.1675] }));
   }
   // cross member behind the engine (shock top mount)
   parts.push(place(rbox(0.06, 0.07, 0.24, 0.01), { p: [-0.11, 0.625, 0] }));
@@ -150,7 +125,7 @@ export function buildFrame(M) {
   const sub = [];
   for (const s of [-1, 1]) {
     // upper rail runs inside the tail cowl
-    sub.push(sweep([v3(-0.12, 0.66, s * 0.11), v3(-0.3, 0.77, s * 0.092), v3(-0.45, 0.8, s * 0.082), v3(-0.6, 0.866, s * 0.07), v3(-0.74, 0.93, s * 0.055)], (t) =>
+    sub.push(sweep([v3(-0.12, 0.65, s * 0.1), v3(-0.3, 0.728, s * 0.078), v3(-0.45, 0.785, s * 0.074), v3(-0.6, 0.866, s * 0.07), v3(-0.74, 0.93, s * 0.055)], (t) =>
       rrect(0.03, 0.022, 0.006, 2), { steps: 24, up: UP }));
     sub.push(sweep([v3(-0.17, 0.668, s * 0.12), v3(-0.33, 0.68, s * 0.118), v3(-0.45, 0.745, s * 0.1), v3(-0.56, 0.808, s * 0.085)], (t) => rrect(0.026, 0.022, 0.006, 2), {
       steps: 18,
@@ -161,27 +136,77 @@ export function buildFrame(M) {
   sub.push(place(rbox(0.03, 0.025, 0.12, 0.006), { p: [-0.74, 0.93, 0] }));
   grp.add(mesh(merge(sub), M.frame, 'SubFrame'));
 
-  // pillion peg hangers (cast, black) with triangular openings
+  // pillion peg hangers: two slim tapered cast struts a side that splay out
+  // from the sub-frame bolts to the peg casting (triangulated from the 3/4
+  // and side photos), and folded ribbed pegs
   const hangers = [];
-  // (traced: bolts at (-0.329, 0.678) and (-0.407, 0.732), peg at (-0.575, 0.59))
+  const pegs = [];
+  const pegBolts = [];
   for (const s of [-1, 1]) {
-    const outline = [
-      [-0.314, 0.678], [-0.322, 0.694], [-0.395, 0.748], [-0.41, 0.751], [-0.423, 0.741], [-0.432, 0.727], [-0.578, 0.608],
-      [-0.594, 0.598], [-0.594, 0.578], [-0.576, 0.567], [-0.555, 0.573], [-0.34, 0.66], [-0.322, 0.664],
-    ];
-    const hole = [[-0.352, 0.684], [-0.528, 0.602], [-0.397, 0.715]];
-    hangers.push(plate(outline, s * 0.136, 0.012, [hole], 0.002));
+    const J = v3(-0.546, 0.597, s * 0.196);
+    const B1 = v3(-0.334, 0.677, s * 0.13);
+    const B2 = v3(-0.413, 0.727, s * 0.131);
+    // I-section struts: a web with two proud edges
+    const strut = (A, C, bow) => {
+      const mid = A.clone().lerp(C, 0.5);
+      mid.y += bow;
+      const path = [A, mid, C];
+      const sec = (t) => {
+        const h = THREE.MathUtils.lerp(0.0105, 0.0085, t) + 0.004 * Math.pow(Math.abs(2 * t - 1), 4);
+        const w = 0.0062;
+        const g = 0.0028;
+        return [[-h, -w], [h, -w], [h, -w * 0.55], [h * 0.62, -g], [h * 0.62, g], [h, w * 0.55], [h, w], [-h, w], [-h, w * 0.55], [-h * 0.62, g], [-h * 0.62, -g], [-h, -w * 0.55]].map(([a, b]) => [a, b]);
+      };
+      return sweep(path, sec, { steps: 20, up: UP });
+    };
+    hangers.push(strut(B1, J, -0.006), strut(B2, J, -0.004));
+    for (const b of [B1, B2]) hangers.push(place(cyl(0.0165, 0.0175, 0.014, 28), { r: [Math.PI / 2, 0, 0], p: [b.x, b.y, b.z - s * 0.002] }));
+    // casting at the junction with the peg's fork, and the bungee hook
+    hangers.push(place(rbox(0.036, 0.034, 0.024, 0.007), { p: [-0.556, 0.59, s * 0.197], r: [0, 0, 0.55] }));
+    hangers.push(place(rbox(0.03, 0.02, 0.022, 0.005), { p: [-0.572, 0.576, s * 0.205], r: [0, 0, 0.75] }));
+    hangers.push(tube([v3(-0.56, 0.604, s * 0.19), v3(-0.552, 0.628, s * 0.196), v3(-0.538, 0.63, s * 0.198), v3(-0.528, 0.606, s * 0.19)], 0.0032, 18, 8));
+    // peg: a flat tapered bar with ribs across its face, folded up
+    const p0 = v3(-0.561, 0.6, s * 0.212);
+    const p1 = v3(-0.576, 0.676, s * 0.229);
+    pegs.push(sweep([p0, p0.clone().lerp(p1, 0.5), p1], (t) => rrect(0.02 - 0.006 * t, 0.014 - 0.004 * t, 0.0045, 3), { steps: 10, up: v3(1, 0, 0) }));
+    const d = p1.clone().sub(p0).normalize();
+    for (let i = 0; i < 8; i++) {
+      const c = p0.clone().lerp(p1, 0.28 + 0.085 * i);
+      pegs.push(beam(c.clone().add(v3(-0.0095 + 0.003 * (i / 8), 0, 0)).addScaledVector(d, -0.0012), c.clone().add(v3(-0.0095 + 0.003 * (i / 8), 0, 0)).addScaledVector(d, 0.0012), 0.012, 0.0035, 0.0008));
+    }
+    pegBolts.push(place(cyl(0.0052, 0.0052, 0.03, 12), { r: [Math.PI / 2, 0, 0], p: [-0.561, 0.592, s * 0.208] }));
+    for (const b of [B1, B2]) {
+      pegBolts.push(place(cyl(0.0108, 0.0115, 0.006, 24), { r: [Math.PI / 2, 0, 0], p: [b.x, b.y, b.z + s * 0.0075] }));
+    }
+    if (s > 0) {
+      // silencer bracket: rubber bush and its big hexagon-socket bolt
+      hangers.push(place(cyl(0.0195, 0.0205, 0.03, 28), { r: [Math.PI / 2, 0, 0], p: [-0.594, 0.567, 0.187] }));
+      hangers.push(sweep([v3(-0.594, 0.567, 0.185), v3(-0.62, 0.55, 0.178), v3(-0.64, 0.532, 0.172)], () => rrect(0.034, 0.012, 0.004, 2), { steps: 8, up: UP }));
+      pegBolts.push(place(cyl(0.0125, 0.0135, 0.009, 24), { r: [Math.PI / 2, 0, 0], p: [-0.594, 0.567, 0.206] }));
+    }
   }
+  const sockets = [];
+  for (const s of [-1, 1]) for (const [x, y, z, r] of [[-0.334, 0.677, 0.1411, 0.0058], [-0.413, 0.727, 0.1421, 0.0058], ...(s > 0 ? [[-0.594, 0.567, 0.2106, 0.007]] : [])]) sockets.push(place(cyl(r, r, 0.0012, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, s * z] }));
   grp.add(mesh(merge(hangers), M.frame, 'PillionHangers'));
-  // pillion pegs, folded up
-  const ppegs = [];
-  const pegBase = [];
-  for (const s of [-1, 1]) {
-    ppegs.push(rod(v3(-0.574, 0.61, s * 0.152), v3(-0.591, 0.686, s * 0.156), 0.011, 12));
-    pegBase.push(place(rbox(0.03, 0.03, 0.022, 0.005), { p: [-0.578, 0.592, s * 0.15] }));
+  grp.add(mesh(merge(pegs), M.rubber, 'PillionPegs'));
+  grp.add(mesh(merge(pegBolts), M.bolt, 'PillionPegMounts'));
+  grp.add(mesh(merge(sockets), M.engineDark, 'HangerBoltSockets'));
+
+  // rear hugger: ribbed black shell over the front of the rear tyre
+  {
+    const ringsH = [];
+    for (let i = 0; i <= 16; i++) {
+      const a = (18 + (80 * i) / 16) * DEG;
+      const r = 0.3265 + 0.004 * Math.sin((Math.PI * i) / 16) + (i % 4 === 2 ? 0.003 : 0);
+      const w = THREE.MathUtils.lerp(0.092, 0.07, Math.pow(i / 16, 2));
+      const half = [[r, 0], [r - 0.004, 0.45 * w], [r - 0.016, 0.8 * w], [r - 0.034, w], [r - 0.07 + 0.045 * (i / 16), w * 1.01]];
+      const P = ([q, z]) => [RA.x + q * Math.cos(a), RA.y + q * Math.sin(a), z];
+      ringsH.push([...half.slice(1).reverse().map(([q, z]) => P([q, -z])), ...half.map(P)]);
+    }
+    const g = loft(ringsH, { su: 1, sv: 2 });
+    const hug = mesh(g, M.plastic, 'RearHugger');
+    grp.add(hug);
   }
-  grp.add(mesh(merge(ppegs), M.rubber, 'PillionPegs'));
-  grp.add(mesh(merge(pegBase), M.alu, 'PillionPegMounts'));
 
   // black inner fender / battery box under the seat, between the sub-frame
   // rails (v16: kept up behind the seat side covers; both side photos show
@@ -200,13 +225,13 @@ export function buildFrame(M) {
   // pivot caps (a round cap with a hex socket, 3/4 photo)
   const bolts = [];
   for (const s of [-1, 1]) {
-    for (const [x, y, z, r] of [[-0.181, 0.666, 0.155, 0.0115], [-0.198, 0.585, 0.153, 0.0105], [-0.31, 0.674, 0.144, 0.0105], [0.032, 0.605, 0.153, 0.009], [0.2, 0.522, 0.168, 0.012], [-0.157, 0.256, 0.146, 0.0085], [-0.157, 0.323, 0.152, 0.0105]]) {
+    for (const [x, y, z, r] of [[0.2, 0.522, 0.168, 0.012]]) {
       bolts.push(place(cyl(r, r, 0.008, 18), { r: [Math.PI / 2, 0, 0], p: [x, y, s * z] }));
       bolts.push(place(cyl(r * 0.6, r * 0.6, 0.01, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, s * (z + 0.002)] }));
     }
-    bolts.push(place(cyl(0.0205, 0.0215, 0.009, 28), { r: [Math.PI / 2, 0, 0], p: [PIVOT.x, PIVOT.y, s * 0.1615] }));
   }
-  grp.add(mesh(merge(bolts), M.bolt, 'FrameBolts'));
+  grp.add(mesh(merge(bolts), M.bolt, 'EngineMountBolts'));
+  buildCastings(M, grp, mesh, PIVOT);
   return grp;
 }
 
@@ -220,8 +245,8 @@ export function buildSwingarm(M) {
   // frame at the pivot and step out behind it.
   const XS = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
   const prof = {
-    top: kf([[-0.115, 0.462], [-0.15, 0.496], [-0.2, 0.536], [-0.26, 0.566], [-0.32, 0.58], [-0.38, 0.581], [-0.44, 0.566], [-0.5, 0.538], [-0.56, 0.5], [-0.625, 0.448], [-0.68, 0.4], [-0.725, 0.362], [-0.755, 0.338]]),
-    bot: kf([[-0.115, 0.398], [-0.16, 0.388], [-0.22, 0.377], [-0.32, 0.36], [-0.42, 0.344], [-0.52, 0.327], [-0.62, 0.307], [-0.7, 0.29], [-0.755, 0.288]]),
+    top: kf([[-0.115, 0.455], [-0.16, 0.465], [-0.23, 0.488], [-0.31, 0.522], [-0.36, 0.542], [-0.395, 0.553], [-0.43, 0.551], [-0.475, 0.529], [-0.52, 0.498], [-0.572, 0.459], [-0.644, 0.406], [-0.7, 0.369], [-0.735, 0.352], [-0.76, 0.34]]),
+    bot: kf([[-0.115, 0.394], [-0.16, 0.383], [-0.22, 0.37], [-0.341, 0.343], [-0.394, 0.329], [-0.483, 0.31], [-0.572, 0.292], [-0.626, 0.282], [-0.7, 0.273], [-0.74, 0.277], [-0.76, 0.29]]),
     zIn: kf([[-0.115, 0.07], [-0.2, 0.078], [-0.27, 0.108], [-0.34, 0.112], [-0.755, 0.112]]),
     zOut: kf([[-0.115, 0.104], [-0.2, 0.107], [-0.27, 0.146], [-0.34, 0.151], [-0.6, 0.15], [-0.755, 0.146]]),
     r: 0.014,
@@ -229,10 +254,10 @@ export function buildSwingarm(M) {
   };
   // right arm: a shallow scoop in its outer face
   parts.push(
-    sectionArm(XS(-0.115, -0.755, 26), {
+    sectionArm(XS(-0.115, -0.76, 40), {
       ...prof,
       dent: (x, y) => {
-        const e = ((x + 0.39) / 0.08) ** 2 + ((y - 0.462) / 0.048) ** 2;
+        const e = ((x + 0.375) / 0.085) ** 2 + ((y - 0.455) / 0.05) ** 2;
         return e < 1 ? 0.011 * Math.pow(1 - e, 0.6) : 0;
       },
     })
@@ -241,10 +266,10 @@ export function buildSwingarm(M) {
   // through the arm at x -0.478..-0.325, y 0.421..0.519, through which the
   // chain's upper run shows; the arm is built round it as four pieces
   {
-    const W0 = -0.325;
-    const W1 = -0.478;
-    const WM = 0.47;
-    const WH = 0.049;
+    const W0 = -0.29;
+    const W1 = -0.443;
+    const WM = 0.455;
+    const WH = 0.048;
     const half = (x) => {
       const d = Math.min(x - W1, W0 - x);
       return d <= 0 ? 0 : d >= WH ? WH : Math.sqrt(WH * WH - (WH - d) ** 2);
@@ -253,7 +278,7 @@ export function buildSwingarm(M) {
       sectionArm(XS(-0.115, W0, 9), prof),
       sectionArm(XS(W0, W1, 24), { ...prof, bot: (x) => WM + half(x) }),
       sectionArm(XS(W0, W1, 24), { ...prof, top: (x) => WM - half(x), bevel: null }),
-      sectionArm(XS(W1, -0.755, 12), prof),
+      sectionArm(XS(W1, -0.76, 20), prof),
     ];
     parts.push(mirrorZ(merge(left)));
   }
@@ -267,10 +292,13 @@ export function buildSwingarm(M) {
   // chain adjusters + axle nut
   const adj = [];
   for (const s of [-1, 1]) {
-    adj.push(place(rbox(0.032, 0.03, 0.012, 0.004), { p: [RA.x - 0.03, RA.y, s * 0.162] }));
+    // machined axle block with a round recess, and its adjuster bolt
+    adj.push(place(rbox(0.04, 0.044, 0.012, 0.0025), { p: [RA.x - 0.006, RA.y - 0.002, s * 0.156], r: [0, 0, -0.17] }));
+    adj.push(place(new THREE.TorusGeometry(0.0148, 0.0014, 8, 32), { p: [RA.x - 0.006, RA.y - 0.002, s * 0.1622] }));
+    adj.push(rod(v3(RA.x + 0.01, RA.y + 0.002, s * 0.153), v3(RA.x + 0.036, RA.y + 0.007, s * 0.153), 0.0042, 10));
   }
-  adj.push(place(cyl(0.022, 0.022, 0.016, 6), { r: [Math.PI / 2, 0, 0], p: [RA.x, RA.y, 0.166] }));
-  adj.push(place(cyl(0.02, 0.02, 0.012, 24), { r: [Math.PI / 2, 0, 0], p: [RA.x, RA.y, -0.164] }));
+  adj.push(place(cyl(0.0125, 0.0135, 0.006, 6), { r: [Math.PI / 2, 0, 0], p: [RA.x - 0.006, RA.y - 0.002, 0.164] }));
+  adj.push(place(cyl(0.0105, 0.0115, 0.006, 24), { r: [-Math.PI / 2, 0, 0], p: [RA.x - 0.006, RA.y - 0.002, -0.164] }));
   grp.add(mesh(merge(adj), M.alu, 'ChainAdjusters'));
 
   // chain slider / guard (black plastic) on the left
@@ -281,13 +309,13 @@ export function buildSwingarm(M) {
   // chain guard: a blade over the upper run as it reaches the sprocket (left),
   // standing clear above the arm (traced from the side photo)
   {
-    const yt = kf([[-0.5, 0.51], [-0.6, 0.492], [-0.7, 0.468], [-0.79, 0.445]]);
+    const yt = kf([[-0.49, 0.468], [-0.59, 0.455], [-0.697, 0.446], [-0.777, 0.43], [-0.834, 0.417]]);
+    const yb = kf([[-0.49, 0.44], [-0.59, 0.4], [-0.69, 0.385], [-0.72, 0.4], [-0.75, 0.414], [-0.834, 0.4155]]);
     const rings = [];
-    for (let i = 0; i <= 10; i++) {
-      const x = -0.5 - (0.29 * i) / 10;
+    for (let i = 0; i <= 16; i++) {
+      const x = -0.49 - (0.344 * i) / 16;
       const y = yt(x);
-      const h = THREE.MathUtils.lerp(0.032, 0.022, i / 10);
-      rings.push([[x, y - 0.006, -0.088], [x, y, -0.096], [x, y + 0.002, -0.11], [x, y, -0.122], [x, y - h, -0.126]]);
+      rings.push([[x, y - 0.006, -0.088], [x, y, -0.096], [x, y + 0.002, -0.11], [x, y - 0.0015, -0.12], [x, Math.min(yb(x), y - 0.003), -0.1235]]);
     }
     grp.add(mesh(loft(rings, { su: 2, sv: 2 }), M.plastic, 'ChainGuard'));
   }
@@ -454,7 +482,7 @@ export function buildFootControls(M) {
   for (const s of [-1, 1]) {
     const z = s * 0.158;
     // machined heel plate with three slots
-    const outline = [[-0.375, 0.548], [-0.335, 0.551], [-0.31, 0.536], [-0.27, 0.501], [-0.236, 0.471], [-0.222, 0.452], [-0.234, 0.434], [-0.258, 0.418], [-0.281, 0.424], [-0.302, 0.441], [-0.33, 0.47], [-0.356, 0.5], [-0.378, 0.528]];
+    const outline = [[-0.384, 0.541], [-0.376, 0.55], [-0.36, 0.549], [-0.3, 0.519], [-0.262, 0.493], [-0.232, 0.468], [-0.223, 0.458], [-0.232, 0.45], [-0.247, 0.448], [-0.253, 0.436], [-0.259, 0.418], [-0.27, 0.409], [-0.282, 0.413], [-0.296, 0.429], [-0.34, 0.45], [-0.35, 0.462], [-0.37, 0.498], [-0.386, 0.526]];
     const slot = (x0, y0, x1, y1, w) => {
       const dx = x1 - x0;
       const dy = y1 - y0;
@@ -463,10 +491,10 @@ export function buildFootControls(M) {
       const ny = (dx / l) * w;
       return [[x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny]];
     };
-    const holes = [slot(-0.362, 0.528, -0.338, 0.516, 0.0035), slot(-0.334, 0.505, -0.312, 0.494, 0.0035), slot(-0.321, 0.522, -0.302, 0.512, 0.0035)];
+    const holes = [slot(-0.352, 0.525, -0.33, 0.514, 0.0032), slot(-0.359, 0.513, -0.34, 0.498, 0.0032), slot(-0.32, 0.509, -0.307, 0.5, 0.0035), slot(-0.33, 0.488, -0.317, 0.481, 0.0035)];
     alu.push(plate(outline, z, 0.01, holes, 0.0015));
     // its two bolts into the hanger
-    for (const [x, y] of [[-0.24, 0.455], [-0.262, 0.432]]) alu.push(place(cyl(0.006, 0.006, 0.005, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, z + s * 0.007] }));
+    for (const [x, y] of [[-0.234, 0.4585], [-0.27, 0.42]]) alu.push(place(cyl(0.006, 0.006, 0.005, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, z + s * 0.007] }));
     // cast hanger (v18, traced through the 3/4 photo): two arms from
     // the peg pivot forward to bolts on the frame's pivot section at
     // (-0.197, 0.452) and (-0.185, 0.37), the heel plate on its upper arm

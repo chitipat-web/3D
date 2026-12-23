@@ -6,16 +6,18 @@ export const LIVERIES = {
     id: 'krt',
     name: 'KRT Edition',
     colors: 'Lime Green / Ebony / Metallic Graphite Gray',
-    primary: { color: '#6cbb3c', metalness: 0.08, roughness: 0.28 },
-    body: { color: '#19191b', metalness: 0.2, roughness: 0.26 },
-    accent: { color: '#4a4e53', metalness: 0.55, roughness: 0.35 },
-    stripeA: '#63c124', // lime green
+    primary: { color: '#4ba52b', metalness: 0.08, roughness: 0.3 },
+    body: { color: '#1b1917', metalness: 0.2, roughness: 0.26 },
+    accent: { color: '#504d4c', metalness: 0.55, roughness: 0.35 },
+    stripeA: '#4fae2b', // lime green
     stripeB: '#cfe03a', // yellow-green
-    stripeC: '#c9ced3', // silver line
-    stripeD: '#77797d', // graphite panel
-    lower: '#4a4e53', // lower fairing (satin graphite; matched to the side photos' brightness)
+    stripeC: '#b3b0af', // silver line
+    stripeD: '#807c7c', // graphite panel
+    panel: '#3a3735', // side cover and mid cowl ground
+    tail: { color: '#8b8886', metalness: 0.78, roughness: 0.3 },
+    lower: '#474341', // lower fairing (satin graphite; matched to the side photos' brightness)
     tankLogo: '#16181b',
-    rim: '#62c02c',
+    rim: '#58b52c',
     script: '#ffffff',
     screenTint: '#7d878e',
   },
@@ -30,6 +32,7 @@ export const LIVERIES = {
     stripeB: '#c8343a',
     stripeC: '#d4d8dc',
     stripeD: '#5d6168',
+    tail: { color: '#7d8187', metalness: 0.5, roughness: 0.32 },
     tankLogo: '#c8343a',
     rim: '#c8343a',
     script: '#e9ecef',
@@ -73,6 +76,65 @@ function facetTexture() {
   return t;
 }
 
+// Fine wire mesh of the ram-air intake (dark cells, satin wires).
+// rubber dash pad: a fine hexagon pattern pressed into dark rubber
+function hexTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 444;
+  const g = c.getContext('2d');
+  g.fillStyle = '#343231';
+  g.fillRect(0, 0, 512, 444);
+  g.lineWidth = 4;
+  const nx = 8;
+  const r = 512 / nx / Math.sqrt(3);
+  const ny = Math.round(444 / (1.5 * r) / 2) * 2;
+  const ry = 444 / ny / 1.5;
+  for (const [o, col] of [[1.6, '#4a4746'], [0, '#1f1d1d']]) {
+    g.strokeStyle = col;
+    for (let j = -1; j <= ny; j++) for (let i = -1; i <= nx; i++) {
+      const x = (i + (j & 1 ? 0.5 : 0)) * (512 / nx) + o;
+      const y = j * 1.5 * ry + o;
+      g.beginPath();
+      for (let k = 0; k <= 6; k++) {
+        const a = ((60 * k + 30) * Math.PI) / 180;
+        g.lineTo(x + r * Math.cos(a), y + ry * Math.sin(a));
+      }
+      g.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+function grilleTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0b0a0a';
+  g.fillRect(0, 0, 256, 256);
+  g.lineWidth = 6;
+  for (let k = 0; k < 256; k += 32) {
+    g.strokeStyle = '#3f3c3b';
+    g.beginPath();
+    g.moveTo(k + 16, 0);
+    g.lineTo(k + 16, 256);
+    g.moveTo(0, k + 16);
+    g.lineTo(256, k + 16);
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 // Black dealer plate with the wordmark (as on the press-photo bike).
 function plateTexture() {
   if (typeof document === 'undefined') return null;
@@ -80,16 +142,19 @@ function plateTexture() {
   c.width = 512;
   c.height = 330;
   const g = c.getContext('2d');
-  g.fillStyle = '#0d0e10';
+  g.fillStyle = '#2a2624';
   g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = '#d9dcdf';
-  g.lineWidth = 8;
-  g.strokeRect(18, 18, c.width - 36, c.height - 36);
+  g.fillStyle = '#0c0a09';
+  for (const x of [150, 362]) {
+    g.beginPath();
+    g.arc(x, 46, 13, 0, Math.PI * 2);
+    g.fill();
+  }
   g.fillStyle = '#f2f3f4';
-  g.font = 'italic 900 92px "Kanit", "Arial Black", Arial, sans-serif';
+  g.font = 'italic 900 108px "Kanit", "Arial Black", Arial, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText('Kawasaki', c.width / 2, c.height / 2 + 4);
+  g.fillText('Kawasaki', c.width / 2, c.height / 2 + 26);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -111,72 +176,94 @@ export function createMaterials() {
     decalLowerL: phys({ color: '#ffffff', roughness: 0.5, metalness: 0.05, clearcoat: 0.3, clearcoatRoughness: 0.3, side: THREE.DoubleSide }),
     decalFront: phys({ color: '#ffffff', roughness: 0.3, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide }),
     tankLogo: std({ color: '#ffffff', roughness: 0.3, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
+    screenLogo: std({ color: '#ffffff', roughness: 0.4, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    tailMark: std({ color: '#ffffff', roughness: 0.3, metalness: 0.05, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
+    tailMarkL: std({ color: '#ffffff', roughness: 0.3, metalness: 0.05, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 }),
     screenBand: phys({ color: '#101214', roughness: 0.1, metalness: 0, transparent: true, opacity: 0.82, side: THREE.DoubleSide }),
     rimStripe: std({ color: '#62c02c', roughness: 0.35, metalness: 0.1 }),
     plate: std({ color: '#ffffff', map: plateTexture(), roughness: 0.45, metalness: 0.1 }),
 
     // ---- plastics, rubber, trim
-    plastic: std({ color: '#121315', roughness: 0.62, metalness: 0.0, side: THREE.DoubleSide }),
-    plasticGloss: phys({ color: '#0d0e10', roughness: 0.25, metalness: 0.1, clearcoat: 0.6, side: THREE.DoubleSide }),
+    plastic: std({ color: '#1f1c1a', roughness: 0.6, metalness: 0.0, side: THREE.DoubleSide }),
+    plasticGloss: phys({ color: '#12100f', roughness: 0.25, metalness: 0.1, clearcoat: 0.6, side: THREE.DoubleSide }),
     rubber: std({ color: '#1b1b1c', roughness: 0.75, metalness: 0 }),
-    fluidCup: std({ color: '#d2ccbc', roughness: 0.45, metalness: 0 }),
+    fluidCup: std({ color: '#dcdad4', roughness: 0.35, metalness: 0 }),
+    brakeFluid: std({ color: '#b9a878', roughness: 0.35, metalness: 0 }),
+    killSwitch: std({ color: '#a8261c', roughness: 0.5, metalness: 0 }),
+    leverBlack: std({ color: '#4a4643', roughness: 0.38, metalness: 0.45 }),
     // back wall of the fairing vents: reads as a shadowed cavity
     ventDark: std({ color: '#060607', roughness: 0.9, metalness: 0, side: THREE.DoubleSide }),
-    tire: std({ color: '#161616', roughness: 0.82, metalness: 0 }),
-    seat: std({ color: '#2e2f33', roughness: 0.68, metalness: 0, side: THREE.DoubleSide }),
-    seatStitch: std({ color: '#2a2b2d', roughness: 0.8 }),
+    tire: std({ color: '#1f1c1a', roughness: 0.78, metalness: 0 }),
+    seat: std({ color: '#38332f', roughness: 0.62, metalness: 0, side: THREE.DoubleSide }),
+    seatStitch: std({ color: '#1f1c1a', roughness: 0.8 }),
 
     // ---- metals
     wheel: phys({ color: '#0c0c0d', roughness: 0.28, metalness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.08 }),
     chrome: std({ color: '#f2f4f6', roughness: 0.06, metalness: 1, side: THREE.DoubleSide }),
-    steel: std({ color: '#c3c7cc', roughness: 0.3, metalness: 1 }),
+    steel: std({ color: '#c8c5c1', roughness: 0.3, metalness: 1 }),
     // (v19: machined stainless reads mid-light grey in the side photos,
     // median 146 on the front disc's ring; it was 88)
-    disc: std({ color: '#b0b0ae', roughness: 0.36, metalness: 1 }),
-    alu: std({ color: '#c0c5cb', roughness: 0.3, metalness: 1 }),
-    aluDark: std({ color: '#202226', roughness: 0.38, metalness: 0.75 }),
+    disc: std({ color: '#a19d9c', roughness: 0.33, metalness: 1 }),
+    alu: std({ color: '#c6c3bf', roughness: 0.3, metalness: 1 }),
+    aluDark: std({ color: '#35312f', roughness: 0.42, metalness: 0.45 }),
     // cast aluminium frame and swingarm, black painted: reads dark grey in
     // the studio photos (matched to the side photos' brightness)
     frame: phys({ color: '#3b3a3b', roughness: 0.45, metalness: 0.45, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
-    forkOuter: std({ color: '#1b1c1f', roughness: 0.32, metalness: 0.7 }),
-    forkInner: std({ color: '#e8eaec', roughness: 0.05, metalness: 1 }),
-    engine: std({ color: '#53565b', roughness: 0.5, metalness: 0.6 }),
+    forkOuter: std({ color: '#332f2d', roughness: 0.36, metalness: 0.4 }),
+    forkInner: std({ color: '#d5d2cf', roughness: 0.07, metalness: 1 }),
+    engine: std({ color: '#565250', roughness: 0.5, metalness: 0.6 }),
     // cast side covers (alternator, clutch): warm satin metallic gray, as in the photos
     // cast covers: satin silver with a warm cast (photos), domed so they
     // catch graded highlights
     engineCover: std({ color: '#948f88', roughness: 0.3, metalness: 0.85 }),
     engineDark: std({ color: '#403e3d', roughness: 0.5, metalness: 0.5 }),
-    engineBlack: std({ color: '#2b2c2f', roughness: 0.45, metalness: 0.35 }),
-    caliper: std({ color: '#2b2d31', roughness: 0.42, metalness: 0.55 }),
+    engineBlack: std({ color: '#2e2a28', roughness: 0.45, metalness: 0.35 }),
+    caliper: std({ color: '#332f2c', roughness: 0.46, metalness: 0.35 }),
+    brakePad: std({ color: '#5a3a24', roughness: 0.55, metalness: 0.4 }),
     // (v19: plain steel plates read light grey in the photos; the rollers
     // between them darker, so the links show instead of a dotted line)
     chain: std({ color: '#8d9196', roughness: 0.42, metalness: 0.9 }),
     chainPin: std({ color: '#45474b', roughness: 0.5, metalness: 0.8 }),
     sprocket: std({ color: '#c6cace', roughness: 0.32, metalness: 1 }),
-    exhaust: phys({ color: '#141517', roughness: 0.28, metalness: 0.65, clearcoat: 0.6 }),
-    exhaustTip: std({ color: '#d7dade', roughness: 0.14, metalness: 1 }),
+    exhaust: phys({ color: '#181513', roughness: 0.28, metalness: 0.65, clearcoat: 0.6 }),
+    exhaustTip: std({ color: '#d3cfcb', roughness: 0.14, metalness: 1, side: THREE.DoubleSide }),
     // (v19: warmer, so the canister reads neutral light grey like the side
     // photo instead of picking up the studio's blue)
-    brushed: phys({ color: '#e0deda', roughness: 0.32, metalness: 1, clearcoat: 0.3, clearcoatRoughness: 0.2 }),
+    brushed: phys({ color: '#a8a29d', roughness: 0.3, metalness: 1, clearcoat: 0.3, clearcoatRoughness: 0.2 }),
     // stainless headers, faintly heat-tinted (pale bronze-grey in the 3/4 photo)
     exhaustHot: std({ color: '#76716a', roughness: 0.36, metalness: 0.9 }),
-    chamber: std({ color: '#a4a8ad', roughness: 0.38, metalness: 1 }),
-    heatGuard: std({ color: '#26282c', roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide }),
-    radiator: std({ color: '#1a1b1d', roughness: 0.7, metalness: 0.3 }),
-    bolt: std({ color: '#c9ccd0', roughness: 0.25, metalness: 1 }),
+    exhaustHot2: std({ color: '#4a4338', roughness: 0.45, metalness: 0.9, side: THREE.DoubleSide }),
+    chamber: std({ color: '#8b857f', roughness: 0.38, metalness: 1 }),
+    heatGuard: std({ color: '#2b2725', roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide }),
+    radiator: std({ color: '#1c1a18', roughness: 0.7, metalness: 0.3 }),
+    bolt: std({ color: '#cfccc8', roughness: 0.25, metalness: 1 }),
     gold: std({ color: '#c8a24a', roughness: 0.3, metalness: 1 }),
 
     // ---- glass and lights
     screen: phys({ color: '#c3ccd2', roughness: 0.03, metalness: 0, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false }),
     lens: phys({ color: '#ffffff', roughness: 0.02, metalness: 0, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
-    lensRed: phys({ color: '#b3121b', roughness: 0.08, metalness: 0, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
+    lensRed: phys({ color: '#8f1512', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.42, side: THREE.DoubleSide }),
     // faceted chrome reflector: semi-gloss so it reads bright silver in the
     // studio light from any angle, as in the photos
     headlightInner: std({ color: '#eef1f4', roughness: 0.26, metalness: 0.72, map: facetTexture(), side: THREE.DoubleSide }),
     // headlight reflector: polished, flat-shaded facets; faintly lit with the lights on
+    hood: std({ color: '#524e50', roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide }),
+    grille: std({ color: '#ffffff', map: grilleTexture(), roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }),
+    lampCut: std({ color: '#f2f5fa', roughness: 0.12, metalness: 0.85, emissive: '#e6efff', emissiveIntensity: 0.3, vertexColors: true, side: THREE.DoubleSide }),
+    lampWall: std({ color: '#5d6166', roughness: 0.18, metalness: 0.95, side: THREE.DoubleSide }),
+    mirrorShell: std({ color: '#474241', roughness: 0.46, metalness: 0.12 }),
+    gaugeFrame: std({ color: '#8f9294', roughness: 0.3, metalness: 0.85, side: THREE.DoubleSide }),
+    plugRim: std({ color: '#8b8785', roughness: 0.45, metalness: 0.35 }),
+    dashPanel: std({ color: '#2b2928', roughness: 0.55, metalness: 0.05 }),
+    hexPad: std({ color: '#ffffff', map: hexTexture(), roughness: 0.72, metalness: 0 }),
+    controlBlack: std({ color: '#2f2c2b', roughness: 0.46, metalness: 0.25 }),
+    yoke: std({ color: '#5d5a59', roughness: 0.42, metalness: 0.7 }),
     lampFacets: std({ color: '#e9edf2', roughness: 0.08, metalness: 1, emissive: '#dfe9ff', emissiveIntensity: 0.08, side: THREE.DoubleSide }),
+    lampBezel: phys({ color: '#26262a', roughness: 0.35, metalness: 0.3, clearcoat: 0.5, side: THREE.DoubleSide }),
+    screenEdge: std({ color: '#6f8088', roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.7 }),
     led: std({ color: '#ffffff', emissive: '#e9f3ff', emissiveIntensity: 2.4, roughness: 0.3 }),
     ledRed: std({ color: '#ff2a2a', emissive: '#ff1010', emissiveIntensity: 1.6, roughness: 0.4 }),
+    tailInner: std({ color: '#a8201c', roughness: 0.22, metalness: 0.55, emissive: '#5a0604', emissiveIntensity: 0.35, side: THREE.DoubleSide }),
     amber: std({ color: '#ffae2a', emissive: '#ff8c00', emissiveIntensity: 0.25, roughness: 0.3 }),
     reflector: std({ color: '#6e0a10', roughness: 0.3, metalness: 0.3 }),
     gauge: std({ color: '#ffffff', roughness: 0.4, emissive: '#ffffff', emissiveIntensity: 0.25 }),
@@ -186,11 +273,17 @@ export function createMaterials() {
   // scene.environmentIntensity for every material and ignores
   // material.envMapIntensity, so reflections are tuned by clearcoat roughness
   // and by the environment rotation in the viewer instead.
-  for (const k of ['body', 'accent', 'decalSide', 'decalSideL', 'plasticGloss']) M[k].clearcoatRoughness = 0.1;
+  for (const k of ['body', 'accent']) M[k].clearcoatRoughness = 0.1;
+  // the dark side panels mirror the lights softly in the photos
+  for (const k of ['decalSide', 'decalSideL', 'plasticGloss']) M[k].clearcoatRoughness = 0.24;
   for (const k of ['primary', 'decalFront']) M[k].clearcoatRoughness = 0.08;
   M.wheel.clearcoatRoughness = 0.16;
   for (const k of ['primary', 'body', 'accent', 'decalSide', 'decalSideL', 'decalLower', 'decalLowerL', 'decalFront', 'decalTank', 'decalTail']) bareBackFaces(M[k]);
   for (const [k, m] of Object.entries(M)) m.name = k;
+  // the lamp's facets glow with their own brightness when the LEDs are on
+  M.lampCut.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\t#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= vColor;\n\t#endif');
+  };
   return M;
 }
 
@@ -220,6 +313,7 @@ export function applyLivery(M, livery, textures) {
   set(M.primary, L.primary);
   set(M.body, L.body);
   set(M.accent, L.accent);
+  set(M.decalTail, L.tail || L.accent);
   M.rimStripe.color.set(L.rim);
   M.screen.color.set(L.screenTint);
   if (textures) {
