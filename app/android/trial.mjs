@@ -77,6 +77,9 @@ setTimeout(() => { // the page may never answer
 try {
   say('Android ' + adb('shell', 'getprop', 'ro.build.version.release') + '; ' + (adb('shell', 'dumpsys', 'webviewupdate').match(/Current WebView package.*/)?.[0] ?? ''));
   adb('install', '-r', '-g', apk);
+  // drawn without a graphics card one frame takes seconds, which Android would
+  // take for a hang: it does not watch the clock on an app being debugged
+  adb('shell', 'am', 'set-debug-app', APP);
   adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
   await connect();
   await tryFor('the page to arrive', async () => {
