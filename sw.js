@@ -36,6 +36,7 @@ const FILES = {
  "src/ghost.js": "c9768560e9de54a6b78a",
  "src/layout.js": "0ebddb9b7112514d0b75",
  "src/livery.js": "4c49e152ac9bc91027d8",
+ "src/lost.js": "4e0787811898a2f7efd8",
  "src/materials.js": "163c4691165cd1507a89",
  "src/panel.js": "f303d5934df0024f3032",
  "src/points.js": "c7340fa52fbc9d53b2a9",
@@ -61,7 +62,7 @@ const FILES = {
  "src/tuning.js": "8a690d3f4d72083778fe",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "0566ee9c59d0f407e3a7",
+ "src/viewer.js": "5ca5efadd5b0a3930a6f",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [

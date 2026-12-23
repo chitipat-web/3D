@@ -4,7 +4,11 @@ const slow = window.__slow || 1;
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * slow) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
 const $ = (q) => document.querySelector(q);
-if (sessionStorage.getItem('zx6r-lost')) return console.log('BAD the graphics card went away'), console.log('END');
+// GitHub's Macs draw without a graphics card and give up now and then: the app
+// has to come back by itself, but only so often
+const lost = JSON.parse(sessionStorage.getItem('zx6r-lost'))?.times || 0;
+if (lost > 2) return console.log('BAD the graphics card went away ' + lost + ' times'), console.log('END');
+if (lost) console.log('     the graphics card went away, the app started again by itself');
 const ok = (good, what) => console.log((good ? 'ok   ' : 'BAD  ') + what);
 if (await until('the bike', () => $('html.ready'))) {
   const V = window.__viewer;
