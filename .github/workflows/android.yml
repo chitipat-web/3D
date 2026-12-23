@@ -19,8 +19,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # not 35: that emulator ends by itself as soon as an app draws in 3D here
         image: ['android-30;google_apis', 'android-34;google_apis', 'android-36;google_apis']
+        gpu: [swiftshader_indirect]
+        size: ['1080x2340']
+        include: # this one only stays up when it draws another way, which is slow: a quarter of the pixels
+          - { image: 'android-35;google_apis', gpu: swangle_indirect, size: '540x1170' }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,12 +50,13 @@ jobs:
           echo no | $T/avdmanager create avd -n phone -k 'system-images;${{ matrix.image }};x86_64' -d pixel_5
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           PATH=$PATH:$ANDROID_HOME/platform-tools
-          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} -memory 4096 -cores 4 > emulator.log 2>&1 &
           for i in $(seq 1 150); do
             kill -0 $! || { cat emulator.log; exit 1; }
             [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
             sleep 2
           done
+          [ ${{ matrix.size }} = 540x1170 ] && adb shell 'wm size 540x1170; wm density 220'
           adb shell 'settings put global window_animation_scale 0; settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82; wm size; getprop ro.build.version.release'
       - name: Try the app
         run: SLOW=3 node app/android/trial.mjs out/zx6r-test.apk out/trial
