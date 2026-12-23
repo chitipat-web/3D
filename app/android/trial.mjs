@@ -47,7 +47,12 @@ async function page() {
       } else if (m.method === 'Runtime.exceptionThrown') ok(false, 'error on the page: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
       else if (m.method === 'Inspector.targetCrashed') ok(false, 'the page crashed');
     };
-    const send = (method, params = {}) => new Promise((r) => { waiting[++id] = r; ws.send(JSON.stringify({ id, method, params })); });
+    ws.onclose = () => { for (const k in waiting) waiting[k]({ gone: true }); };
+    const send = (method, params = {}) => new Promise((r, j) => {
+      const n = ++id;
+      waiting[n] = (m) => { delete waiting[n]; m.gone ? j(new Error('the page went away')) : r(m); };
+      ws.send(JSON.stringify({ id: n, method, params }));
+    });
     await send('Runtime.enable');
     await send('Inspector.enable');
     return async (expression) => {
