@@ -182,7 +182,7 @@ final class PageFiles: NSObject, WKURLSchemeHandler {
 #if DEBUG
 /// For app/ios/trial.sh: what the page says goes to the terminal.
 enum Trial {
-    static let watch = """
+    static let watch = (ProcessInfo.processInfo.environment["ZX6R_FIRST"] ?? "") + "\n" + """
         for (const k of ['log', 'warn', 'error']) { const f = console[k]; console[k] = (...a) => { f.apply(console, a); webkit.messageHandlers.phone.postMessage(['log', k + ' ' + a.map((x) => x?.stack || String(x)).join(' ')]); }; }
         addEventListener('error', (e) => console.error('uncaught', e.message, e.filename, e.lineno));
         addEventListener('unhandledrejection', (e) => console.error('unhandled', e.reason));

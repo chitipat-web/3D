@@ -1035,6 +1035,10 @@ const WARM = 29; // a layer for what is being made ready
         scene.traverse((o) => o.isLight && lamps.push(o));
         for (const o of lamps) o.layers.enable(WARM);
         const drawable = list.filter((o) => o.geometry);
+        const to = glow ? composer.renderTarget1 : null;
+        const whole = to?.viewport.clone();
+        if (to) to.viewport.set(0, 0, 64, 64); // the shapes count here, not the pixels
+        renderer.shadowMap.autoUpdate = false; // the shadows come with the last one
         const some = Math.max(8, Math.ceil(drawable.length / 12));
         for (let i = 0; i < drawable.length; i += some) {
           const part = drawable.slice(i, i + some).map((o) => [o, o.frustumCulled]);
@@ -1043,15 +1047,19 @@ const WARM = 29; // a layer for what is being made ready
             o.layers.enable(WARM);
           }
           camera.layers.set(WARM);
-          renderFrame();
+          renderer.setRenderTarget(to);
+          renderer.render(scene, camera);
+          renderer.setRenderTarget(null);
           camera.layers.mask = mask;
-          for (const [o, was] of part) {
-            o.frustumCulled = was;
+          for (const [o, culled] of part) {
+            o.frustumCulled = culled;
             o.layers.disable(WARM);
           }
           tell(0.6 + 0.36 * Math.min(1, (i + some) / drawable.length));
           await new Promise((r) => setTimeout(r));
         }
+        if (to) to.viewport.copy(whole);
+        renderer.shadowMap.autoUpdate = true;
         for (const o of lamps) o.layers.disable(WARM);
         renderFrame();
         clock.getDelta();

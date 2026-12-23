@@ -5,6 +5,9 @@ set -u
 app=$1; out=$2; here=$(cd "$(dirname "$0")" && pwd); id=io.github.chitipatweb.zx6r
 mkdir -p "$out"; log="$out/trial.log"; : > "$log"
 xcrun simctl install booted "$app"
+# An Intel Mac on GitHub has no graphics card. iOS ends a page whose drawing
+# takes longer than about half a minute, so it gets fewer pixels there.
+[ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: ${SHARP:-0.5} });"
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1};
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
 seen=""; end=$((SECONDS + ${PATIENCE:-900}))

@@ -61,7 +61,7 @@ const FILES = {
  "src/tuning.js": "8a690d3f4d72083778fe",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "844d7b42c03e42b55781",
+ "src/viewer.js": "0566ee9c59d0f407e3a7",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [
