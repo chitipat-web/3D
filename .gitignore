@@ -1,3 +1,11 @@
 node_modules/
 dist/
 .DS_Store
+
+# the key that signs the Android app never goes in here
+*.p12
+*.jks
+*.keystore
+
+# written by tools/app-page.mjs
+app/ios/page/

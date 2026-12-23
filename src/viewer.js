@@ -19,7 +19,7 @@ import { Pace, ladder } from './ride-pace.js';
 import { Rider } from './rider.js';
 import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
-import { setUpApp, canFill, fill, filled, stayAwake } from './app.js';
+import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -31,7 +31,7 @@ const isDark = () => {
   return matchMedia('(prefers-color-scheme: dark)').matches;
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const small = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
+const small = hasTouch || matchMedia('(max-width: 760px)').matches;
 
 // ---------------------------------------------------------------- renderer
 const stageEl = $('#stage');
@@ -145,10 +145,17 @@ applyQuality();
 // or if it cannot load, a procedural soft-box studio stands in.
 let hdrEnv = null;
 let proceduralEnv = null;
+// One pixel, drawn: some graphics drivers get a plain clear of the fine-colour
+// picture wrong (a quarter of the light, in Android's simulated phones).
+const stage = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+stage.colorSpace = THREE.SRGBColorSpace;
 function applyTheme() {
   const dark = isDark();
   const bg = new THREE.Color(css('--stage') || (dark ? '#15181c' : '#dcdfe3'));
-  scene.background = bg;
+  const hex = bg.getHex();
+  stage.image.data.set([hex >> 16, (hex >> 8) & 255, hex & 255, 255]);
+  stage.needsUpdate = true;
+  scene.background = stage;
   scene.fog = new THREE.Fog(bg, 7, 16);
   floor.material.color.set(css('--floor') || (dark ? '#1b1f24' : '#cfd3d8'));
   if (hdrEnv) {
@@ -835,6 +842,11 @@ let canSave = true;
 })();
 
 async function offer(filename, blob) {
+  if (phoneApp) {
+    const where = await keepFile(filename, blob);
+    if (where !== 'share') say(where ? `บันทึกแล้วที่ ${where}/${filename}` : 'บันทึกไฟล์ไม่ได้ พื้นที่ในเครื่องอาจเต็ม');
+    return;
+  }
   if (downloads) {
     try {
       await downloads.save({ filename, data: blob });
@@ -872,20 +884,33 @@ $('#save-png').addEventListener('click', () => {
 (async () => {
   const link = $('#ar-link');
   if (!link || location.protocol === 'file:') return;
+  if (phoneApp?.ar) { // the iOS app has its own way
+    link.removeAttribute('rel');
+    link.hidden = false;
+    link.addEventListener('click', async (e) => {
+      e.preventDefault();
+      say('กำลังโหลดโมเดล AR (38 MB)…');
+      if (!(await phoneApp.ar())) say('โหลดโมเดล AR ไม่ได้ ต้องต่อเน็ตก่อน');
+    });
+    return;
+  }
   const a = document.createElement('a');
   const quickLook = !!(a.relList && a.relList.supports && a.relList.supports('ar'));
   const android = /Android/i.test(navigator.userAgent);
   if (!quickLook && !android) return;
   const file = quickLook ? 'models/kawasaki-zx6r-2019.usdz' : 'models/kawasaki-zx6r-2019.glb';
-  try {
-    const res = await fetch(file, { method: 'HEAD' });
-    if (!res.ok) return;
-  } catch {
-    return;
+  const site = phoneApp ? 'https://chitipat-web.github.io/3D/' : location.href; // the AR viewer fetches the model itself
+  if (!phoneApp) {
+    try {
+      const res = await fetch(file, { method: 'HEAD' });
+      if (!res.ok) return;
+    } catch {
+      return;
+    }
   }
   if (android) {
-    const abs = new URL(file, location.href).href;
-    const fallback = encodeURIComponent(location.href);
+    const abs = new URL(file, site).href;
+    const fallback = encodeURIComponent(site);
     link.removeAttribute('rel');
     link.href =
       'intent://arvr.google.com/scene-viewer/1.0?file=' + encodeURIComponent(abs) + '&mode=ar_preferred&title=' +
@@ -898,7 +923,7 @@ $('#save-png').addEventListener('click', () => {
 
 // self-contained copy of this page (three.js inlined) to open from disk
 const offlineBtn = $('#save-offline');
-if (location.protocol === 'file:') {
+if (location.protocol === 'file:' || phoneApp) {
   offlineBtn.hidden = true;
   $('#hint-offline').hidden = true;
 }
@@ -938,6 +963,7 @@ $('#save-glb').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- ride mode
+const WARM = 29; // a layer for what is being made ready
 {
   let before = null; // what to put back after the ride
   let idling = false; // engine already running when the ride began
@@ -976,27 +1002,65 @@ $('#save-glb').addEventListener('click', () => {
           o.children.forEach(seen);
         };
         seen(scene);
-        const drawn = { traverse: (f) => list.forEach(f), traverseVisible() {} };
-        const compile = (target) => {
-          const back = renderer.getRenderTarget();
-          renderer.setRenderTarget(target);
-          const done = renderer.compileAsync(drawn, camera, scene).catch(() => {});
-          renderer.setRenderTarget(back);
-          return done;
+        // A few at a time where the page has to wait for each one: a phone cuts
+        // off a page that keeps the graphics card busy for too long at a stretch.
+        const gl = renderer.getContext();
+        const alone = renderer.extensions.has('KHR_parallel_shader_compile');
+        const compile = async (target, until, told = () => {}) => {
+          const some = alone ? 60 : 8;
+          let known = renderer.info.programs.length;
+          for (let i = 0; i < list.length && performance.now() < until; i += some) {
+            const part = list.slice(i, i + some);
+            const back = renderer.getRenderTarget();
+            renderer.setRenderTarget(target);
+            const done = renderer.compileAsync({ traverse: (f) => part.forEach(f), traverseVisible() {} }, camera, scene).catch(() => {});
+            renderer.setRenderTarget(back);
+            await Promise.race([done, new Promise((r) => setTimeout(r, Math.max(0, until - performance.now())))]);
+            if (!alone && renderer.info.programs.length > known) {
+              known = renderer.info.programs.length;
+              gl.getProgramParameter(renderer.info.programs[known - 1].program, gl.LINK_STATUS); // waits for them
+              await new Promise((r) => setTimeout(r));
+            }
+            told(Math.min(1, (i + some) / list.length));
+          }
         };
         const glow = quality > 0;
-        await Promise.race([compile(glow ? composer.renderTarget1 : null), new Promise((r) => setTimeout(r, 15000))]);
-        if (glow) compile(null); // in case the glow has to go later on
+        await compile(glow ? composer.renderTarget1 : null, performance.now() + 15000, (k) => tell(0.6 * k));
+        if (glow) compile(null, performance.now() + 15000); // in case the glow has to go later on
         tell(0.6);
         await new Promise((r) => setTimeout(r));
-        const culled = [];
-        scene.traverse((o) => {
-          if (!o.frustumCulled) return;
-          o.frustumCulled = false;
-          culled.push(o);
-        });
-        renderFrame();
-        for (const o of culled) o.frustumCulled = true;
+        // then sent over and drawn, some at a time as well, on a layer of their own
+        const { mask } = camera.layers;
+        const lamps = [];
+        scene.traverse((o) => o.isLight && lamps.push(o));
+        for (const o of lamps) o.layers.enable(WARM);
+        const drawable = list.filter((o) => o.geometry);
+        const to = glow ? composer.renderTarget1 : null;
+        const whole = to?.viewport.clone();
+        if (to) to.viewport.set(0, 0, 64, 64); // the shapes count here, not the pixels
+        renderer.shadowMap.autoUpdate = false; // the shadows come with the last one
+        const some = Math.max(8, Math.ceil(drawable.length / 12));
+        for (let i = 0; i < drawable.length; i += some) {
+          const part = drawable.slice(i, i + some).map((o) => [o, o.frustumCulled]);
+          for (const [o] of part) {
+            o.frustumCulled = false;
+            o.layers.enable(WARM);
+          }
+          camera.layers.set(WARM);
+          renderer.setRenderTarget(to);
+          renderer.render(scene, camera);
+          renderer.setRenderTarget(null);
+          camera.layers.mask = mask;
+          for (const [o, culled] of part) {
+            o.frustumCulled = culled;
+            o.layers.disable(WARM);
+          }
+          tell(0.6 + 0.36 * Math.min(1, (i + some) / drawable.length));
+          await new Promise((r) => setTimeout(r));
+        }
+        if (to) to.viewport.copy(whole);
+        renderer.shadowMap.autoUpdate = true;
+        for (const o of lamps) o.layers.disable(WARM);
         renderFrame();
         clock.getDelta();
         tell(1);
@@ -1034,7 +1098,10 @@ $('#save-glb').addEventListener('click', () => {
     wasFilled = filled();
     if (small && canFill() && !wasFilled) fill(true);
     stayAwake(true);
-    ride.enter();
+    ride.enter().catch((e) => {
+      console.error(e);
+      startAgain();
+    });
   });
   const button = $('#ride-full');
   button.hidden = !canFill();
@@ -1077,6 +1144,37 @@ function setRatio(r) {
   renderer.setPixelRatio(r);
   resize();
 }
+
+// ---------------------------------------------------------------- losing the graphics card
+// A phone takes it away when it runs short of memory, and not everything comes
+// back by itself. So the page starts again, the second time in a row with a
+// lighter picture; after the third it waits to be asked.
+const LOST = 'zx6r-lost';
+let starting = false;
+function startAgain() {
+  if (starting) return;
+  starting = true;
+  let times = 1;
+  try {
+    const last = JSON.parse(sessionStorage.getItem(LOST));
+    if (last && Date.now() - last.at < 300000) times = last.times + 1;
+    sessionStorage.setItem(LOST, JSON.stringify({ at: Date.now(), times }));
+    if (times > 1) localStorage.setItem(PICTURE, JSON.stringify({ mode: 'smooth', at: 0 }));
+  } catch {
+    times = 3; // no way to count: do not go round in circles
+  }
+  engine.ctx?.suspend();
+  $('#lost').hidden = false;
+  if (times < 3) {
+    const go = () => (document.hidden ? document.addEventListener('visibilitychange', go, { once: true }) : location.reload());
+    setTimeout(go, 1200);
+  } else {
+    $('#lost small').textContent = 'เครื่องอาจเหลือหน่วยความจำน้อย ลองปิดแอปอื่นก่อน แล้วกดเปิดใหม่';
+    $('#lost-again').hidden = false;
+  }
+}
+renderer.domElement.addEventListener('webglcontextlost', startAgain);
+$('#lost-again').addEventListener('click', () => location.reload());
 
 // ---------------------------------------------------------------- loop
 function resize() {
@@ -1180,5 +1278,21 @@ setLights(true);
 setRotate(!reducedMotion);
 document.documentElement.classList.add('ready');
 setUpApp({ say, busy: () => ride.active || ride.loading });
+// the phone's back button: true when there was something here to close
+if (phoneApp) {
+  window.zx6rBack = () => {
+    if (ride.loading) return true;
+    if (ride.active) {
+      ride.exit();
+      return true;
+    }
+    const card = $('#hot-close');
+    if (card?.offsetParent) {
+      card.click();
+      return true;
+    }
+    return false;
+  };
+}
 window.__bike = bike;
 window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, setRider, kit, fitKit, get pace() { return pace; } };

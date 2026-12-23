@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Ninja ZX-6R</string>
+  <string name="too_old">เปิดหน้าแอปไม่ได้ อัปเดต "Android System WebView" ใน Play Store แล้วเปิดใหม่</string>
+  <color name="stage">#dde0e4</color>
+  <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/stage</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+  </style>
+</resources>

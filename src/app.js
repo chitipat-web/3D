@@ -1,10 +1,36 @@
 // The page as an app: installed from the browser, full screen, and there
 // without a connection. sw.js keeps the files (tools/build-sw.mjs writes it).
 // Only where the page has a manifest: not in the single-file versions.
+// Inside the phone apps (app/android, app/ios) the phone is asked through ZX6RApp.
 const $ = (sel) => document.querySelector(sel);
 const standalone = () => ['standalone', 'fullscreen', 'minimal-ui'].some((m) => matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true;
 
+export const phoneApp = window.ZX6RApp ?? null;
 const ua = navigator.userAgent;
+// Controls for a thumb. A phone that also reports a mouse or a pen can deny
+// having a coarse pointer, so a touchscreen in the app, and the first touch
+// anywhere, count as well.
+const COARSE = /\(pointer: ?coarse\)/;
+export const hasTouch = matchMedia('(pointer: coarse)').matches || (!!phoneApp && navigator.maxTouchPoints > 0);
+function touchLayout() {
+  for (const sheet of document.styleSheets) {
+    let rules = [];
+    try { rules = sheet.cssRules; } catch { /* the typefaces, from elsewhere */ }
+    for (const r of rules) if (r.media && COARSE.test(r.media.mediaText)) r.media.mediaText = r.media.mediaText.replace(COARSE, '(min-width: 1px)');
+  }
+}
+if (!matchMedia('(pointer: coarse)').matches) {
+  if (hasTouch) touchLayout();
+  else {
+    const first = (e) => {
+      if (e.pointerType !== 'touch') return;
+      window.removeEventListener('pointerdown', first, true);
+      touchLayout();
+    };
+    window.addEventListener('pointerdown', first, true);
+  }
+}
+
 const ios = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const android = /Android/.test(ua);
 // where the browser has the command, when the page cannot ask for it itself
@@ -15,6 +41,9 @@ function howTo() {
   if (/^((?!Chrom|Edg).)*Safari/.test(ua)) return ['เปิดเมนูไฟล์ (File) ของ Safari', 'เลือก “เพิ่มไปยัง Dock” (Add to Dock)'];
   return ['กดไอคอนติดตั้งท้ายแถบที่อยู่เว็บ', 'หรือเปิดเมนูของเบราว์เซอร์แล้วเลือก “ติดตั้งแอป”'];
 }
+
+// the app file, for Android
+const FILE_STEPS = ['กด “ดาวน์โหลดแอป” แล้วเปิดไฟล์ที่ได้', 'ถ้าเครื่องถาม ให้อนุญาตเบราว์เซอร์ติดตั้งแอป แล้วกดย้อนกลับ', 'กด “ติดตั้ง”'];
 
 // busy(): riding, so not the moment to start again
 export function setUpApp({ say, busy }) {
@@ -35,7 +64,7 @@ export function setUpApp({ say, busy }) {
     help.close?.();
     say('ติดตั้งแล้ว เปิดได้จากไอคอนบนเครื่อง');
   });
-  button.addEventListener('click', async () => {
+  const browserWay = async () => {
     if (ask) {
       const e = ask;
       ask = null; // each can be asked once
@@ -44,7 +73,18 @@ export function setUpApp({ say, busy }) {
       return;
     }
     $('#install-steps').innerHTML = howTo().map((t) => `<li>${t}</li>`).join('');
+    if (!help.open) help.showModal();
+  };
+  button.addEventListener('click', () => {
+    if (!android) return browserWay();
+    $('#install-file').hidden = false;
+    $('#install-steps').innerHTML = FILE_STEPS.map((t) => `<li>${t}</li>`).join('');
     help.showModal();
+  });
+  $('#install-browser').addEventListener('click', () => {
+    $('#install-file').hidden = true;
+    if (ask) help.close();
+    browserWay();
   });
 
   // ---- keeping the files, and changing to new ones
@@ -116,7 +156,7 @@ async function awake() {
   } catch {} // not everywhere, and not on a low battery
 }
 const full = () => document.fullscreenElement || document.webkitFullscreenElement;
-export const canFill = () => !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+export const canFill = () => !phoneApp && !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
 export async function fill(on = !full()) {
   const page = document.documentElement;
   try {
@@ -128,12 +168,31 @@ export const filled = () => !!full();
 // the screen stays on for as long as `on` says so
 export function stayAwake(on) {
   stayAwake.on = on;
-  if (on) awake();
+  if (phoneApp) phoneApp.awake(on);
+  else if (on) awake();
   else {
     lock?.release().catch(() => {});
     lock = null;
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && stayAwake.on) awake();
+  if (!document.hidden && stayAwake.on && !phoneApp) awake();
 });
+
+// ---------------------------------------------------------- saving from the app
+// The app takes a file in pieces, as text. Says where it is, 'share' when the
+// phone asks where to put it, or '' if it failed.
+export async function keepFile(name, blob) {
+  if (!(await phoneApp.save(name, blob.type || 'application/octet-stream'))) return '';
+  const PIECE = 3 << 18; // a multiple of 3, so that the pieces join
+  const all = new Uint8Array(await blob.arrayBuffer());
+  let good = true;
+  for (let at = 0, n = 1; good && at < all.length; at += PIECE, n++) {
+    const bytes = all.subarray(at, at + PIECE);
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x6000) text += btoa(String.fromCharCode(...bytes.subarray(i, i + 0x6000)));
+    good = await phoneApp.add(text);
+    if (n % 12 === 0) await new Promise((r) => setTimeout(r)); // let the page move
+  }
+  return phoneApp.end(good);
+}
