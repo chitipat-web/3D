@@ -7,8 +7,9 @@
 		A00000000000000000000001 = {isa = PBXBuildFile; fileRef = A00000000000000000000002; };
 		A00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = folder; path = page; sourceTree = "<group>"; };
 		A00000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZX6R.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		A00000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = ZX6R; sourceTree = "<group>"; };
-		A00000000000000000000005 = {isa = PBXGroup; children = (A00000000000000000000004, A00000000000000000000002, A00000000000000000000006); sourceTree = "<group>"; };
+		A00000000000000000000005 = {isa = PBXGroup; children = (A00000000000000000000004, A00000000000000000000002, A00000000000000000000012, A00000000000000000000006); sourceTree = "<group>"; };
 		A00000000000000000000006 = {isa = PBXGroup; children = (A00000000000000000000003); name = Products; sourceTree = "<group>"; };
 		A00000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A00000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -46,15 +47,13 @@
 		A0000000000000000000000F = {isa = XCBuildConfiguration; buildSettings = {}; name = Release; };
 		A00000000000000000000010 = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReferenceAnchor = A00000000000000000000004;
-			baseConfigurationReferenceRelativePath = Shared.xcconfig;
+			baseConfigurationReference = A00000000000000000000012;
 			buildSettings = {ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; };
 			name = Debug;
 		};
 		A00000000000000000000011 = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReferenceAnchor = A00000000000000000000004;
-			baseConfigurationReferenceRelativePath = Shared.xcconfig;
+			baseConfigurationReference = A00000000000000000000012;
 			buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; };
 			name = Release;
 		};
