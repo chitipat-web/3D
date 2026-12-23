@@ -19,6 +19,7 @@ import { Pace, ladder } from './ride-pace.js';
 import { Rider } from './rider.js';
 import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
+import { PICTURE, startAgain } from './lost.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -35,7 +36,13 @@ const small = hasTouch || matchMedia('(max-width: 760px)').matches;
 
 // ---------------------------------------------------------------- renderer
 const stageEl = $('#stage');
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+} catch (e) { // taken away a moment ago and not given back yet, or never there
+  startAgain();
+  throw e;
+}
 // checking each shader for mistakes makes the page wait for the graphics card
 renderer.debug.checkShaderErrors = /^(localhost|127\.)/.test(location.hostname);
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.75 : 2));
@@ -45,6 +52,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stageEl.appendChild(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost', startAgain); // also while the model is being made
 
 const labelRenderer = new CSS2DRenderer();
 labelRenderer.domElement.className = 'labels';
@@ -1100,6 +1108,7 @@ const WARM = 29; // a layer for what is being made ready
     stayAwake(true);
     ride.enter().catch((e) => {
       console.error(e);
+      engine.ctx?.suspend();
       startAgain();
     });
   });
@@ -1112,7 +1121,6 @@ const WARM = 29; // a layer for what is being made ready
   for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => button.setAttribute('aria-pressed', String(filled())));
 }
 // ---- sharpness while riding: by itself, or as chosen
-const PICTURE = 'zx6r-ride-picture';
 const PICTURES = { auto: 'อัตโนมัติ', smooth: 'ลื่นสุด', sharp: 'คมสุด' };
 let pace = null;
 const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small });
@@ -1145,38 +1153,30 @@ function setRatio(r) {
   resize();
 }
 
-// ---------------------------------------------------------------- losing the graphics card
-// A phone takes it away when it runs short of memory, and not everything comes
-// back by itself. So the page starts again, the second time in a row with a
-// lighter picture; after the third it waits to be asked.
-const LOST = 'zx6r-lost';
-let starting = false;
-function startAgain() {
-  if (starting) return;
-  starting = true;
-  let times = 1;
-  try {
-    const last = JSON.parse(sessionStorage.getItem(LOST));
-    if (last && Date.now() - last.at < 300000) times = last.times + 1;
-    sessionStorage.setItem(LOST, JSON.stringify({ at: Date.now(), times }));
-    if (times > 1) localStorage.setItem(PICTURE, JSON.stringify({ mode: 'smooth', at: 0 }));
-  } catch {
-    times = 3; // no way to count: do not go round in circles
-  }
-  engine.ctx?.suspend();
-  $('#lost').hidden = false;
-  if (times < 3) {
-    const go = () => (document.hidden ? document.addEventListener('visibilitychange', go, { once: true }) : location.reload());
-    setTimeout(go, 1200);
-  } else {
-    $('#lost small').textContent = 'เครื่องอาจเหลือหน่วยความจำน้อย ลองปิดแอปอื่นก่อน แล้วกดเปิดใหม่';
-    $('#lost-again').hidden = false;
-  }
-}
-renderer.domElement.addEventListener('webglcontextlost', startAgain);
-$('#lost-again').addEventListener('click', () => location.reload());
+renderer.domElement.addEventListener('webglcontextlost', () => engine.ctx?.suspend());
 
 // ---------------------------------------------------------------- loop
+// Some phones now and then hand over a canvas that stays empty whatever is drawn
+// on it, and report no error (one start in five on a simulated Android 14). The
+// background fills every pixel, so an empty one tells; a canvas of another size
+// puts it right.
+let sinceResize = 0; // frames
+let emptied = 0;
+const pixel = new Uint8Array(4);
+function lookForEmpty() { // straight after drawing
+  sinceResize++;
+  if (sinceResize !== 1 && (ride.active || (sinceResize !== 10 && sinceResize !== 50))) return;
+  const gl = renderer.getContext();
+  if (emptied > 4 || gl.isContextLost()) return;
+  renderer.setRenderTarget(null);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  if (pixel[0] || pixel[1] || pixel[2] || pixel[3]) return;
+  emptied++;
+  console.warn('the canvas stayed empty: asking for another');
+  renderer.domElement.width++;
+  renderer.state.reset();
+  resize();
+}
 function resize() {
   const w = stageEl.clientWidth;
   const h = stageEl.clientHeight;
@@ -1187,6 +1187,7 @@ function resize() {
   gtao.setSize(Math.round(w * pr * 0.75), Math.round(h * pr * 0.75));
   labelRenderer.setSize(w, h);
   camera.aspect = w / h;
+  sinceResize = 0;
   if (ride && (ride.active || ride.loading)) return;
   camera.fov = w / h < 0.8 ? 40 : w / h < 1.2 ? 34 : 30;
   measureFree();
@@ -1220,6 +1221,7 @@ renderer.setAnimationLoop(() => {
     engine.update(dt);
     if (engine.master) placeEars(ride.view === 'rider');
     renderFrame();
+    lookForEmpty();
     pace.frame(raw);
     if (now - shown > 1000) {
       shown = now;
@@ -1255,6 +1257,7 @@ renderer.setAnimationLoop(() => {
   controls.update();
   updateHotspots();
   renderFrame();
+  lookForEmpty();
   labelRenderer.render(scene, camera);
 
   lighter(dt, now);

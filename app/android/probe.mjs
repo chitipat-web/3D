@@ -78,42 +78,23 @@ const READ = `const V = window.__viewer, r = V.renderer, gl = r.getContext(), c 
 setTimeout(() => { say('time is up'); process.exit(1); }, 22 * 60000).unref();
 adb('install', '-r', '-g', apk);
 await tryFor('the home screen', () => /launcher/i.test(front()), 60);
-let blanks = 0;
-for (let n = 1; n <= 14; n++) {
+
+let blanks = 0, left = 0;
+for (let n = 1; n <= 16; n++) {
   try {
-    say('---- start ' + n);
     adb('shell', 'am', 'force-stop', APP);
     if (n % 2) adb('shell', 'pm', 'clear', APP);
+    adb('logcat', '-c');
     adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
     await connect();
-    const t = Date.now();
     await tryFor('ready', () => run(`document.documentElement.classList.contains('ready') && window.__viewer.renderer.info.render.frame > 30`), 60);
     const px = await run(`(() => { ${READ} return read(); })()`);
-    say('ready after ' + Math.round((Date.now() - t) / 1000) + ' s; pixel ' + px);
-    if (!px.endsWith(',0')) continue;
-    blanks++;
-    say('BLANK ' + blanks + ': ' + await run(`(async () => { ${READ}
-      const o = [];
-      const w = c.width, h = c.height;
-      o.push('attrs ' + JSON.stringify(gl.getContextAttributes()) + ' status ' + gl.checkFramebufferStatus(gl.FRAMEBUFFER));
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); const d = new Uint8Array(4); gl.readPixels(5, 5, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); o.push('red clear ' + [...d] + ' err ' + gl.getError());
-      await frame(); o.push('next frame ' + read());
-      c.width = w + 1; c.height = h; r.state.reset(); await frame(); o.push('one pixel wider ' + read());
-      c.width = w; await frame(); o.push('back ' + read());
-      c.width = w >> 1; c.height = h >> 1; await frame(); o.push('half ' + read());
-      c.width = w; c.height = h; await frame(); o.push('back ' + read());
-      const c2 = document.createElement('canvas'); c2.width = 200; c2.height = 200; const g2 = c2.getContext('webgl2', { antialias: true, alpha: false }); g2.clearColor(1, 0, 0, 1); g2.clear(g2.COLOR_BUFFER_BIT); g2.readPixels(5, 5, 1, 1, g2.RGBA, g2.UNSIGNED_BYTE, d); o.push('another canvas ' + [...d]);
-      const c3 = document.createElement('canvas'); c3.width = 200; c3.height = 200; const g3 = c3.getContext('webgl2', { antialias: false, alpha: false }); g3.clearColor(1, 0, 0, 1); g3.clear(g3.COLOR_BUFFER_BIT); g3.readPixels(5, 5, 1, 1, g3.RGBA, g3.UNSIGNED_BYTE, d); o.push('another, not smoothed ' + [...d]);
-      return o.join('\\n      ');
-    })()`));
-    for (let k = 1; k <= 3; k++) {
-      await run('void setTimeout(() => location.reload(), 300)');
-      await wait(3000);
-      const again = await tryFor('ready again', async () => { try { return await run(`(() => { if (!(document.documentElement.classList.contains('ready') && window.__viewer?.renderer.info.render.frame > 30)) return ''; ${READ} return read(); })()`); } catch (e) { if (/gone|went away/.test(e.message)) throw e; return ''; } }, 60);
-      say('     reload ' + k + ': ' + again);
-      if (!again.endsWith(',0')) break;
-    }
+    const seen = (adb('logcat', '-d', '-s', 'chromium').match(/stayed empty/g) || []).length;
+    if (seen) blanks++;
+    if (px === '0,0,0,0') left++;
+    say('start ' + n + ': pixel ' + px + (seen ? '; WAS EMPTY, asked ' + seen + ' times' : ''));
+    if (seen) picture('was-empty-' + n);
   } catch (e) { say('failed: ' + e.stack); }
 }
-say(blanks + ' blank');
-process.exit(0);
+say(blanks + ' were empty, ' + left + ' stayed so');
+process.exit(left ? 1 : 0);
