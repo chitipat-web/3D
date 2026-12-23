@@ -18,6 +18,7 @@ if (await until('the bike', () => $('html.ready'))) {
   console.log('STEP studio');
   await w(5000 * slow);
   $('#ride-start').click();
+  const watch = setInterval(() => V.ride.active ? clearInterval(watch) : console.log('     made ready: ' + $('#ride-load').style.getPropertyValue('--done') + ', ' + V.renderer.info.programs.length + ' shaders'), 10000);
   if (await until('the circuit', () => V.ride.active, 120000)) {
     ok($('#ride-full').hidden, 'no full-screen button');
     ok($('#ride-gas').offsetHeight > 0 && $('#ride-steer').offsetHeight > 0, 'throttle and steering for the thumbs');

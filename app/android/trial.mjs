@@ -67,6 +67,12 @@ async function connect() {
   });
 }
 
+setTimeout(() => { // the page may never answer
+  say('BAD  gave up after a quarter of an hour; the app is ' + (alive() || 'gone'));
+  try { picture('stuck'); } catch {}
+  process.exit(1);
+}, 15 * 60000).unref();
+
 try {
   say('Android ' + adb('shell', 'getprop', 'ro.build.version.release') + '; ' + (adb('shell', 'dumpsys', 'webviewupdate').match(/Current WebView package.*/)?.[0] ?? ''));
   adb('install', '-r', '-g', apk);
