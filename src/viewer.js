@@ -145,10 +145,17 @@ applyQuality();
 // or if it cannot load, a procedural soft-box studio stands in.
 let hdrEnv = null;
 let proceduralEnv = null;
+// One pixel, drawn: some graphics drivers get a plain clear of the fine-colour
+// picture wrong (a quarter of the light, in Android's simulated phones).
+const stage = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+stage.colorSpace = THREE.SRGBColorSpace;
 function applyTheme() {
   const dark = isDark();
   const bg = new THREE.Color(css('--stage') || (dark ? '#15181c' : '#dcdfe3'));
-  scene.background = bg;
+  const hex = bg.getHex();
+  stage.image.data.set([hex >> 16, (hex >> 8) & 255, hex & 255, 255]);
+  stage.needsUpdate = true;
+  scene.background = stage;
   scene.fog = new THREE.Fog(bg, 7, 16);
   floor.material.color.set(css('--floor') || (dark ? '#1b1f24' : '#cfd3d8'));
   if (hdrEnv) {
