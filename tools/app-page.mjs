@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -24,6 +24,10 @@ export async function buildPage(page) {
   cut(/<script type="importmap">[\s\S]*?<\/script>\n/);
   cut(/<script type="module" src="\.\/src\/viewer\.js"><\/script>/, '<script src="viewer.js"></script>');
   cut(/(<meta name="viewport" content="[^"]*)"/, '$1, maximum-scale=1, user-scalable=no"');
+  // a phone that never updated its WebView: no "inset" before Chrome 87
+  const css = html.match(/<style>([\s\S]*?)<\/style>/);
+  const old = await transform(css[1], { loader: 'css', target: 'chrome80', minify: true });
+  html = html.replace(css[0], () => `<style>${old.code}</style>`);
   // holding the throttle is not selecting text
   cut(/<\/head>/, '<style>html { touch-action: manipulation; } * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }</style>\n</head>');
   if (/(src|href)="https?:\/\/(?!github\.com)/.test(html)) throw new Error('the page still loads something from outside');
