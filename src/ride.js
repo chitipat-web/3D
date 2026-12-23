@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { FA, RA, SD, PIVOT, R_FRONT, R_REAR, steerAt } from './layout.js';
 import { Track, RideSim, keySteer, WALL, STOCK } from './ride-physics.js';
 import { tune, setupKey, pilotLap } from './tuning.js';
+import { LapPath } from './ghost-path.js';
+import { Ghost } from './ghost.js';
 import { createWorld, createSky, outdoorEnvironment, SUN, FOG } from './ride-world.js';
 import { chainLinks, CHAIN_RR } from './frame.js';
 
@@ -12,14 +14,51 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
-const CAMERAS = ['chase', 'side', 'front', 'rider'];
-const RIDER_LIFT = { chase: 0.5, side: 0.16, front: 0.16, rider: 0 };
-const CAMERA_NAMES = { chase: 'ตามหลัง', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่' };
+const CAMERAS = ['chase', 'both', 'side', 'front', 'rider'];
+const RIDER_LIFT = { chase: 0.5, both: 0.5, side: 0.16, front: 0.16, rider: 0 };
+const CAMERA_NAMES = { chase: 'ตามหลัง', both: 'สองคัน', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่' };
 const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Controls'];
 const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
 const LAPS = 'zx6r-ride-laps'; // key of the best laps, one for each set of accessories
 const OLD_BEST = 'zx6r-ride-best'; // one best lap, from before accessories changed the ride
 const CROWN = { f: 0.0664, r: 0.104 }; // radius of each tyre's crown
+// whose lap the ghost rides
+const GHOSTS = {
+  stock: { name: 'รถเดิม', versus: 'เทียบรถเดิม', win: 'เร็วกว่ารถเดิม', lose: 'ช้ากว่ารถเดิม', tint: '#7cc6ff' },
+  mine: { name: 'สถิติคุณ', versus: 'เทียบสถิติ', win: 'เร็วกว่าสถิติ', lose: 'ช้ากว่าสถิติ', tint: '#ffb84d' },
+};
+
+// How a rider moves with the bike: down behind the screen on the straights, up
+// under braking, off the inside of the seat in corners, and a foot on the
+// ground at a standstill. body: what is remembered between frames.
+const newBody = () => ({ tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 });
+function bodyPose(body, { v, thr, brk, lean, kappa, squat = 0, steer = 0 }, dt, calm) {
+  const ease = (k, to, rate) => (body[k] += (to - body[k]) * (1 - Math.exp(-dt * rate)));
+  const straight = 1 - smoothstep(Math.abs(lean), 0.12, 0.5);
+  const still = v < 1.4 && thr < 0.05;
+  ease('brake', brk * smoothstep(v, 6, 20), 6);
+  ease('tuck', v < 5 ? 0 : 0.3 + 0.7 * smoothstep(v, 26, 46) * straight * (brk > 0.05 ? 0 : 1), brk > 0.05 ? 5 : 2.4);
+  ease('foot', still ? 1 : 0, still ? 5 : 3.2);
+  const want = Math.sign(lean) * smoothstep(Math.abs(lean), 0.14, 0.76);
+  body.hang.v += (42 * (want - body.hang.x) - 11.5 * body.hang.v) * dt;
+  body.hang.x = clamp(body.hang.x + body.hang.v * dt, -1.05, 1.05);
+  ease('roll', -lean * 0.5, 7);
+  ease('yaw', -clamp(kappa * (6 + v * 0.55), -0.6, 0.6), 7);
+  const t = performance.now() * 0.001;
+  const shake = calm ? 0 : clamp(v / 70, 0, 1);
+  return {
+    tuck: body.tuck,
+    hang: body.hang.x,
+    lean,
+    brake: body.brake,
+    foot: body.foot,
+    steer,
+    headYaw: body.yaw,
+    headRoll: body.roll + Math.sin(t * 23) * 0.006 * shake,
+    headPitch: Math.sin(t * 29 + 1) * 0.005 * shake - squat * 0.4,
+    breathe: Math.sin(t * 2.1) + shake * Math.sin(t * 37) * 0.5,
+  };
+}
 
 // split a mesh's triangles in two by their centres
 function splitGeometry(geometry, test) {
@@ -50,12 +89,14 @@ export class Ride {
     this.sim = new RideSim(this.track);
     this.view = 'chase';
     this.withRider = true;
-    this.body = { tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 };
+    this.body = newBody();
+    this.pick = null; // the ghost chosen: 'stock', 'mine', 'off', or null for no choice yet
+    this.paths = new WeakMap(); // lap -> its LapPath
     this.setup = ''; // accessories fitted, '' = stock
-    this.laps = {}; // set-up -> { t: seconds, s: times along the lap }
+    this.laps = {}; // set-up -> { t: seconds, s: times along the lap, o: line, lead }
     try {
       const saved = JSON.parse(localStorage.getItem(LAPS));
-      if (saved && typeof saved === 'object') for (const [k, v] of Object.entries(saved)) if (v && v.t > 0) this.laps[k] = { t: +v.t, s: Array.isArray(v.s) ? v.s : null };
+      if (saved && typeof saved === 'object') for (const [k, v] of Object.entries(saved)) if (v && v.t > 0) this.laps[k] = { t: +v.t, s: Array.isArray(v.s) ? v.s : null, o: Array.isArray(v.o) ? v.o : null, lead: +v.lead || 0 };
       const old = +localStorage.getItem(OLD_BEST);
       if (old > 0 && !this.laps['']) this.laps[''] = { t: old, s: null };
     } catch {} // storage can be blocked
@@ -69,6 +110,7 @@ export class Ride {
   #build() {
     if (this.world) return;
     const { scene, bike } = this;
+    this.ghost = new Ghost(bike, this.hooks.kit, { small: this.small });
     this.world = createWorld(this.track, { small: this.small });
     this.sky = createSky();
     this.sky.scale.setScalar(3400);
@@ -187,7 +229,7 @@ export class Ride {
     this.#map();
     // the stock bike on autopilot, to compare with: from the grid, and flying
     this.pilot = [true, false].map((standing) => pilotLap(STOCK, this.track, standing));
-    scene.add(this.world, this.sky, this.rig);
+    scene.add(this.world, this.sky, this.rig, this.ghost.group);
   }
 
   enter() {
@@ -217,7 +259,8 @@ export class Ride {
     scene.add(this.sunTarget);
     this.applyLook();
     this.rider = this.hooks.getRider();
-    Object.assign(this.body, { tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 });
+    this.ghost.addRider(this.rider);
+    this.body = newBody();
     this.#setRider(this.withRider);
     const key = setupKey(this.hooks.kit.on);
     if (key !== this.setup) this.sim.last = null;
@@ -226,6 +269,7 @@ export class Ride {
     this.sim.best = this.laps[key]?.t || null;
     this.rival = null;
     this.held = 0;
+    this.#put('#ride-result', '');
     this.#put('#ride-bike', key ? `${this.hooks.kit.on.size} ชิ้น` : 'ไม่มี');
     this.sim.auto = false;
     this.sim.reset(this.track.n - 7, 0); // the middle grid box
@@ -264,7 +308,7 @@ export class Ride {
     for (const g of this.chain) g.visible = false;
     this.#setBlur(0);
     this.hooks.kit.steer(0);
-    this.world.visible = this.sky.visible = this.rig.visible = false;
+    this.world.visible = this.sky.visible = this.rig.visible = this.ghost.group.visible = false;
     this.floor.visible = true;
     this.sunTarget.position.set(0, 0, 0);
     this.sunTarget.removeFromParent();
@@ -305,6 +349,7 @@ export class Ride {
         if (this.sim.auto) this.#setAuto(false);
       } else if (!e.repeat && e.code === 'KeyC') this.nextView();
       else if (!e.repeat && e.code === 'KeyR') this.back();
+      else if (!e.repeat && e.code === 'KeyG') this.nextGhost();
       else if (!e.repeat && e.code === 'Escape') this.exit();
     });
     window.addEventListener('keyup', (e) => {
@@ -380,9 +425,18 @@ export class Ride {
     });
     button('#ride-exit', () => this.exit());
     button('#ride-cam', () => this.nextView());
-    button('#ride-auto', () => this.#setAuto(!this.sim.auto));
+    button('#ride-auto', () => {
+      const on = !this.sim.auto;
+      this.#setAuto(on);
+      // sitting back to watch: show the race, until you ride again
+      if (on && this.view === 'chase' && this.pick !== 'off') {
+        this.setView('both');
+        this.watching = true;
+      }
+    });
     button('#ride-rider', () => this.#setRider(!this.withRider));
     button('#ride-back', () => this.back());
+    button('#ride-ghost', () => this.nextGhost());
     button('#ride-mute', () => {
       this.engine.muted = !this.engine.muted;
       $('#ride-mute').setAttribute('aria-pressed', String(!this.engine.muted));
@@ -395,34 +449,36 @@ export class Ride {
 
   #setAuto(on) {
     this.sim.auto = on;
+    if (!on && this.watching) this.setView('chase');
     $('#ride-auto').setAttribute('aria-pressed', String(on));
   }
 
   #setRider(on) {
     this.withRider = on;
     this.rider.group.visible = on;
+    this.ghost.rider.visible = on;
     $('#ride-rider').setAttribute('aria-pressed', String(on));
   }
 
   setView(v) {
     this.view = v;
-    this.camPos = null;
+    this.watching = false;
     this.orbit.yaw = this.orbit.pitch = 0;
     $('#ride-cam-name').textContent = CAMERA_NAMES[v];
   }
 
   nextView() {
-    this.setView(CAMERAS[(CAMERAS.indexOf(this.view) + 1) % CAMERAS.length]);
+    const list = CAMERAS.filter((v) => v !== 'both' || this.pick !== 'off');
+    this.setView(list[(list.indexOf(this.view) + 1) % list.length]);
   }
 
   // back to the middle of the road, pointing the right way
   back() {
     const { sim } = this;
-    const keep = [sim.lapTime, sim.lapOn, sim.half, sim.helped, sim.split];
+    const keep = ['lapTime', 'lapOn', 'half', 'helped', 'split', 'line', 'lead', 'run', 'dist'].map((k) => [k, sim[k]]);
     sim.reset(sim.pos.i);
-    [sim.lapTime, sim.lapOn, sim.half, sim.helped, sim.split] = keep;
+    Object.assign(sim, Object.fromEntries(keep));
     this.camYaw = sim.yaw;
-    this.camPos = null;
   }
 
   // ---------------------------------------------------------------- per frame
@@ -437,13 +493,18 @@ export class Ride {
     if (dt > 0) sim.step(Math.min(dt, 0.25));
     if (sim.lap !== lap && this.rival) {
       // the result of the lap stays up for a moment
-      this.#showGap(sim.last - this.rival.split[this.rival.split.length - 1]);
+      const g = sim.last - this.rival.lap.s[this.rival.lap.s.length - 1];
+      const { win, lose } = GHOSTS[this.rival.who];
+      this.#showGap(g);
+      if (this.pick !== 'off') this.#put('#ride-result', Math.abs(g) < 0.015 ? 'เวลาเท่ากัน' : `${g < 0 ? win : lose} ${Math.abs(g).toFixed(2)} วิ`);
+      $('#ride-result').dataset.sign = g < 0 ? 'ahead' : 'behind';
       this.held = 5;
     }
-    this.held = Math.max(0, this.held - dt);
+    if (this.held && !(this.held = Math.max(0, this.held - dt))) this.#put('#ride-result', '');
     if (sim.best !== best) {
       delete this.laps[this.setup]; // newest last
-      this.laps[this.setup] = { t: +sim.best.toFixed(3), s: sim.bestSplit.map((t) => +t.toFixed(2)) };
+      const list = (a, d) => a.map((q) => +q.toFixed(d));
+      this.laps[this.setup] = { t: +sim.best.toFixed(3), s: list(sim.bestSplit, 3), o: list(sim.bestLine, 2), lead: +sim.bestLead.toFixed(3) };
       const others = Object.keys(this.laps).filter((k) => k);
       if (others.length > 12) delete this.laps[others[0]];
       try {
@@ -452,7 +513,8 @@ export class Ride {
     }
     this.engine.drive = { rpm: sim.rpm, load: sim.thr, speed: sim.v, cut: sim.shiftT > 0 };
     this.#pose();
-    if (this.withRider) this.#ridePose(Math.min(dt, 0.1));
+    if (this.withRider) this.rider.pose(bodyPose(this.body, { v: sim.v, thr: sim.thr, brk: sim.brk, lean: sim.lean, kappa: sim.kappa, squat: sim.rear.x, steer: this.bars }, Math.min(dt, 0.1), this.reducedMotion));
+    this.#haunt(Math.min(dt, 0.25));
     this.#look(Math.min(dt, 0.1));
     this.#hud();
     this.frame++;
@@ -504,38 +566,6 @@ export class Ride {
     if (this.M.gauge && this.frame % (this.view === 'rider' ? 3 : 12) === 0) this.M.gauge.set({ rpm: sim.rpm, on: true, speed: Math.round(sim.v * 3.6), gear: sim.neutral ? 'N' : sim.gear });
   }
 
-  // The rider's body follows what the bike does: down behind the screen on
-  // the straights, up under braking, off the inside of the seat in corners,
-  // and a foot on the ground at a standstill.
-  #ridePose(dt) {
-    const { sim, body } = this;
-    const ease = (k, to, rate) => (body[k] += (to - body[k]) * (1 - Math.exp(-dt * rate)));
-    const straight = 1 - smoothstep(Math.abs(sim.lean), 0.12, 0.5);
-    const still = sim.v < 1.4 && sim.thr < 0.05;
-    ease('brake', sim.brk * smoothstep(sim.v, 6, 20), 6);
-    ease('tuck', sim.v < 5 ? 0 : 0.3 + 0.7 * smoothstep(sim.v, 26, 46) * straight * (sim.brk > 0.05 ? 0 : 1), sim.brk > 0.05 ? 5 : 2.4);
-    ease('foot', still ? 1 : 0, still ? 5 : 3.2);
-    const want = Math.sign(sim.lean) * smoothstep(Math.abs(sim.lean), 0.14, 0.76);
-    body.hang.v += (42 * (want - body.hang.x) - 11.5 * body.hang.v) * dt;
-    body.hang.x = clamp(body.hang.x + body.hang.v * dt, -1.05, 1.05);
-    ease('roll', -sim.lean * 0.5, 7);
-    ease('yaw', -clamp(sim.kappa * (6 + sim.v * 0.55), -0.6, 0.6), 7);
-    const t = performance.now() * 0.001;
-    const shake = this.reducedMotion ? 0 : clamp(sim.v / 70, 0, 1);
-    this.rider.pose({
-      tuck: body.tuck,
-      hang: body.hang.x,
-      lean: sim.lean,
-      brake: body.brake,
-      foot: body.foot,
-      steer: this.bars,
-      headYaw: body.yaw,
-      headRoll: body.roll + Math.sin(t * 23) * 0.006 * shake,
-      headPitch: Math.sin(t * 29 + 1) * 0.005 * shake - sim.rear.x * 0.4,
-      breathe: Math.sin(t * 2.1) + shake * Math.sin(t * 37) * 0.5,
-    });
-  }
-
   #setBlur(b) {
     for (const { sharp, ring } of this.blur) {
       for (const o of sharp) o.visible = b < 0.6 && !o.userData.off;
@@ -568,6 +598,11 @@ export class Ride {
     let fov = 50;
     let rollBy = calm ? 0 : 0.2;
     let near = 0.08;
+    // the ghost close behind: look back at both when watching, else drop back
+    // far enough to see it
+    const ds = this.view === 'both' && this.ghost.group.visible && Math.abs(this.ghost.ds) < 45 ? this.ghost.ds : 0;
+    this.facing = sim.auto && ds < (this.facing ? -0.6 : -2.4);
+    this.dropped = lerp(this.dropped || 0, clamp(-ds, 0, 15), 1 - Math.exp(-dt * 2.5));
     if (this.view === 'rider') {
       // eyes of a rider tucked over the tank; the head stays more upright
       const lean = sim.lean;
@@ -600,12 +635,31 @@ export class Ride {
         [d, h] = [(3.3 + 2.4 * lift) * far, 0.62 + lift];
         target = at.clone().add(v3(0, 0.6 + lift, 0));
         fov = 44;
+      } else if (this.facing) {
+        // from in front, over the bike's shoulder at the one behind
+        const g = this.ghost.group.position;
+        const l = Math.max(1, Math.hypot(sim.x - g.x, sim.z - g.z));
+        const to = Math.atan2(-(sim.z - g.z), sim.x - g.x);
+        this.pairYaw = this.wasFacing ? wrap(this.pairYaw + wrap(to - this.pairYaw) * (1 - Math.exp(-dt * 5))) : to;
+        a = this.pairYaw + Math.PI - (tall ? 0.33 : 0.42);
+        [d, h] = [(3.2 + 1.6 * lift) * far, 0.95 + lift];
+        target = at.clone().lerp(v3(g.x, 0, g.z), Math.min(0.5, 1.6 / l)).add(v3(0, 0.62 + lift * 0.5, 0));
+        fov = 46;
       } else {
+        const back = this.view === 'both' ? this.dropped : 0;
         a = this.camYaw;
-        [d, h] = [(3.15 + 0.9 * lift - 0.25 * speed) * far, 1.22 + lift];
+        [d, h] = [(3.15 + 0.9 * lift - 0.25 * speed) * far + back, 1.22 + lift + back * 0.13];
         target = at.clone().addScaledVector(fwd(sim.yaw), 1.3 + 2.2 * speed).add(v3(0, tall ? 0.36 : 0.74, 0));
         fov = lerp(50, calm ? 50 : 68, speed);
+        // on a tall screen, room for the ghost next to you at the start
+        if (tall && this.ghost.group.visible) {
+          const meet = (1 - smoothstep(sim.v, 2, 14)) * (1 - smoothstep(Math.abs(this.ghost.ds), 3, 8));
+          d *= 1 + 0.12 * meet;
+          at.addScaledVector(right(sim.yaw), this.ghost.beside * 0.45 * meet);
+          target.addScaledVector(right(sim.yaw), this.ghost.beside * 0.45 * meet);
+        }
       }
+      this.wasFacing = this.facing;
       a += orbit.yaw;
       const p = Math.max(-0.12, Math.atan2(h - 0.55, d) + orbit.pitch);
       const free = clamp(Math.abs(orbit.yaw) + Math.abs(orbit.pitch), 0, 1);
@@ -617,7 +671,7 @@ export class Ride {
       const spot = this.track.locate(pos.x, pos.z, sim.pos.i);
       const over = Math.abs(spot.off) - (WALL - 0.75);
       if (over > 0) pos.addScaledVector(right(spot.yaw), -Math.sign(spot.off) * over);
-      if (!calm && this.view === 'chase') {
+      if (!calm && (this.view === 'chase' || (this.view === 'both' && !this.facing))) {
         const t = performance.now() * 0.001;
         const s = speed * speed * 0.007 + (sim.off && sim.v > 4 ? 0.02 : 0) + sim.hit * 0.08;
         pos.add(v3(Math.sin(t * 31) * s, Math.sin(t * 43 + 1) * s, Math.sin(t * 37 + 2) * s));
@@ -627,7 +681,7 @@ export class Ride {
     camera.position.copy(pos);
     const dir = target.sub(pos).normalize();
     // tilt the horizon into the corner
-    camera.up.set(0, 1, 0).applyAxisAngle(dir, this.view === 'front' ? 0 : this.camLean * rollBy);
+    camera.up.set(0, 1, 0).applyAxisAngle(dir, this.view === 'front' || this.facing ? 0 : this.camLean * rollBy);
     camera.near = near;
     camera.lookAt(pos.clone().add(dir));
     if (Math.abs(camera.fov - fov) > 0.02) camera.fov = fov;
@@ -646,8 +700,9 @@ export class Ride {
     for (let i = 0; i < track.n; i += 6) d += `${d ? 'L' : 'M'}${xs[i].toFixed(0)} ${zs[i].toFixed(0)}`;
     const svg = $('#ride-map');
     svg.setAttribute('viewBox', `${(x0 - pad).toFixed(0)} ${(z0 - pad).toFixed(0)} ${(x1 - x0 + 2 * pad).toFixed(0)} ${(z1 - z0 + 2 * pad).toFixed(0)}`);
-    svg.innerHTML = `<path d="${d}Z" class="road"/><path d="M${track.point(0, -26).map(Math.round).join(' ')}L${track.point(0, 26).map(Math.round).join(' ')}" class="start"/><circle r="21" class="me"/>`;
+    svg.innerHTML = `<path d="${d}Z" class="road"/><path d="M${track.point(0, -26).map(Math.round).join(' ')}L${track.point(0, 26).map(Math.round).join(' ')}" class="start"/><circle r="17" class="them"/><circle r="21" class="me"/>`;
     this.dot = svg.querySelector('.me');
+    this.them = svg.querySelector('.them');
     this.text = new Map();
   }
 
@@ -668,12 +723,76 @@ export class Ride {
     return false;
   }
 
-  // the lap to measure this one against
+  // The lap to measure this one against, which is also the one the ghost rides.
   #opponent() {
     const { sim, laps, setup } = this;
-    if (sim.helped) return setup ? { name: 'เทียบรถเดิม', split: this.pilot[sim.lapFrom < 20 ? 0 : 1] } : null;
-    if (setup && laps['']?.s) return { name: 'เทียบรถเดิม', split: laps[''].s };
-    return laps[setup]?.s ? { name: 'เทียบสถิติ', split: laps[setup].s } : null;
+    const own = laps[setup];
+    // until something is picked: the stock bike, or on it your own record
+    const pick = GHOSTS[this.pick] ? this.pick : setup ? 'stock' : 'mine';
+    if (pick === 'mine' && own?.s) return { who: 'mine', lap: own };
+    // the stock bike as you rode it yourself, else as the autopilot does;
+    // a lap from the grid is up against another one from the grid
+    const grid = !sim.lapOn || sim.lapFrom < 20;
+    const hand = !sim.auto && !sim.helped && setup && laps['']?.s && (!grid || laps[''].lead) ? laps[''] : null;
+    return { who: 'stock', lap: hand || this.pilot[grid ? 0 : 1] };
+  }
+
+  // the choices: the stock bike, your own record once there is one, nobody
+  nextGhost() {
+    const now = this.pick === 'off' ? 'off' : this.#opponent().who;
+    const list = ['stock', ...(this.laps[this.setup]?.s ? ['mine'] : []), 'off'];
+    this.pick = list[(list.indexOf(now) + 1) % list.length];
+    if (this.pick === 'off' && this.view === 'both') this.setView('chase');
+    this.held = 0;
+    this.#put('#ride-result', '');
+    this.rival = this.#opponent();
+  }
+
+  // The ghost, at the moment of its lap that this lap has reached.
+  #haunt(dt = 0) {
+    const { sim, ghost } = this;
+    const { who, lap } = this.#opponent();
+    const on = this.pick !== 'off';
+    this.#put('#ride-ghost-name', on ? GHOSTS[who].name : 'ปิด');
+    if (this.haunting !== on) $('#ride-ghost').setAttribute('aria-pressed', String((this.haunting = on)));
+    let path = this.paths.get(lap);
+    if (!path) this.paths.set(lap, (path = new LapPath(this.track, lap)));
+    // before the line it waits on the grid and moves off with you
+    const now = sim.lapOn ? sim.lapTime : lap.lead && sim.dist < 20 ? sim.run - lap.lead : null;
+    const line = sim.lapOn && (!this.wasOn || sim.lap !== this.wasLap);
+    if (now === null) this.ghostTime = null;
+    else if (line && this.ghostTime !== null) {
+      // every lap starts level: a small difference is made up on the way, a
+      // large one at once
+      const over = this.ghostTime + dt - now - (this.wasOn ? this.ghostLap.t : 0);
+      this.slip = Math.abs(over) < 0.8 ? over : 0;
+      if (!this.slip) ghost.restart();
+    } else if (lap !== this.ghostLap || this.ghostTime === null || !dt) {
+      this.slip = 0;
+      ghost.restart();
+    }
+    if (now !== null) {
+      this.slip *= Math.exp(-dt * 0.4);
+      this.ghostTime = now + this.slip;
+    }
+    Object.assign(this, { ghostLap: lap, wasOn: sim.lapOn, wasLap: sim.lap });
+    if (this.tinted !== who) {
+      this.tinted = who;
+      ghost.uniforms.tint.value.set(GHOSTS[who].tint);
+      this.them.style.fill = $('#ride-near').style.color = GHOSTS[who].tint;
+    }
+    const t = this.ghostTime;
+    const p = t === null ? null : path.at(t);
+    // past its own finish it fades away
+    const want = !on || !p ? 0 : 1 - smoothstep(t, lap.t + 0.7, lap.t + 1.7);
+    ghost.update(p, sim, this.camera, want, dt);
+    const seen = ghost.group.visible;
+    if (seen && this.withRider) ghost.pose(bodyPose(ghost.pace ??= newBody(), { v: p.v, thr: ghost.a > -0.5 && p.v > 0 ? 1 : 0, brk: clamp(-(ghost.a + 1.5) / 6, 0, 1), lean: p.lean, kappa: p.k }, dt, this.reducedMotion));
+    if (seen !== this.seen) this.them.style.display = (this.seen = seen) ? '' : 'none';
+    if (seen) {
+      this.them.setAttribute('cx', p.x.toFixed(0));
+      this.them.setAttribute('cy', p.z.toFixed(0));
+    }
   }
 
   #showGap(g) {
@@ -691,8 +810,12 @@ export class Ride {
     if (this.frame % 4 === 0) this.#put('#ride-lap', sim.lapOn ? clock(Math.max(0, sim.lapTime)) : clock(0));
     if (this.frame % 6 === 0 && !this.held) {
       this.rival = this.#opponent();
-      if (this.rival) this.#put('#ride-gap-name', this.rival.name);
-      this.#showGap(this.rival ? sim.gap(this.rival.split) : null);
+      this.#put('#ride-gap-name', GHOSTS[this.rival.who].versus);
+      this.#showGap(sim.gap(this.rival.lap.s));
+    }
+    if (this.frame % 6 === 0) {
+      const m = Math.round(Math.abs(this.ghost.ds));
+      this.#put('#ride-near', !this.seen ? (this.haunting && !sim.lapOn && sim.dist < 20 ? 'เงาจะมาที่เส้นสตาร์ท' : '') : m < 2 ? 'เงาอยู่ข้างกัน' : `${this.ghost.ds > 0 ? 'เงานำหน้า' : 'เงาตามหลัง'} ${m} ม.`);
     }
     this.#put('#ride-last', clock(sim.last));
     this.#put('#ride-best', clock(sim.best));

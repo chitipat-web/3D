@@ -177,6 +177,9 @@ const spring = (s, target, w, z, dt) => {
 };
 
 const SPLIT = 12; // samples of the road between two noted lap times
+// Metres past the line of note c out of n. A place is noted when the bike comes
+// nearest to its sample, half a step early; the first and last are the line.
+export const splitAt = (track, c, n) => (c <= 0 ? 0 : c >= n ? track.length : (c * SPLIT - 0.5) * track.step);
 export class RideSim {
   constructor(track = new Track(), spec = STOCK) {
     this.track = track;
@@ -224,14 +227,15 @@ export class RideSim {
 
   // Seconds behind (+) or ahead (-) of another lap at the same place, from the
   // times noted along it. null when there is nothing to compare.
-  gap(split) {
+  gap(split, time = this.lapTime) {
     if (!split || !this.lapOn) return null;
-    // a sample is noted when the bike comes nearest to it, half a step early
-    const q = (this.pos.s / this.track.step + 0.5) / SPLIT;
-    if (q < 0) return null;
-    const i = Math.floor(q);
+    const { track } = this;
+    const n = split.length - 1;
+    const s = clamp(this.pos.s, 0, track.length);
+    const i = clamp(Math.floor((s / track.step + 0.5) / SPLIT), 0, n - 1);
     if (!(split[i] >= 0) || !(split[i + 1] >= 0)) return null;
-    return this.lapTime - lerp(split[i], split[i + 1], q - i);
+    const [a, b] = [splitAt(track, i, n), splitAt(track, i + 1, n)];
+    return time - lerp(split[i], split[i + 1], clamp((s - a) / (b - a), 0, 1));
   }
 
   // put the bike on the road at sample i, standing still
@@ -263,7 +267,10 @@ export class RideSim {
     this.off = false;
     this.lapTime = 0;
     this.lapOn = false;
-    this.split = [];
+    this.split = []; // times along this lap, and metres right of the centre
+    this.line = [];
+    this.lead = 0;
+    this.run = 0; // seconds since it moved off
     this.half = false;
     this.helped = false; // autopilot had a hand in this lap
     this.hit = 0;
@@ -375,6 +382,7 @@ export class RideSim {
     this.x += Math.cos(this.yaw) * nv * dt;
     this.z -= Math.sin(this.yaw) * nv * dt;
     this.dist += nv * dt;
+    if (this.dist) this.run += dt;
     const p = track.locate(this.x, this.z, this.pos.i);
     this.off = Math.abs(p.off) > ROAD_HALF + 1.2;
     this.hit = Math.max(0, this.hit - dt);
@@ -402,7 +410,10 @@ export class RideSim {
     if (this.lapOn) {
       this.lapTime += dt;
       const c = Math.floor(p.i / SPLIT);
-      if (p.i >= from && p.i - from < 40 && this.split[c] === undefined) this.split[c] = this.lapTime;
+      if (p.i >= from && p.i - from < 40 && this.split[c] === undefined) {
+        this.split[c] = this.lapTime;
+        this.line[c] = p.off;
+      }
     }
     const q = p.i / track.n;
     if (q > 0.4 && q < 0.6) this.half = true;
@@ -412,16 +423,24 @@ export class RideSim {
         this.lap++;
         this.last = this.lapTime - over;
         // only laps ridden by hand count as the best
-        this.lastSplit = [...Array(Math.ceil(track.n / SPLIT))].map((_, c) => this.split[c] ?? -1).concat(this.last);
+        const notes = [...Array(Math.ceil(track.n / SPLIT))];
+        this.lastSplit = notes.map((_, c) => this.split[c] ?? -1).concat(this.last);
+        this.lastLine = notes.map((_, c) => this.line[c] ?? p.off).concat(p.off);
+        this.lastLead = this.lead;
         if (!this.helped && (!this.best || this.last < this.best)) {
           this.best = this.last;
           this.bestSplit = this.lastSplit;
+          this.bestLine = this.lastLine;
+          this.bestLead = this.lead;
         }
       }
       this.lapOn = true;
       this.lapTime = over;
       this.lapFrom = nv;
       this.split = [0];
+      this.line = [p.off];
+      // from the grid: seconds between moving off and the line
+      this.lead = this.dist < 20 ? this.run - over : 0;
       this.half = this.helped = false;
     } else if (from < track.n * 0.1 && p.i > track.n * 0.9) this.lapOn = false; // rolled back over the line
 

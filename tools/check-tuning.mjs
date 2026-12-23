@@ -18,7 +18,7 @@ const line = (name, r) => {
 };
 console.log(`     stock: ${stock.kg} kg, ${stock.ps.toFixed(1)} PS, 0-100 ${stock.t100.toFixed(2)} s, 0-200 ${stock.t200.toFixed(2)} s, ${stock.top.toFixed(0)} km/h, lap ${stock.lap.toFixed(2)} s`);
 ok(JSON.stringify(tune([])) === JSON.stringify(STOCK) && setupKey([]) === '', 'no accessories: the stock bike');
-ok(stock.lap < pilotLap(STOCK, track).at(-1), 'the limit lap is quicker than the autopilot');
+ok(stock.lap < pilotLap(STOCK, track).t, 'the limit lap is quicker than the autopilot');
 ok(ITEMS.every((q) => EFFECTS[q.id] && effectText(q.id).length > 5) && Object.keys(EFFECTS).length === ITEMS.length, 'every accessory has an effect and says so');
 
 const one = {};
@@ -69,7 +69,7 @@ const twitch = (spec) => {
 ok(twitch(tune(['damper'])) < twitch(STOCK) * 0.6, `bars twitch ${twitch(tune(['damper'])).toFixed(2)} deg with the damper, ${twitch(STOCK).toFixed(2)} stock`);
 
 // a lap of the tuned bike against the stock one, as ride mode shows it
-const ref = pilotLap(STOCK, track);
+const ref = pilotLap(STOCK, track).s;
 const sim = new RideSim(track, all);
 sim.auto = true;
 sim.reset(track.n - 200);

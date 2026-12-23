@@ -271,6 +271,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 #ride-map { display: block; width: 100%; height: 92px; }
 #ride-map .road { fill: none; stroke: #e9ecee; stroke-width: 13; stroke-linejoin: round; opacity: 0.9; }
 #ride-map .start { stroke: #ff5a4f; stroke-width: 12; }
+#ride-map .them { stroke: #0b0d0f; stroke-width: 7; }
 #ride-map .me { fill: var(--accent); stroke: #0b0d0f; stroke-width: 9; }
 .ride-info dl { margin: 6px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; font-size: 12px; }
 .ride-info dt { color: var(--muted); white-space: nowrap; }
@@ -290,10 +291,18 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .ride-dash b { display: block; font: italic 800 28px/1 var(--font-display); font-variant-numeric: tabular-nums; }
 .ride-dash .big b { font-size: 54px; line-height: 0.9; }
 .ride-dash small { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.2; color: var(--muted); }
+#ride-near { grid-column: 1 / -1; margin: 5px 0 0; text-align: center; font-size: 13px; line-height: 1.3; font-weight: 600; }
+#ride-near:empty { display: none; }
 #ride-warn {
   position: absolute; left: 50%; top: 24%; transform: translateX(-50%); margin: 0; padding: 9px 18px; border-radius: 999px;
   background: #d8322a; color: #fff; font: 600 17px/1.2 var(--font-body); white-space: nowrap;
 }
+#ride-result {
+  position: absolute; left: 50%; top: 24%; transform: translateX(-50%); margin: 0; padding: 9px 18px; border-radius: 999px;
+  background: rgba(16,20,24,.82); border: 1px solid var(--line); color: #ff9a8f; font: 600 17px/1.2 var(--font-body); white-space: nowrap;
+}
+#ride-result[data-sign="ahead"] { color: #8ee05a; }
+#ride-result:empty { display: none; }
 #ride-hint {
   position: absolute; left: var(--side); bottom: var(--bottom); margin: 0; width: max-content; max-width: calc(100vw - 40px);
   box-sizing: border-box; padding: 9px 15px; border-radius: 12px; background: var(--chip); border: 1px solid var(--line);
@@ -484,6 +493,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
     <button type="button" id="ride-cam">กล้อง: <span id="ride-cam-name">ตามหลัง</span></button>
     <button type="button" id="ride-auto" aria-pressed="false">วิ่งเอง</button>
     <button type="button" id="ride-rider" aria-pressed="true">คนขี่</button>
+    <button type="button" id="ride-ghost" aria-pressed="true">เงา: <span id="ride-ghost-name">รถเดิม</span></button>
     <button type="button" id="ride-back">กลับเข้าแทร็ก</button>
     <button type="button" id="ride-mute" aria-pressed="true">เสียง</button>
   </div>
@@ -498,12 +508,14 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
     </dl>
   </div>
   <p id="ride-warn" hidden>เบรก โค้งข้างหน้า</p>
-  <p id="ride-hint"><span class="keys">↑ บิดคันเร่ง · ↓ เบรก · ← → เลี้ยว<br>C เปลี่ยนกล้อง · R กลับเข้าแทร็ก · Esc ออก</span><span class="touch">กดคันเร่งค้างเพื่อออกตัว เลื่อนแป้นซ้ายเพื่อเลี้ยว<br>หรือกด “วิ่งเอง” แล้วนั่งดู</span></p>
+  <p id="ride-result" aria-live="polite"></p>
+  <p id="ride-hint"><span class="keys">↑ บิดคันเร่ง · ↓ เบรก · ← → เลี้ยว<br>C เปลี่ยนกล้อง · G รถเงา · R กลับเข้าแทร็ก · Esc ออก</span><span class="touch">กดคันเร่งค้างเพื่อออกตัว เลื่อนแป้นซ้ายเพื่อเลี้ยว<br>หรือกด “วิ่งเอง” แล้วนั่งดู</span></p>
   <div class="ride-dash">
     <div class="ride-bar"><div id="ride-rpm"></div></div>
     <div><b id="ride-gear">N</b><small>เกียร์</small></div>
     <div class="big"><b id="ride-speed">0</b><small>km/h</small></div>
     <div><b id="ride-lean">0°</b><small>เอียง</small></div>
+    <p id="ride-near"></p>
   </div>
   <div id="ride-steer" aria-label="แป้นเลี้ยว"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2.5 4.5 8l6.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="ride-knob"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.5 11.5 8 5 13.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
   <div class="ride-pedals"><button type="button" class="pedal" id="ride-brake">เบรก</button><button type="button" class="pedal" id="ride-gas">คันเร่ง</button></div>

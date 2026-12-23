@@ -133,15 +133,15 @@ export function bench(spec, track) {
   return out;
 }
 
-// The autopilot's own lap with this bike, as the times along the way: from a
-// standing start on the grid, and flying.
+// The autopilot's own lap with this bike, as LapPath wants it: from a standing
+// start on the grid, or flying.
 export function pilotLap(spec, track, standing = false) {
   const sim = new RideSim(track, spec);
   sim.auto = true;
   sim.reset(track.n - (standing ? 7 : 200));
   if (!standing) Object.assign(sim, { v: sim.lineV[track.n - 200] * 0.9, neutral: false, gear: 3 });
   for (let i = 0; i < 60 * 200 && !sim.last; i++) sim.step(1 / 60);
-  return sim.lastSplit;
+  return { t: sim.last, s: sim.lastSplit, o: sim.lastLine, lead: sim.lastLead };
 }
 
 // the effect of one accessory in words, for the page
