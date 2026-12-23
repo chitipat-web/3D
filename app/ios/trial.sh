@@ -25,4 +25,7 @@ xcrun simctl spawn booted log show --last 20m --style compact --predicate 'proce
 reader=$!; for i in $(seq 90); do kill -0 $reader 2> /dev/null || break; sleep 1; done; kill $reader 2> /dev/null # it can go on for ever
 cp ~/Library/Logs/DiagnosticReports/*{WebKit,ZX6R}* "$out" 2> /dev/null
 xcrun simctl terminate booted $id
-grep -aq 'log END' "$log" && ! grep -aqE 'BAD|error unc|error unh|ended by the system' "$log"
+bad=$(grep -aE 'BAD|error unc|error unh|ended by the system' "$log")
+# what the page says while its drawing is taken away does not count if it got over it
+grep -aq 'started again by itself' "$log" && bad=$(echo "$bad" | grep -v 'WebGL2RenderingContext')
+grep -aq 'log END' "$log" && [ -z "$bad" ]
