@@ -31,7 +31,23 @@ const pick = (tag) => {
 // to the page as base64 text (publish it at HDR_TXT) and the viewer decodes it.
 const HDR_TXT = 'assets/studio_small_08_1k.hdr.txt';
 const hdrHint = `<script>window.__ZX6R_HDR_TXT = '${HDR_TXT}';</script>`;
-const page = `${pick('head')}\n${pick('body')}\n${hdrHint}\n<script type="module">\n${js}</script>\n`;
+const search = '<meta name="claude:search" content="Interactive 3D model of the 2019 Kawasaki Ninja ZX-6R (ZX636G) sport motorcycle, with Thai labels. Turn and zoom the bike in a studio, pull its parts apart, read notes on 13 parts, start the engine with sound, switch between the green KRT and grey liveries, and see the specifications and dimensions.">';
+const head = pick('head').replace('</title>', `</title>\n${search}`);
+const page = `<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+${head}
+</head>
+<body>
+${pick('body')}
+${hdrHint}
+<script type="module">
+${js}</script>
+</body>
+</html>
+`;
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, page);
 const hdrOut = path.join(path.dirname(out), path.basename(HDR_TXT));
