@@ -1,6 +1,8 @@
-// Runs inside the app on the simulator (see trial.sh): STEP lines ask for a picture.
+// Runs inside the phone apps while they are tried out (android/trial.mjs,
+// ios/trial.sh). STEP lines ask for a picture. __slow: how patient to be.
+const slow = window.__slow || 1;
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
+const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * slow) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
 const $ = (q) => document.querySelector(q);
 const ok = (good, what) => console.log((good ? 'ok   ' : 'BAD  ') + what);
 if (await until('the bike', () => document.documentElement.classList.contains('ready'))) {
@@ -21,7 +23,7 @@ if (await until('the bike', () => document.documentElement.classList.contains('r
     console.log('STEP grid');
     await w(4000);
     $('#ride-auto').click();
-    await w(12000);
+    await w(12000 * slow);
     console.log('STEP ride');
     ok(V.ride.sim.v * 3.6 > 30, 'rides: ' + Math.round(V.ride.sim.v * 3.6) + ' km/h, ' + $('#ride-fps').textContent + ' pictures a second here');
     console.log('sound: ' + V.engine.mode + ' ' + V.engine.ctx?.state);
