@@ -9,11 +9,11 @@ const FILES = {
  "icons/icon-192.png": "a2554f713d116ab32a15",
  "icons/icon-512.png": "d159b449cfd500f686e1",
  "icons/maskable-512.png": "d3fc78676758bced7b13",
- "index.html": "78527d379a668efbb083",
+ "index.html": "50cc1ef22de400b05d93",
  "manifest.webmanifest": "0ee2fca794edebee6c0a",
  "src/accessories.js": "e992f5a2003afea4d64e",
  "src/accessory-parts.js": "21e9360733ebf827fb85",
- "src/app.js": "637ece3d11348a126b8a",
+ "src/app.js": "8d64e07a51174ab0a307",
  "src/body.js": "d6a813ea6c3c23e617cd",
  "src/brakes.js": "2123720b62bbe6c93fc4",
  "src/cage.js": "ae6ab7783a948836da76",
@@ -61,7 +61,7 @@ const FILES = {
  "src/tuning.js": "8a690d3f4d72083778fe",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "9257cc648c02904319e7",
+ "src/viewer.js": "0566ee9c59d0f407e3a7",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [

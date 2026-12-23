@@ -1,0 +1,66 @@
+# Builds the iOS app on a Mac, rides a little in the iPhone simulator, and
+# leaves the unsigned .ipa and the pictures with the run. Only when the app
+# itself changes, or by hand from the Actions tab.
+name: iOS app
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [gh-pages] # a copy of main
+    paths: ['app/ios/**', 'app/*.js', 'tools/app-page.mjs', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-latest, macos-15-intel, macos-26-intel]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            app
+            src
+            assets
+            tools
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: node node_modules/esbuild/install.js && node tools/app-page.mjs app/ios/page
+      - name: Build for the simulator
+        run: |
+          xcodebuild -version
+          xcodebuild -project app/ios/ZX6R.xcodeproj -scheme ZX6R -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Build for the phone, unsigned
+        run: |
+          xcodebuild -project app/ios/ZX6R.xcodeproj -scheme ZX6R -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/ZX6R.app out/Payload/
+          (cd out && zip -qry zx6r-2019-unsigned.ipa Payload && rm -r Payload)
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa-${{ matrix.mac }}
+          path: out/zx6r-2019-unsigned.ipa
+      - name: Try it on a simulated iPhone
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b
+          SLOW=3 app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trial-${{ matrix.mac }}
+          path: out/trial
