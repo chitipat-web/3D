@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { ROAD_HALF, WALL } from './ride-physics.js';
 import { mergeGeometries } from './geom.js';
+import { VERGE, country, noise2, shoulder } from './ride-ground.js';
 
 export const SUN = new THREE.Vector3(-0.4, 0.68, 0.62).normalize();
 const HAZE = '#c3d3e0';
@@ -326,8 +327,9 @@ export function outdoorEnvironment(renderer) {
 }
 
 // ---------------------------------------------------------------- geometry
-// Strip along the track. rows: [offset, height, u] across it, or a function
-// of the sample index; v runs along the road, one unit per `tile` metres.
+// Strip along the track. rows: [offset, height above the road, u] across it, or
+// a function of the sample index; v runs along the road, one unit per `tile`
+// metres.
 function ribbon(track, rows, { from = 0, to = track.n, tile = ROAD_TILE, every = 1, line = false } = {}) {
   const pos = [];
   const uv = [];
@@ -338,8 +340,9 @@ function ribbon(track, rows, { from = 0, to = track.n, tile = ROAD_TILE, every =
   const per = to - from === track.n ? track.length / Math.round(track.length / tile) : tile;
   for (let i = from; ; i = Math.min(to, i + every)) {
     for (const [off, y, u] of typeof rows === 'function' ? rows(i) : rows) {
-      const [x, z] = track.point(i, off + (line ? track.lineOff[track.at(i)] : 0));
-      pos.push(x, y, z);
+      const d = off + (line ? track.lineOff[track.at(i)] : 0);
+      const [x, z] = track.point(i, d);
+      pos.push(x, y + track.height(i, d), z);
       uv.push(u, (i * track.step) / per);
     }
     if (k) for (let j = 0; j < w - 1; j++) {
@@ -388,23 +391,79 @@ export function createWorld(track, { small = false } = {}) {
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.75, ...o });
   const TS = small ? 512 : 1024;
 
-  // ---- grass: one wide sheet with slow changes of colour
+  // ---- grass: a shoulder along both sides of the road, as it was built, and
+  // the country beyond it on a grid, which dips out of sight under the shoulder
   {
-    const S = 5200;
-    const g = new THREE.PlaneGeometry(S, S, 90, 90).rotateX(-Math.PI / 2);
-    const p = g.attributes.position;
-    const uv = g.attributes.uv;
-    const n = noiseTile(91, 7, 3);
-    const c = [];
-    for (let i = 0; i < p.count; i++) {
-      uv.setXY(i, p.getX(i) / 7, p.getZ(i) / 7);
-      const v = 0.86 + n[i] * 0.28;
-      c.push(v * (0.94 + n[(i * 7) % n.length] * 0.16), v, v * 0.94);
+    const mat = offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24);
+    const tone = (x, z) => {
+      const v = 0.86 + noise2(x * 0.0021 + 11, z * 0.0021 + 4) * 0.28;
+      return [v * (0.94 + noise2(x * 0.017, z * 0.017 + 8) * 0.16), v, v * 0.94];
+    };
+    const sheet = (rows, cols, at, normal) => {
+      const pos = [];
+      const uv = [];
+      const c = [];
+      const idx = [];
+      for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
+        const [x, y, z] = at(r, q);
+        pos.push(x, y, z);
+        uv.push(x / 7, z / 7);
+        c.push(...tone(x, z));
+        const k = r * cols + q;
+        if (r && q) idx.push(k - cols - 1, k - cols, k, k - cols - 1, k, k - 1);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+      g.setIndex(idx);
+      if (normal) g.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: rows * cols }, (_, k) => normal(Math.floor(k / cols), k % cols)).flat(), 3));
+      else g.computeVertexNormals();
+      return g;
+    };
+    const out = [5.6, 6.3, 7.6, 9.4, 11.2, 13.1, 15, 17, 19.4, 22, 24.6, 27.2, VERGE, VERGE + 0.5];
+    const last = out.length - 1;
+    for (const side of [-1, 1]) {
+      const at = (r, q) => {
+        const i = Math.min(track.n, r * 2);
+        const d = side * out[side > 0 ? q : last - q];
+        const [x, z] = track.point(i, d);
+        const edge = Math.abs(d);
+        return [x, shoulder(track, i, d) - (edge < 6 ? 0.04 : edge > VERGE ? 0.5 : 0.004), z];
+      };
+      const g = sheet(Math.ceil(track.n / 2) + 1, out.length, at);
+      // the hem that closes the gap is lit like the grass next to it
+      const nm = g.attributes.normal;
+      for (let r = 0; r < nm.count / out.length; r++) {
+        const [hem, next] = side > 0 ? [last, last - 1] : [0, 1];
+        nm.setXYZ(r * out.length + hem, nm.getX(r * out.length + next), nm.getY(r * out.length + next), nm.getZ(r * out.length + next));
+      }
+      add(g, mat, 'Shoulder', { receive: true }).renderOrder = -4;
     }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    const m = add(g, offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24), 'Grass', { receive: true });
-    m.position.y = -0.004;
-    m.renderOrder = -5;
+    const axis = (from, to) => {
+      const a = [];
+      for (let v = from; v <= to; v += 10) a.push(v);
+      for (let w = 14; a[a.length - 1] < 2600; w *= 1.4) a.push(a[a.length - 1] + w);
+      for (let w = 14; a[0] > -2600; w *= 1.4) a.unshift(a[0] - w);
+      return a;
+    };
+    const xs = axis(-640, 660);
+    const zs = axis(-250, 850);
+    const y = [];
+    const dip = [];
+    for (const z of zs) for (const x of xs) {
+      const c = country(track, x, z);
+      y.push(c.y);
+      dip.push(c.d < 13.5 ? 1.2 : 0.1 * (1 - smooth(Math.min(1, Math.max(0, (c.d - 20) / 7)))));
+    }
+    const W = xs.length;
+    const h = (r, q) => y[Math.min(zs.length - 1, Math.max(0, r)) * W + Math.min(W - 1, Math.max(0, q))];
+    const run = (a, i) => a[Math.min(a.length - 1, i + 1)] - a[Math.max(0, i - 1)];
+    const n = new THREE.Vector3();
+    const g = sheet(zs.length, W, (r, q) => [xs[q], y[r * W + q] - dip[r * W + q] - 0.004, zs[r]], (r, q) => n.set((h(r, q - 1) - h(r, q + 1)) / run(xs, q), 1, (h(r - 1, q) - h(r + 1, q)) / run(zs, r)).normalize().toArray());
+    // seen from above
+    for (let k = 0, a = g.index.array; k < a.length; k += 3) [a[k + 1], a[k + 2]] = [a[k + 2], a[k + 1]];
+    add(g, mat, 'Country').renderOrder = -5;
   }
 
   // ---- road
@@ -427,7 +486,7 @@ export function createWorld(track, { small = false } = {}) {
     const [i0, i1] = [Math.max(0, a - 5), Math.min(track.n, b + 9)];
     const fade = (i) => smooth(Math.min(1, Math.min(i - i0, i1 - i) / 4));
     for (const s of [-1, 1]) kerbs.push(ribbon(track, (i) => { const f = fade(i); const r = [[5.95, 0.004, 0], [6.35, 0.004 + 0.026 * f, 0.33], [6.95, 0.004 + 0.034 * f, 0.8], [7.1, 0, 1]].map(([d, y, u]) => [s * (5.95 + (d - 5.95) * (0.15 + 0.85 * f)), y, u]); return s > 0 ? r : r.reverse(); }, { from: i0, to: i1, tile: 3 }));
-    if (b - a > 16) traps.push(ribbon(track, (i) => { const f = smooth(Math.min(1, Math.min(i - i0, i1 - i) / 14)); const r = [[7.6, 0.002, 7.6 / 5], [7.7 + 5.4 * f, 0.002, (7.7 + 5.4 * f) / 5]]; return side > 0 ? r.map(([d, y, u]) => [-d, y, u]).reverse() : r; }, { from: i0, to: i1, tile: 5 }));
+    if (b - a > 16) traps.push(ribbon(track, (i) => { const f = smooth(Math.min(1, Math.min(i - i0, i1 - i) / 14)); const r = [0, 0.25, 0.5, 0.75, 1].map((q) => { const d = 7.6 + (0.1 + 5.4 * f) * q; return [d, 0.012 * Math.min(1, f * 4 + 0.2), d / 5]; }); return side > 0 ? r.map(([d, y, u]) => [-d, y, u]).reverse() : r; }, { from: i0, to: i1, tile: 5 }));
   }
   add(mergeGeometries(kerbs), offset(std({ map: kerb(), roughness: 0.7 }), -1, -4), 'Kerbs', { receive: true });
   add(mergeGeometries(traps), offset(std({ map: gravel(512), roughness: 1 }), -1, -6), 'Gravel');
@@ -443,7 +502,7 @@ export function createWorld(track, { small = false } = {}) {
     for (let i = 0; i < n * 2; i++) {
       const j = Math.floor(((i % n) * track.n) / n);
       const [x, z] = track.point(j, (i < n ? 1 : -1) * (WALL + 0.09));
-      m.makeRotationY(track.yaw[j]).setPosition(x, 0, z);
+      m.makeRotationY(track.yaw[j]).setPosition(x, track.height(j, (i < n ? 1 : -1) * WALL) - 0.06, z);
       posts.setMatrixAt(i, m);
     }
     posts.name = 'RailPosts';
@@ -456,9 +515,10 @@ export function createWorld(track, { small = false } = {}) {
     }
     const foam = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, 0.95, 0.5).translate(0, 0.475, 0), std({ roughness: 0.8 }), spots.length);
     const col = new THREE.Color();
+    const tilt = new THREE.Matrix4();
     spots.forEach(([i, side], k) => {
       const [x, z] = track.point(i, side * (WALL - 0.32));
-      m.makeRotationY(track.yaw[i]).setPosition(x, 0, z);
+      m.makeRotationY(track.yaw[i]).multiply(tilt.makeRotationZ(Math.atan(track.climb[i]))).setPosition(x, track.height(i, side * WALL) - 0.02, z);
       foam.setMatrixAt(k, m);
       foam.setColorAt(k, col.set(['#4fae1c', '#e6e5e0', '#1d1f22'][Math.floor(k / 3) % 3]));
     });
@@ -477,7 +537,7 @@ export function createWorld(track, { small = false } = {}) {
     const [sx, sz] = track.point(0, 0);
     const yaw = track.yaw[0];
     const start = new THREE.Group();
-    start.position.set(sx, 0, sz);
+    start.position.set(sx, track.h[0], sz);
     start.rotation.y = yaw;
     world.add(start);
     const put = (geo, mat, name) => {
@@ -557,7 +617,7 @@ export function createWorld(track, { small = false } = {}) {
       const side = k % 3 === 0 ? 1 : -1;
       if (i < 40 || i > track.n - 45) continue;
       const [x, z] = track.point(i, side * (WALL + 0.5));
-      lists[k % 4].push(new THREE.PlaneGeometry(9, 1.12).rotateY(track.yaw[i] + (side > 0 ? Math.PI : 0)).translate(x, 1.36, z));
+      lists[k % 4].push(new THREE.PlaneGeometry(9, 1.12).rotateZ(-side * Math.atan(track.climb[i])).rotateY(track.yaw[i] + (side > 0 ? Math.PI : 0)).translate(x, 1.36 + track.height(i, side * WALL), z));
       k++;
     }
     lists.forEach((l, j) => l.length && add(mergeGeometries(l), std({ map: kinds[j], roughness: 0.65, side: THREE.DoubleSide }), 'Boards' + j));
@@ -569,7 +629,8 @@ export function createWorld(track, { small = false } = {}) {
         const i = track.at(b - Math.round(d / track.step));
         for (const s of [-1, 1]) {
           const [x, z] = track.point(i, s * 9.2);
-          g.push(new THREE.PlaneGeometry(1.1, 0.8).rotateY(track.yaw[i] - Math.PI / 2).translate(x, 1.15, z), new THREE.BoxGeometry(0.06, 0.78, 0.06).translate(x, 0.38, z));
+          const y = track.height(i, s * 9.2);
+          g.push(new THREE.PlaneGeometry(1.1, 0.8).rotateY(track.yaw[i] - Math.PI / 2).translate(x, y + 1.15, z), new THREE.BoxGeometry(0.06, 0.9, 0.06).translate(x, y + 0.32, z));
         }
       }
       if (g.length) add(mergeGeometries(g), std({ map: tex, roughness: 0.7 }), 'Distance' + d);
@@ -584,16 +645,16 @@ export function createWorld(track, { small = false } = {}) {
     for (let tries = 0; spots.length < want && tries < want * 12; tries++) {
       const x = span(-640, 640);
       const z = span(-260, 860);
-      const p = track.locate(x, z);
-      const d = Math.abs(p.off) > 0 ? Math.hypot(x - track.x[p.i], z - track.z[p.i]) : 0;
+      const { y, d } = country(track, x, z);
       if (d < 23 || (d < 40 && rnd() < 0.45)) continue;
       if (Math.abs(x + 60) < 90 && Math.abs(z) < 46) continue; // stand and garages
       if (d > 90 && noise2(x * 0.012, z * 0.012) < 0.42) continue; // clearings
-      spots.push([x, z]);
+      spots.push([x, y, z]);
     }
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const Y = new THREE.Vector3(0, 1, 0);
+    const up = new THREE.Vector3();
     const col = new THREE.Color();
     const per = Math.ceil(spots.length / 3);
     const [bc, bg] = canvas(128, 128);
@@ -610,14 +671,18 @@ export function createWorld(track, { small = false } = {}) {
       const mat = new THREE.MeshBasicMaterial({ map: tree(k), alphaTest: 0.42, side: THREE.DoubleSide, color: new THREE.Color(1.25, 1.25, 1.25) });
       mat.alphaToCoverage = true;
       const im = new THREE.InstancedMesh(card, mat, list.length);
-      list.forEach(([x, z], i) => {
+      list.forEach(([x, y, z], i) => {
         const h = span(7.5, 13.5) * (k === 2 ? 1.15 : 1);
         q.setFromAxisAngle(Y, rnd() * Math.PI);
-        m.compose(new THREE.Vector3(x, -0.15, z), q, new THREE.Vector3(h * span(0.9, 1.15), h, h * span(0.9, 1.15)));
+        m.compose(new THREE.Vector3(x, y - 0.25, z), q, new THREE.Vector3(h * span(0.9, 1.15), h, h * span(0.9, 1.15)));
         im.setMatrixAt(i, m);
         const v = span(0.82, 1.15);
         im.setColorAt(i, col.setRGB(v * span(0.92, 1.12), v, v * span(0.86, 1)));
-        m.makeScale(h * 0.95, 1, h * 0.8).setPosition(x - (SUN.x / SUN.y) * h * 0.4, 0.006, z - (SUN.z / SUN.y) * h * 0.4);
+        // its shadow lies on the slope
+        const [sx, sz] = [x - (SUN.x / SUN.y) * h * 0.4, z - (SUN.z / SUN.y) * h * 0.4];
+        const y0 = country(track, sx, sz).y;
+        up.set((y0 - country(track, sx + 4, sz).y) / 4, 1, (y0 - country(track, sx, sz + 4).y) / 4).normalize();
+        m.compose(new THREE.Vector3(sx, y0 + 0.1, sz), q.setFromUnitVectors(Y, up), new THREE.Vector3(h * 0.95, 1, h * 0.8));
         blob.setMatrixAt(k * per + i, m);
       });
       im.name = 'Trees' + k;
@@ -654,16 +719,6 @@ export function createWorld(track, { small = false } = {}) {
   });
   world.updateMatrixWorld(true);
   return world;
-}
-
-function noise2(x, y) {
-  const h = (a, b) => {
-    const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
-    return s - Math.floor(s);
-  };
-  const [i, j] = [Math.floor(x), Math.floor(y)];
-  const [u, v] = [smooth(x - i), smooth(y - j)];
-  return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
 }
 
 export const FOG = { color: HAZE, near: 160, far: 2900 };

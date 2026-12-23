@@ -5,9 +5,11 @@
 
 export const G = 9.81;
 // Centre of gravity of bike and rider: ahead of the rear axle, above the road.
-export const CG = { b: 0.62, h: 0.67, L: 1.4 };
+// The bike alone (196 kg) stands 50.6 % on the front wheel, as weighed by PS
+// magazine; the rider (85 kg) sits further back and higher.
+export const CG = { b: 0.642, h: 0.69, L: 1.4 };
 const MU = 1.25; // warm sports tyres on dry tarmac: a lean of about 51 degrees
-const BITE = 1.12; // a tyre holds a little more along its tread than across it
+const LOCKED = 0.65; // share of the grip a locked wheel keeps: 0.7-0.9 against a peak of 1.2 in TRL's tests
 const GRASS = 0.42; // share of that on the grass
 const FRONT = CG.b / CG.L; // share of the weight on the front at rest
 const BODY = 2.2; // how hard body weight alone rolls the bike, rad/s2
@@ -47,11 +49,14 @@ export class Limits {
   // rider asks of the brakes, m/s2; steer: -1..1; kMax: tightest curve.
   // Gives { push, kappa, lean }.
   step(sim, dt, v, drive, brake, steer, kMax, aids) {
-    const g = G * (1 + sim.press * v * v);
+    const { road } = sim;
+    const g = G * (road.weight + sim.press * v * v);
+    const fall = G * sin(road.bank); // pulls the bike down a banked road
+    const lean = this.tilt - road.bank; // as the tyres have it
     const ground = MU * (sim.off ? GRASS : 1);
     const muF = ground * warmth(this.heat.f) * (1 - 0.1 * this.wash);
     const muR = ground * warmth(this.heat.r) * (1 - 0.3 * clamp((abs(this.slide) - 0.12) / 0.4, 0, 1)); // holds best sliding a little
-    const c = cos(this.tilt);
+    const c = cos(lean);
     const he = CG.h * c;
 
     // --- weight on each tyre, once the suspension has moved
@@ -67,7 +72,7 @@ export class Limits {
     // Both tyres run at much the same slip, so each takes the corner in
     // proportion to the weight on it.
     const front = nf / g;
-    const hold = g * abs(tan(this.tilt)); // what the lean asks for, m/s2
+    const hold = g * abs(tan(lean)); // what the lean asks for, m/s2
 
     // --- brakes
     let bf = brake * 0.9;
@@ -79,11 +84,11 @@ export class Limits {
       // limit is set by the stopping distance testers got, not the best a very
       // good rider could do.
       br = min(br, left(holdR, 1.05 * hold * (1 - front)));
-      const cap = min(max(BITE * left(holdF, 1.05 * hold * front), 0.5 * holdF), max(0, (0.78 * g * (CG.L - CG.b)) / he - br));
+      const cap = min(max(left(holdF, 1.05 * hold * front), 0.5 * holdF), max(0, (0.8 * g * (CG.L - CG.b)) / he - br));
       if (bf > cap) [bf, lamp] = [cap, 1];
     }
-    const lock = bf > BITE * holdF && v > 1.5;
-    if (lock) bf = 0.8 * holdF;
+    const lock = bf > holdF && v > 1.5;
+    if (lock) bf = LOCKED * ground * nf;
     this.locked = lock && v > 4 ? this.locked + dt : max(0, this.locked - 3 * dt);
     br = min(br, holdR);
     this.abs += (lamp - this.abs) * (1 - exp(-dt * (lamp ? 40 : 5)));
@@ -95,7 +100,7 @@ export class Limits {
       // KTRC: a small slide out of a corner, a small wheelie when upright
       const p = max(0, this.pitch);
       const over = (g * (CG.b * cos(p) - he * sin(p))) / (he * cos(p) + CG.b * sin(p));
-      const cap = max(0, min(left(holdR, 1.05 * hold * (1 - front)), abs(this.tilt) > 0.3 ? 0.92 * over : over + (0.09 - p) * 22 - this.pitchRate * 7));
+      const cap = max(0, min(left(holdR, 1.05 * hold * (1 - front)), abs(lean) > 0.3 ? 0.92 * over : over + (0.09 - p) * 22 - this.pitchRate * 7));
       if (d > cap) {
         if (d > cap * 1.03 + 0.2) lamp = 1;
         d = cap;
@@ -109,23 +114,23 @@ export class Limits {
     // other way (countersteering); body weight and the wheels' spin do part of
     // the work. Picking the bike up asks for grip on top of the corner's, so
     // near the limit the rider can only take what is left.
-    const freeF = left(holdF, bf / BITE);
+    const freeF = left(holdF, bf);
     const freeR = left(holdR, max(d, br));
     const free = min(front > 0.02 ? freeF / front : 99, front < 0.98 ? freeR / (1 - front) : 99);
     // nobody leans further than the brakes and the power leave grip for
     const most = atan(min(0.93 * ground * min(warmth(this.heat.f), warmth(this.heat.r)), (0.95 * free) / g));
-    const want = clamp(atan((steer * kMax * v * v) / g), -most, most);
+    const want = clamp(atan((steer * kMax * v * v - fall) / g), -most, most);
     const { turn } = sim.spec;
     const fast = (2.1 - 0.8 * clamp(v / 70, 0, 1)) * turn; // rad/s, a fast bike resists more
-    const err = want - this.tilt;
+    const err = want - lean;
     const rate = min(4.2 * abs(err), sqrt(5 * abs(err)), fast); // slows down in time to stop there
     let roll = clamp(13 * (sign(err) * rate - this.tiltRate), -9 * turn, 9 * turn);
     const body = clamp(roll, -BODY, BODY);
-    const side = sign(this.tilt) || 1;
+    const side = sign(lean) || 1;
     const up = side * (body - roll); // > 0: the tyres help to pick it up
     if (up > 0) roll = body - side * min(up, (max(0, 0.97 * free - hold) * c) / CG.h);
     else roll = body - side * max(up, (-(0.97 * free + hold) * c) / CG.h);
-    const need = g * tan(this.tilt) - (CG.h / c) * (roll - body);
+    const need = g * tan(lean) - (CG.h / c) * (roll - body);
     const needF = abs(need) * front;
     const needR = abs(need) * (1 - front);
 
@@ -136,7 +141,7 @@ export class Limits {
     const lossR = needR > 0.5 ? 1 - gotR / needR : 0;
     const share = (used, hold) => (hold > 0.3 ? used / hold : used > 0.3 ? 1.2 : 0);
     const ease = 1 - exp(-dt * 18);
-    this.use.f += (min(1.3, share(hypot(needF, (lock ? brake : bf) / BITE), holdF)) - this.use.f) * ease;
+    this.use.f += (min(1.3, share(hypot(needF, lock ? brake : bf), holdF)) - this.use.f) * ease;
     this.use.r += (min(1.3, spin ? 1.2 : share(hypot(needR, max(d, br)), holdR)) - this.use.r) * ease;
     const lat = sign(need) * (gotF + gotR);
     this.wash += ((lossF > 0.02 ? 1 : 0) - this.wash) * (1 - exp(-dt * (lossF > 0.02 ? 6 : 5)));
@@ -151,7 +156,7 @@ export class Limits {
     }
 
     // --- lean: held up by the tyres; without enough grip it goes down
-    this.tiltRate += ((g * sin(this.tilt) - lat * c) / CG.h + body) * dt;
+    this.tiltRate += ((g * sin(lean) - lat * c) / CG.h + body) * dt;
     this.tilt += this.tiltRate * dt;
 
     // --- wheels leaving the road
@@ -177,15 +182,15 @@ export class Limits {
     this.heat.r += (work(this.use.r, abs(this.slide) * (spin || lossR > 0 ? 1 : 0.2)) - air(this.heat.r)) * dt;
 
     // --- too far
-    if (abs(this.tilt) > 1.1) this.fell = sim.off ? 'grass' : lossF >= lossR ? (bf > 1.5 ? 'brake' : 'front') : 'rear';
+    if (abs(lean) > 1.1) this.fell = sim.off ? 'grass' : lossF >= lossR ? (bf > 1.5 ? 'brake' : 'front') : 'rear';
     if (abs(this.slide) > 0.62) this.fell = 'rear';
     if (this.pitch > 1.1) this.fell = 'loop';
     if (this.pitch < -0.9) this.fell = 'over';
     if (this.locked > 0.45) this.fell = 'lock';
 
     // the rider hangs off to the inside, so the bike itself leans a little less
-    this.hang += (0.065 * sign(this.tilt) * min(1, max(0, abs(this.tilt) - 0.14) / 0.6) - this.hang) * (1 - exp(-dt * 6));
-    return { push, kappa: clamp(lat / (v * v), -1 / 3.4, 1 / 3.4), lean: this.tilt - this.hang };
+    this.hang += (0.065 * sign(lean) * min(1, max(0, abs(lean) - 0.14) / 0.6) - this.hang) * (1 - exp(-dt * 6));
+    return { push, kappa: clamp((lat + fall) / (v * v), -1 / 3.4, 1 / 3.4), lean: this.tilt - this.hang };
   }
 
   // a wheel comes back down
@@ -226,13 +231,14 @@ export function fallStep(sim, dt) {
   const L = sim.limits;
   f.t += dt;
   const flying = f.t < f.air;
-  const nv = max(0, sim.v - (flying ? 0.5 : sim.off ? 6.5 : 5) * dt);
+  const { bank, slope } = sim.road;
+  const nv = max(0, sim.v - ((flying ? 0.5 : sim.off ? 6.5 : 5) + G * sin(slope)) * dt);
   f.turn += f.rate * min(1, nv / f.v0) * dt;
   // over on its side, with a small bounce
   L.tiltRate += (11 * f.side + 9 * sin(L.tilt)) * dt * (flying ? 0.7 : 1);
   L.tilt += L.tiltRate * dt;
-  if (f.side * L.tilt > DOWN) {
-    L.tilt = f.side * DOWN;
+  if (f.side * (L.tilt - bank) > DOWN) {
+    L.tilt = f.side * DOWN + bank;
     L.tiltRate *= f.t < 1.2 ? -0.22 : 0;
   }
   L.pitchRate += (-26 * L.pitch - 5 * L.pitchRate) * dt;

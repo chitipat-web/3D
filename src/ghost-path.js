@@ -3,6 +3,7 @@
 // line at the same places, lead: seconds from the grid to the line, 0 when it
 // came past at speed }.
 // No rendering, so it runs in node too (tools/check-ghost.mjs).
+import { between } from './ride-ground.js';
 import { splitAt } from './ride-physics.js';
 
 // Slopes of the curve through all points that bends evenly (cubic spline),
@@ -25,6 +26,7 @@ function spline(x, y, m0) {
   return m;
 }
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const LEVEL = { y: 0, climb: 0, bank: 0, hollow: 0 };
 const GRID = 7; // samples before the line where the bikes stand
 
 export class LapPath {
@@ -98,7 +100,9 @@ export class LapPath {
     const i = Math.floor(f);
     const [a, b, t] = [track.at(i), track.at(i + 1), f - i];
     const mid = track.yaw[a] + wrap(track.yaw[b] - track.yaw[a]) * t;
-    return { x: track.x[a] + (track.x[b] - track.x[a]) * t, z: track.z[a] + (track.z[b] - track.z[a]) * t, mid, off, yaw: mid - Math.atan(slope) };
+    // the road there: height, climb and bank
+    const road = track.h ? between(track, f, off, Math.max(0.3, 1 - track.k[a] * off)) : LEVEL;
+    return { road, x: track.x[a] + (track.x[b] - track.x[a]) * t, z: track.z[a] + (track.z[b] - track.z[a]) * t, mid, off, yaw: mid - Math.atan(slope) };
   }
 
   // The bike t seconds after the line (before it: on the way from the grid, or
@@ -120,6 +124,9 @@ export class LapPath {
     const k = -wrap(this.#place(s + 6).yaw - this.#place(s - 6).yaw) / 12;
     p.x += Math.sin(p.mid) * p.off;
     p.z += Math.cos(p.mid) * p.off;
-    return Object.assign(p, { s, v: Math.max(0, v), k, lean: Math.atan((k * v * v) / 9.81) });
+    const slope = Math.atan(p.road.climb);
+    const bank = Math.atan(p.road.bank);
+    const lean = Math.atan((k * v * v - 9.81 * Math.sin(bank)) / (9.81 + p.road.hollow * v * v)) + bank;
+    return Object.assign(p, { s, v: Math.max(0, v), k, lean, y: p.road.y, slope, bank });
   }
 }

@@ -78,6 +78,7 @@ export class Effects {
     this.smoke = new Pool(small ? 60 : 110, THREE.NormalBlending);
     this.group.add(this.smoke.points, this.sparks.points);
     this.due = {};
+    this.road = null; // height of the road at x, z
   }
 
   // how many to make this frame at `rate` a second
@@ -93,7 +94,7 @@ export class Effects {
     const s = vel.length();
     for (let i = this.#count('scrape', Math.min(420, s * 24), dt); i > 0; i--) {
       V.copy(vel).multiplyScalar(rnd(0.35, 0.95)).add({ x: rnd(-1.3, 1.3), y: rnd(0.3, 2.6), z: rnd(-1.3, 1.3) });
-      this.sparks.add({ x: p.x + rnd(-0.14, 0.14), y: 0.02, z: p.z + rnd(-0.14, 0.14) }, V, { life: rnd(0.15, 0.6), c: [1, rnd(0.55, 0.8), rnd(0.18, 0.4)], size: rnd(0.012, 0.032) });
+      this.sparks.add({ x: p.x + rnd(-0.14, 0.14), y: p.y + 0.02, z: p.z + rnd(-0.14, 0.14) }, V, { life: rnd(0.15, 0.6), c: [1, rnd(0.55, 0.8), rnd(0.18, 0.4)], size: rnd(0.012, 0.032) });
     }
   }
 
@@ -102,7 +103,7 @@ export class Effects {
     for (let i = this.#count(key, 45 * k, dt); i > 0; i--) {
       V.copy(vel).multiplyScalar(rnd(0.08, 0.3)).add({ x: rnd(-0.5, 0.5), y: rnd(0.25, 0.9), z: rnd(-0.5, 0.5) });
       const g = rnd(0.72, 0.86);
-      this.smoke.add({ x: p.x + rnd(-0.06, 0.06), y: 0.05, z: p.z + rnd(-0.06, 0.06) }, V, { life: rnd(0.5, 1.2), c: grass ? [0.36 * g, 0.3 * g, 0.18 * g] : [g, g, g * 1.02], size: rnd(0.16, 0.3), k: (grass ? 0.5 : 0.3) * (0.5 + 0.5 * k) });
+      this.smoke.add({ x: p.x + rnd(-0.06, 0.06), y: p.y + 0.05, z: p.z + rnd(-0.06, 0.06) }, V, { life: rnd(0.5, 1.2), c: grass ? [0.36 * g, 0.3 * g, 0.18 * g] : [g, g, g * 1.02], size: rnd(0.16, 0.3), k: (grass ? 0.5 : 0.3) * (0.5 + 0.5 * k) });
     }
   }
 
@@ -117,8 +118,9 @@ export class Effects {
     this.sparks.update(dt, (q, d, a) => {
       q.v.y -= 9.81 * d;
       q.p.addScaledVector(q.v, d);
-      if (q.p.y < 0.01 && q.v.y < 0) {
-        q.p.y = 0.01;
+      const floor = (this.road ? this.road(q.p.x, q.p.z) : 0) + 0.01;
+      if (q.p.y < floor && q.v.y < 0) {
+        q.p.y = floor;
         q.v.multiplyScalar(0.6);
         q.v.y *= -0.5;
       }

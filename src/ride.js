@@ -21,10 +21,11 @@ const RIDER_LIFT = { chase: 0.5, both: 0.5, side: 0.16, front: 0.16, rider: 0 };
 const CAMERA_NAMES = { chase: 'ตามหลัง', both: 'สองคัน', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่' };
 const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Controls'];
 const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
-const LAPS = 'zx6r-ride-laps-2'; // best laps, one for each mode and set of accessories
+const LAPS = 'zx6r-ride-laps-3'; // best laps, one for each mode and set of accessories
 const MODE = 'zx6r-ride-mode'; // 'real' or 'easy'
-// Records from before the engine and brakes were fitted to road tests: the bike
-// was quicker then, so they are only shown, not raced against.
+// Records from before the circuit had hills, and from before the engine and
+// brakes were fitted to road tests: only shown, not raced against.
+const FLAT_LAPS = 'zx6r-ride-laps-2';
 const OLD_LAPS = 'zx6r-ride-laps';
 const OLD_BEST = 'zx6r-ride-best';
 const CROWN = { f: 0.0664, r: 0.104 }; // radius of each tyre's crown
@@ -51,7 +52,7 @@ const FALLS = {
 // under braking, off the inside of the seat in corners, and a foot on the
 // ground at a standstill. body: what is remembered between frames.
 const newBody = () => ({ tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 });
-function bodyPose(body, { v, thr, brk, lean, kappa, squat = 0, steer = 0 }, dt, calm) {
+function bodyPose(body, { v, thr, brk, lean, bank = 0, kappa, squat = 0, steer = 0 }, dt, calm) {
   const ease = (k, to, rate) => (body[k] += (to - body[k]) * (1 - Math.exp(-dt * rate)));
   const straight = 1 - smoothstep(Math.abs(lean), 0.12, 0.5);
   const still = v < 1.4 && thr < 0.05;
@@ -68,7 +69,7 @@ function bodyPose(body, { v, thr, brk, lean, kappa, squat = 0, steer = 0 }, dt, 
   return {
     tuck: body.tuck,
     hang: body.hang.x,
-    lean,
+    lean: lean - bank, // against the road, so that a knee clears it
     brake: body.brake,
     foot: body.foot,
     steer,
@@ -115,14 +116,16 @@ export class Ride {
     this.paths = new WeakMap(); // lap -> its LapPath
     this.setup = ''; // accessories fitted, '' = stock
     this.laps = {}; // 'mode|set-up' -> { t: seconds, s: times along the lap, o: line, lead }
-    this.old = {}; // set-up -> seconds, before the road tests
+    this.old = {}; // 'mode|set-up' or set-up -> seconds, on the bike and track of before
     this.sim.real = true;
     try {
       const saved = JSON.parse(localStorage.getItem(LAPS));
       if (saved && typeof saved === 'object') for (const [k, v] of Object.entries(saved)) if (v && v.t > 0) this.laps[k] = { t: +v.t, s: Array.isArray(v.s) ? v.s : null, o: Array.isArray(v.o) ? v.o : null, lead: +v.lead || 0 };
       this.sim.real = localStorage.getItem(MODE) !== 'easy';
-      const old = JSON.parse(localStorage.getItem(OLD_LAPS));
-      if (old && typeof old === 'object') for (const [k, v] of Object.entries(old)) if (v && v.t > 0) this.old[k] = +v.t;
+      for (const name of [OLD_LAPS, FLAT_LAPS]) {
+        const old = JSON.parse(localStorage.getItem(name));
+        if (old && typeof old === 'object') for (const [k, v] of Object.entries(old)) if (v && v.t > 0) this.old[k] = +v.t;
+      }
       this.old[''] ||= +localStorage.getItem(OLD_BEST) || 0;
     } catch {} // storage can be blocked
     this.keys = new Set();
@@ -311,7 +314,7 @@ export class Ride {
     this.#put('#ride-result', '');
     this.#put('#ride-bike', key ? `${kit.on.size} ชิ้น` : 'ไม่มี');
     this.#put('#ride-mode-name', sim.real ? 'สมจริง' : 'ขี่ง่าย');
-    const old = this.old[key];
+    const old = this.old[this.#key()] || this.old[key];
     for (const el of document.querySelectorAll('.ride-old')) el.hidden = !old;
     if (old) this.#put('#ride-old', clock(old));
     $('#ride').dataset.mode = sim.real ? 'real' : 'easy';
@@ -674,8 +677,8 @@ export class Ride {
     }
     this.#pose();
     this.#marks(Math.min(dt, 0.1));
-    if (this.tumble) this.tumble.update(Math.min(dt, 0.1), sim.off, (p) => this.#fence(p, 1.15));
-    else if (this.withRider) this.rider.pose(bodyPose(this.body, { v: sim.v, thr: sim.thr, brk: sim.brk, lean: sim.lean, kappa: sim.kappa, squat: sim.rear.x, steer: this.bars }, Math.min(dt, 0.1), this.reducedMotion));
+    if (this.tumble) this.tumble.update(Math.min(dt, 0.1), sim.off, (p) => this.#fence(p, 1.15), (x, z) => this.#ground(x, z));
+    else if (this.withRider) this.rider.pose(bodyPose(this.body, { v: sim.v, thr: sim.thr, brk: sim.brk, lean: sim.lean, bank: sim.road.bank, kappa: sim.kappa, squat: sim.rear.x, steer: this.bars }, Math.min(dt, 0.1), this.reducedMotion));
     this.#haunt(Math.min(dt, 0.25));
     this.#look(Math.min(dt, 0.1));
     this.#hud();
@@ -689,19 +692,24 @@ export class Ride {
     const step = fall ? fall.turn : sim.real ? -limits.slide : 0;
     const about = FA.x * (fall ? Math.exp(-3 * fall.t) : 1);
     const yaw = sim.yaw + step;
-    this.rig.position.set(sim.x + about * (Math.cos(sim.yaw) - Math.cos(yaw)), 0, sim.z - about * (Math.sin(sim.yaw) - Math.sin(yaw)));
-    this.rig.rotation.y = yaw;
+    const dx0 = about * (Math.cos(sim.yaw) - Math.cos(yaw));
+    const dz0 = -about * (Math.sin(sim.yaw) - Math.sin(yaw));
+    this.rig.position.set(sim.x + dx0, sim.road.y + sim.rise(dx0, dz0), sim.z + dz0);
+    // flat on the road, uphill or banked
+    const { slope, bank } = sim.heading(yaw);
+    this.rig.rotation.set(bank, yaw, slope, 'YZX');
+    const tilt = sim.lean - sim.road.bank; // lean against the road
     // over the wheel that is still on the road
     const tip = sim.real ? limits.pitch : 0;
     const axle = tip > 0 ? RA : FA;
     this.tip.rotation.z = tip;
     this.tip.position.copy(axle).sub(tmp.copy(axle).applyAxisAngle(v3(0, 0, 1), tip));
-    const c = Math.max(0.62, Math.cos(sim.lean));
-    this.roll.rotation.x = sim.lean;
-    this.roll.position.z = -0.085 * Math.sin(sim.lean);
+    const c = Math.max(0.62, Math.cos(tilt));
+    this.roll.rotation.x = tilt;
+    this.roll.position.z = -0.085 * Math.sin(tilt);
     // lying on its side, on whatever sticks out
-    const q = clamp((Math.abs(sim.lean) / Math.PI - 0.25) * 60, 0, 12.99);
-    const bed = this.beds[sim.lean < 0 ? -1 : 1];
+    const q = clamp((Math.abs(tilt) / Math.PI - 0.25) * 60, 0, 12.99);
+    const bed = this.beds[tilt < 0 ? -1 : 1];
     this.roll.position.y = fall ? Math.min(1, fall.t * 4) * lerp(bed[Math.floor(q)], bed[Math.floor(q) + 1], q % 1) : 0;
     // front wheel slides along the fork, rear wheel swings about its pivot
     const cf = sim.front.x;
@@ -734,13 +742,19 @@ export class Ride {
     const k = Math.floor((((links % 2) + 2) % 2) * 3) % 6;
     this.chain.forEach((g, i) => (g.visible = i === k));
     // sun and its shadow follow the bike
-    this.sunTarget.position.set(sim.x, 0.5, sim.z);
-    if (this.tumble) this.sunTarget.position.lerp(tmp.copy(this.tumble.pos).setY(0.5), 0.5);
+    this.sunTarget.position.set(sim.x, sim.road.y + 0.5, sim.z);
+    if (this.tumble) this.sunTarget.position.lerp(tmp.copy(this.tumble.pos).setY(this.#ground(this.tumble.pos.x, this.tumble.pos.z) + 0.5), 0.5);
     this.lights.key.position.copy(this.sunTarget.position).addScaledVector(SUN, 7.5);
     // tail light brightens under braking
     this.M.ledRed.emissiveIntensity = sim.brk > 0.05 ? 9 : 3;
     // instruments: often enough to read, without repainting every frame
     if (this.M.gauge && this.frame % (this.view === 'rider' ? 3 : 12) === 0) this.M.gauge.set({ rpm: sim.rpm, on: true, speed: Math.round(sim.v * 3.6), gear: sim.neutral ? 'N' : sim.gear });
+  }
+
+  // height of the road, or of the grass beside it, not far from the bike
+  #ground(x, z) {
+    const { track, sim } = this;
+    return track.surface(track.locate(x, z, sim.pos.i), (this.under ??= {})).y;
   }
 
   // keeps a place d metres inside the barrier; true if it had to
@@ -758,10 +772,14 @@ export class Ride {
     const { sim, effects } = this;
     const { fall, limits: L } = sim;
     const { v } = sim;
-    const { x, z } = this.rig.position;
+    const { x, y, z } = this.rig.position;
     const yaw = this.rig.rotation.y;
-    const at = (along, aside) => tmp.set(x + Math.cos(yaw) * along + Math.sin(yaw) * aside, 0, z - Math.sin(yaw) * along + Math.cos(yaw) * aside);
-    const vel = v3(Math.cos(sim.yaw) * v, 0, -Math.sin(sim.yaw) * v);
+    const at = (along, aside) => {
+      const [dx, dz] = [Math.cos(yaw) * along + Math.sin(yaw) * aside, Math.cos(yaw) * aside - Math.sin(yaw) * along];
+      return tmp.set(x + dx, y + sim.rise(dx, dz), z + dz);
+    };
+    effects.road = (px, pz) => y + sim.rise(px - x, pz - z);
+    const vel = v3(Math.cos(sim.yaw) * v, Math.tan(sim.road.slope) * v, -Math.sin(sim.yaw) * v);
     let squeal = 0;
     let scrape = 0;
     if (fall) {
@@ -771,7 +789,7 @@ export class Ride {
         else effects.scrape(p, vel, dt);
         scrape = clamp(v / 18, 0, 1) * (sim.off ? 0.35 : 1);
       }
-      if (this.tumble?.sliding && this.withRider) effects.rub('body', tmp.copy(this.tumble.pos), tmp2.copy(this.tumble.v), 0.35, sim.off, dt);
+      if (this.tumble?.sliding && this.withRider) effects.rub('body', tmp.copy(this.tumble.pos).setY(this.#ground(this.tumble.pos.x, this.tumble.pos.z)), tmp2.copy(this.tumble.v), 0.35, sim.off, dt);
     } else if (sim.off && v > 5) effects.rub('dust', at(RA.x, 0), vel, clamp(v / 25, 0.2, 0.8), true, dt);
     else if (sim.real && v > 3) {
       const rear = clamp(Math.abs(L.slide) * 4 + (L.use.r - 1) * 3, 0, 1);
@@ -810,7 +828,9 @@ export class Ride {
     }
     this.camYaw = wrap(this.camYaw + wrap(sim.yaw - this.camYaw) * (1 - Math.exp(-dt * 5.5)));
     this.camLean += ((fall ? 0 : sim.lean) - this.camLean) * (1 - Math.exp(-dt * 6));
-    const at = v3(sim.x, 0, sim.z);
+    const at = v3(sim.x, sim.road.y, sim.z);
+    // things a few metres away stand on the same hill
+    const onRoad = (p) => p.add(v3(0, sim.rise(p.x - sim.x, p.z - sim.z), 0));
     const fwd = (a) => v3(Math.cos(a), 0, -Math.sin(a));
     const right = (a) => v3(Math.sin(a), 0, Math.cos(a));
     let pos;
@@ -826,13 +846,15 @@ export class Ride {
     if (fall) {
       // both of them in the picture, as they slide apart
       const { cut, from, side } = this.fallView;
-      const mid = at.clone().lerp(tmp.copy(this.withRider ? this.tumble.pos : at).setY(0), 0.5);
+      const mid = at.clone();
+      if (this.withRider) mid.lerp(tmp.copy(this.tumble.pos).setY(this.#ground(this.tumble.pos.x, this.tumble.pos.z)), 0.5);
       const apart = this.withRider ? at.distanceTo(mid) * 2 : 0;
       const d = (4.3 + 0.95 * apart) * (tall ? 1.35 : 1) * orbit.zoom;
       const a = this.camYaw + side * 0.45 + orbit.yaw;
       const p = clamp(0.3 + orbit.pitch, 0.03, 1.3);
       const to = mid.clone().addScaledVector(fwd(a), -d * Math.cos(p)).add(v3(0, d * Math.sin(p), 0));
       this.#fence(to, 0.75);
+      to.y = Math.max(to.y, this.#ground(to.x, to.z) + 0.3);
       pos = to.lerp(tmp.copy(at).add(from), cut ? 0 : 1 - smoothstep(fall.t, 0, 0.9));
       target = mid.add(v3(0, 0.4, 0));
       fov = tall ? 62 : 48;
@@ -846,12 +868,14 @@ export class Ride {
         eye.y = Math.max(eye.y, 1.26);
         eye.z *= 0.45; // keeps the bike in the picture when hanging off
       }
-      eye.applyAxisAngle(v3(1, 0, 0), lean * 0.92);
+      const { slope, bank } = sim.road;
+      eye.applyAxisAngle(v3(1, 0, 0), lean * 0.92 - bank);
       const tip = sim.real ? sim.limits.pitch : 0;
       eye.sub(tip > 0 ? RA : FA).applyAxisAngle(v3(0, 0, 1), tip).add(tip > 0 ? RA : FA);
+      eye.applyAxisAngle(v3(1, 0, 0), bank).applyAxisAngle(v3(0, 0, 1), slope);
       pos = at.clone().addScaledVector(fwd(sim.yaw), eye.x).addScaledVector(right(sim.yaw), eye.z).add(v3(0, eye.y, 0));
       const look = sim.yaw - clamp(sim.kappa * (6 + sim.v * 0.35), -0.35, 0.35) + orbit.yaw;
-      target = pos.clone().add(fwd(look)).add(v3(0, (this.withRider ? -0.25 : -0.17) - orbit.pitch * 0.5 + tip * 0.8, 0));
+      target = pos.clone().add(fwd(look)).add(v3(0, (this.withRider ? -0.25 : -0.17) - orbit.pitch * 0.5 + tip * 0.8 + Math.tan(slope) * Math.cos(orbit.yaw), 0));
       fov = lerp(tall ? 84 : this.withRider ? 74 : 66, tall ? 92 : 80, calm ? 0 : speed);
       rollBy = calm ? 0.25 : 0.62;
       if (this.withRider) near = 0.3; // starts in front of the rider's own shoulders
@@ -878,7 +902,7 @@ export class Ride {
         this.pairYaw = this.wasFacing ? wrap(this.pairYaw + wrap(to - this.pairYaw) * (1 - Math.exp(-dt * 5))) : to;
         a = this.pairYaw + Math.PI - (tall ? 0.33 : 0.42);
         [d, h] = [(3.2 + 1.6 * lift) * far, 0.95 + lift];
-        target = at.clone().lerp(v3(g.x, 0, g.z), Math.min(0.5, 1.6 / l)).add(v3(0, 0.62 + lift * 0.5, 0));
+        target = at.clone().lerp(v3(g.x, at.y, g.z), Math.min(0.5, 1.6 / l)).add(v3(0, 0.62 + lift * 0.5, 0));
         fov = 46;
       } else {
         const back = this.view === 'both' ? this.dropped : 0;
@@ -898,14 +922,16 @@ export class Ride {
       a += orbit.yaw;
       const p = Math.max(-0.12, Math.atan2(h - 0.55, d) + orbit.pitch);
       const free = clamp(Math.abs(orbit.yaw) + Math.abs(orbit.pitch), 0, 1);
+      onRoad(target);
       target.lerp(at.clone().add(v3(0, 0.58, 0)), free);
       const c = at.clone().add(v3(0, 0.55, 0));
       pos = c.addScaledVector(fwd(a), -d * Math.cos(p)).add(v3(0, d * Math.sin(p), 0));
-      pos.y = Math.max(0.16, pos.y);
+      onRoad(pos);
       // stay on this side of the barrier
       const spot = this.track.locate(pos.x, pos.z, sim.pos.i);
       const over = Math.abs(spot.off) - (WALL - 0.75);
       if (over > 0) pos.addScaledVector(right(spot.yaw), -Math.sign(spot.off) * over);
+      pos.y = Math.max(this.#ground(pos.x, pos.z) + 0.16, pos.y);
       if (!calm && (this.view === 'chase' || (this.view === 'both' && !this.facing))) {
         const t = performance.now() * 0.001;
         const s = speed * speed * 0.007 + (sim.off && sim.v > 4 ? 0.02 : 0) + sim.hit * 0.08;
@@ -953,7 +979,8 @@ export class Ride {
     if (sim.auto || sim.fall || sim.v < 14) return false;
     for (let d = 10; d < 190; d += 8) {
       const v = sim.lineV[track.at(Math.round((sim.pos.s + d) / track.step))] * 1.14;
-      if (sim.v * sim.v > v * v + 2 * 7.6 * Math.max(0, d - sim.v * 0.35)) return true;
+      const climb = track.height(track.at(Math.round((sim.pos.s + d) / track.step))) - track.height(sim.pos.i);
+      if (sim.v * sim.v > v * v + 2 * 7.6 * Math.max(0, d - sim.v * 0.35) + 19.6 * climb) return true;
     }
     return false;
   }
@@ -1023,7 +1050,7 @@ export class Ride {
     const want = !on || !p ? 0 : 1 - smoothstep(t, lap.t + 0.7, lap.t + 1.7);
     ghost.update(p, sim, this.camera, want, dt);
     const seen = ghost.group.visible;
-    if (seen && this.withRider) ghost.pose(bodyPose(ghost.pace ??= newBody(), { v: p.v, thr: ghost.a > -0.5 && p.v > 0 ? 1 : 0, brk: clamp(-(ghost.a + 1.5) / 6, 0, 1), lean: p.lean, kappa: p.k }, dt, this.reducedMotion));
+    if (seen && this.withRider) ghost.pose(bodyPose(ghost.pace ??= newBody(), { v: p.v, thr: ghost.a > -0.5 && p.v > 0 ? 1 : 0, brk: clamp(-(ghost.a + 1.5) / 6, 0, 1), lean: p.lean, bank: p.bank, kappa: p.k }, dt, this.reducedMotion));
     if (seen !== this.seen) this.them.style.display = (this.seen = seen) ? '' : 'none';
     if (seen) {
       this.them.setAttribute('cx', p.x.toFixed(0));

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { BONES } from './rider-pose.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const tmp = v3(0, 0, 0);
 const { clamp, smoothstep } = THREE.MathUtils;
 const PARENT = { spine: 'pelvis', chest: 'spine', head: 'chest' };
 for (const n of ['R', 'L']) Object.assign(PARENT, { ['arm' + n]: 'chest', ['fore' + n]: 'arm' + n, ['hand' + n]: 'fore' + n, ['thigh' + n]: 'pelvis', ['shin' + n]: 'thigh' + n, ['foot' + n]: 'shin' + n });
@@ -80,8 +81,9 @@ export class Tumble {
     this.home = this.group.parent;
   }
 
-  // off-road: slows down sooner; keep(pos) holds it this side of the barrier
-  update(dt, grass, keep) {
+  // off-road: slows down sooner; keep(pos) holds it this side of the barrier;
+  // ground(x, z): height of the road there
+  update(dt, grass, keep, ground) {
     this.time += dt;
     const t = this.time;
     const { pos, v } = this;
@@ -104,10 +106,14 @@ export class Tumble {
     const reach = (n) => this.offset[n].clone().applyQuaternion(q[PARENT[n]]);
     for (const n of BONES) q[n] = this.start[n].q.clone().slerp(base.clone().multiply(Q[n]), w);
     // the trunk lands on the ground
+    const floor = ground(pos.x, pos.z);
+    const gx = ground(pos.x + 0.5, pos.z) - floor;
+    const gz = ground(pos.x, pos.z + 0.5) - floor;
+    const under = (q) => floor + 2 * (gx * q.x + gz * q.z); // the road below a joint
     let low = Infinity;
     for (const n of TRUNK) {
       if (PARENT[n]) p[n] = reach(n).add(p[PARENT[n]]);
-      low = Math.min(low, p[n].y - THICK[n]);
+      low = Math.min(low, p[n].y - THICK[n] - under(p[n]));
     }
     if (pos.y + low < 0) {
       pos.y = -low;
@@ -117,7 +123,7 @@ export class Tumble {
     // arms and legs give way where they meet it
     const above = (bone, d, from, room) => {
       const l = d.length();
-      const y = clamp(room - pos.y - from.y, -l, l);
+      const y = clamp(room + under(tmp.copy(from).add(d)) - pos.y - from.y, -l, l);
       if (d.y >= y) return d;
       const flat = Math.hypot(d.x, d.z) || 1e-6;
       const k = Math.sqrt(l * l - y * y) / flat;

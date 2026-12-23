@@ -4,6 +4,7 @@
 // +Z right. Metres, seconds, radians.
 import * as THREE from 'three';
 import { CG, G, Limits, fallStep, startFall } from './ride-real.js';
+import { heightAt, layGround, surface } from './ride-ground.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -36,8 +37,9 @@ export const STOCK = {
 };
 const MAX_LEAN_G = Math.tan((52 * Math.PI) / 180) * G;
 
-// torque at the crank, Nm: 70.8 at 11,000 rpm, 130 PS at 13,500
-const TORQUE = [[0, 0], [1300, 30], [3000, 42], [5000, 52], [7000, 60], [9000, 66], [11000, 70.8], [12500, 69.6], [13500, 67.6], [15000, 59], [16000, 48], [16400, 0]];
+// Torque at the crank, Nm: 70.8 at 11,000 rpm, 130 PS at 13,500. Below that it
+// is fitted to roll-on times measured in top gear.
+const TORQUE = [[0, 0], [1300, 30], [3000, 44], [5000, 54], [7000, 57], [9000, 65], [11000, 70.8], [12500, 69.6], [13500, 67.6], [15000, 59], [16000, 48], [16400, 0]];
 export function torqueAt(rpm) {
   for (let i = 1; i < TORQUE.length; i++) {
     const [r1, t1] = TORQUE[i];
@@ -86,6 +88,7 @@ export class Track {
     this.yaw = new Float64Array(this.n); // heading
     this.k = new Float64Array(this.n); // curvature, positive to the right
     this.#frames(this.x, this.z, this.yaw, this.k);
+    layGround(this);
     this.#line();
   }
 
@@ -137,15 +140,47 @@ export class Track {
   // mode: hard on the brakes upright, off them by the middle of the corner.
   speeds(press = 0, share = false) {
     const { n, lineK: k } = this;
-    const v = Float64Array.from(k, (q) => Math.min(68, Math.sqrt(9 / Math.max(1e-5, Math.abs(q) - 9 * press))));
+    const v = Float64Array.from(k, (q, i) => Math.min(68, this.curveSpeed(i, 9, press)));
     for (let i = 2 * n; i >= 0; i--) {
       const a = this.at(i);
       const b = this.at(i + 1);
-      const more = 1 + press * v[b] * v[b];
-      const free = share ? Math.max(0.12, 1 - (Math.abs(k[b]) * v[b] * v[b]) / (9.4 * more)) : 1;
-      v[a] = Math.min(v[a], Math.sqrt(v[b] * v[b] + 2 * 6.2 * more * free * this.step));
+      const more = this.weight(b, v[b]) + press * v[b] * v[b];
+      const free = share ? Math.max(0.12, 1 - Math.max(0, Math.abs(k[b]) * v[b] * v[b] - this.help(b)) / (9.4 * more)) : 1;
+      v[a] = Math.min(v[a], Math.sqrt(v[b] * v[b] + 2 * Math.max(1, 6.2 * more * free + this.uphill(b)) * this.step));
     }
     return v;
+  }
+
+  // --- what the lie of the road does on the racing line at sample i
+  // slowing down by the climb, m/s2
+  uphill(i) {
+    return this.climb ? G * this.climb[i] : 0;
+  }
+
+  // the part of a corner that the banking takes care of, m/s2
+  help(i) {
+    return this.bank ? G * this.bank[i] * Math.sign(this.lineK[i]) : 0;
+  }
+
+  // weight on the tyres at v, 1 on the level: more in a dip, less over a crest
+  weight(i, v) {
+    return this.hollow ? 1 + (this.hollow[i] * v * v) / G : 1;
+  }
+
+  // fastest through there with tyres that hold `a` m/s2 sideways
+  curveSpeed(i, a, press = 0) {
+    const hollow = this.hollow ? this.hollow[i] / G : 0;
+    return Math.sqrt((a + this.help(i)) / Math.max(1e-5, Math.abs(this.lineK[i]) - a * (press + hollow)));
+  }
+
+  // height of the road and its shoulders, `off` metres right of sample i
+  height(i, off = 0) {
+    return heightAt(this, i, off);
+  }
+
+  // the road under a place found with locate
+  surface(p, out) {
+    return surface(this, p, out);
   }
 
   // Nearest place on the centre line, searched around the last known index.
@@ -237,16 +272,17 @@ export class RideSim {
     return (0.5 * 1.2 * this.spec.cda * v * v) / this.spec.mass + 0.15;
   }
 
-  // left over for driving or braking on a curve k
-  tyres(v, k = 0) {
-    const grip = 1 + this.press * v * v;
-    return 9.7 * grip * Math.sqrt(Math.max(0.06, 1 - ((v * v * Math.abs(k)) / (13.2 * grip)) ** 2));
+  // left over for driving or braking at sample i of the racing line
+  tyres(v, i) {
+    const { track } = this;
+    const grip = track.weight(i, v) + this.press * v * v;
+    const lat = Math.max(0, v * v * Math.abs(track.lineK[i]) - track.help(i));
+    return 9.7 * grip * Math.sqrt(Math.max(0.06, 1 - (lat / (13.2 * grip)) ** 2));
   }
 
-  // fastest through a curve k, using `share` of the lean
-  cornerSpeed(k, share = 1) {
-    const a = MAX_LEAN_G * share;
-    return Math.sqrt(a / Math.max(1e-6, Math.abs(k) - a * this.press));
+  // fastest through the corner there, using `share` of the lean
+  cornerSpeed(i, share = 1) {
+    return this.track.curveSpeed(i, MAX_LEAN_G * share, this.press);
   }
 
   // Seconds behind (+) or ahead (-) of another lap at the same place, from the
@@ -288,6 +324,7 @@ export class RideSim {
     this.spin = { f: 0, r: 0 };
     this.dist = 0;
     this.pos = track.locate(this.x, this.z);
+    this.#stand();
     this.off = false;
     this.lapTime = 0;
     this.lapOn = false;
@@ -301,6 +338,7 @@ export class RideSim {
     this.time = 0;
     this.fall = null;
     this.falls = 0; // on this lap
+    this.aside = null; // metres the autopilot still is off the racing line
     this.limits.reset();
   }
 
@@ -316,29 +354,58 @@ export class RideSim {
     for (let i = 0; i < n; i++) this.#tick(dt / n);
   }
 
-  #autopilot() {
+  #autopilot(dt) {
     const { track: t, pos } = this;
     const v = this.v;
-    const ahead = this.real ? 7 + v * 0.62 : 7 + v * 0.42; // it takes time to lean
+    // taking over away from the racing line, it moves across without hurry
+    this.aside ??= pos.off - t.lineOff[pos.i];
+    this.aside *= Math.exp(-dt / 1.8);
+    const ahead = this.real ? 7 + v * 0.75 : 7 + v * 0.42; // it takes time to lean
     const j = t.at(Math.round((pos.s + ahead) / t.step));
-    const dx = t.lineX[j] - this.x;
-    const dz = t.lineZ[j] - this.z;
+    const dx = t.lineX[j] + Math.sin(t.yaw[j]) * this.aside - this.x;
+    const dz = t.lineZ[j] + Math.cos(t.yaw[j]) * this.aside - this.z;
     const a = wrap(this.yaw - Math.atan2(-dz, dx)); // + when the target is to the right
     const kWant = (2 * Math.sin(a)) / Math.max(3, Math.hypot(dx, dz));
     const vWant = this.lineV[t.at(Math.round((pos.s + v * 0.12) / t.step))];
     const e = vWant - v;
     return {
-      steer: clamp(kWant / this.kLimit(), -1, 1),
+      steer: clamp(kWant / this.kLimit(Math.sign(kWant)), -1, 1),
       throttle: e > 0 ? clamp(e * 0.45 + 0.12, 0, 1) * (1 - 0.55 * Math.min(1, Math.abs(this.lean) / 0.8)) : 0,
       brake: e < -0.6 ? clamp((-e - 0.6) * 0.35, 0, 0.8) : 0,
     };
   }
 
-  // tightest curvature available at this speed: steering lock, then lean
-  kLimit() {
+  // tightest curvature available at this speed: steering lock, then lean.
+  // side: + to the right, where banking helps in one direction
+  kLimit(side = Math.sign(this.steer.x)) {
     const v = Math.max(0.5, this.v);
-    const lat = Math.min(MAX_LEAN_G, 2.5 + 0.85 * v) * (1 + this.press * v * v) * (this.off ? 0.5 : 1);
-    return Math.min(1 / 3.4, lat / (v * v));
+    const { weight, bank } = this.road;
+    const lat = Math.min(MAX_LEAN_G, 2.5 + 0.85 * v) * (weight + this.press * v * v) * (this.off ? 0.5 : 1) + G * bank * side;
+    return Math.min(1 / 3.4, Math.max(1, lat) / (v * v));
+  }
+
+  // The road under the bike, seen the way it is going: height y, slope (+ up)
+  // and bank (+ falls away to the right) in rad, and the weight on the tyres
+  // against that on level ground.
+  #stand() {
+    const r = this.track.surface(this.pos, (this.under ??= {}));
+    const { slope, bank } = this.heading(this.yaw);
+    const press = this.v * this.v * (r.hollow * Math.cos(this.yaw - this.pos.yaw) ** 2 + this.kappa * Math.sin(bank));
+    this.road = { y: r.y, slope, bank, weight: Math.max(0.15, Math.cos(slope) * Math.cos(bank) + press / G) };
+  }
+
+  // slope and bank of the road here for something pointing along `yaw`
+  heading(yaw) {
+    const { climb, bank } = this.under;
+    const e = yaw - this.pos.yaw; // + when heading to the left of the road
+    return { slope: Math.atan(climb * Math.cos(e) + bank * Math.sin(e)), bank: Math.atan(bank * Math.cos(e) - climb * Math.sin(e)) };
+  }
+
+  // how much higher the road is a few metres away in x and z
+  rise(dx, dz) {
+    const { climb, bank } = this.under;
+    const [c, s] = [Math.cos(this.pos.yaw), Math.sin(this.pos.yaw)];
+    return climb * (dx * c - dz * s) - bank * (dx * s + dz * c);
   }
 
   #tick(dt) {
@@ -354,8 +421,9 @@ export class RideSim {
       if (this.fall.rest > (this.input.throttle > 0.1 ? 0.4 : 1.6)) this.recover();
       return;
     }
-    const u = this.auto ? this.#autopilot() : this.input;
+    const u = this.auto ? this.#autopilot(dt) : this.input;
     if (this.auto) this.helped = true;
+    else this.aside = null;
     const slew = (a, b, up, down) => (b > a ? Math.min(b, a + up * dt) : Math.max(b, a - down * dt));
     this.thr = slew(this.thr, clamp(u.throttle, 0, 1), 4, 9);
     this.brk = slew(this.brk, clamp(u.brake, 0, 1), 4 * spec.bite, 8);
@@ -395,14 +463,15 @@ export class RideSim {
       this.#ride(dt, u, drive);
       return;
     }
-    const lat = v * v * Math.abs(this.kappa);
-    const grip = (this.off ? 0.42 : 1) * (1 + this.press * v * v);
+    const { road } = this;
+    const lat = Math.abs(v * v * this.kappa - G * road.bank);
+    const grip = (this.off ? 0.42 : 1) * (road.weight + this.press * v * v);
     const long = 9.7 * grip * Math.sqrt(Math.max(0.06, 1 - (lat / (13.2 * grip)) ** 2));
-    drive = clamp(drive, -4, Math.min(long, LIFT));
+    drive = clamp(drive, -4, Math.min(long, LIFT * road.weight));
     // the brakes and the engine share what the tyres can hold
-    const brake = Math.max(0, Math.min(this.brk * STOP, Math.min(long, STOP) + Math.min(0, drive)));
+    const brake = Math.max(0, Math.min(this.brk * STOP, Math.min(long, STOP * road.weight) + Math.min(0, drive)));
     const drag = this.drag(v) + (this.off ? 1.4 + 0.004 * v * v : 0);
-    let a = drive - (v > 0 ? brake + drag : 0);
+    let a = drive - (v > 0 ? brake + drag : 0) - G * Math.sin(road.slope);
     let nv = v + a * dt;
     if (nv < 0 || (nv < 0.15 && this.thr < 0.02)) nv = 0;
     a = (nv - v) / dt;
@@ -410,10 +479,9 @@ export class RideSim {
     this.v = nv;
 
     // --- steering: the input asks for a share of the tightest line
-    const kMax = this.kLimit();
-    this.#bars(this.#wish(u, kMax), dt);
-    this.kappa = this.steer.x * kMax;
-    this.#lean(Math.atan((this.kappa * nv * nv) / G), dt);
+    this.#bars(this.#wish(u, this.kLimit()), dt);
+    this.kappa = this.steer.x * this.kLimit();
+    this.#lean(this.#balance(this.kappa * nv * nv), dt);
     this.#move(dt, nv);
     this.#laps(dt, nv);
     this.#springs(dt, nv);
@@ -428,10 +496,10 @@ export class RideSim {
     const s = this.#wish(u, kMax);
     this.#bars(s, dt);
     const slow = v < 5;
-    if (slow) limits.follow(Math.atan((this.steer.x * kMax * v * v) / G), dt);
+    if (slow) limits.follow(this.#balance(this.steer.x * kMax * v * v), dt);
     const drag = v > 0 ? this.drag(v) + (this.off ? 1.4 + 0.004 * v * v : 0) : 0;
     const r = limits.step(this, dt, Math.max(v, 1.5), Math.max(engine, -4), v > 0 ? this.brk * (this.aids ? 9.6 : 15) : 0, s, kMax, this.aids);
-    let nv = v + (r.push - drag) * dt;
+    let nv = v + (r.push - drag - G * Math.sin(this.road.slope)) * dt;
     if (nv < 0 || (nv < 0.15 && this.thr < 0.02)) nv = 0;
     this.accel += ((nv - v) / dt - this.accel) * Math.min(1, 14 * dt);
     this.v = nv;
@@ -466,6 +534,12 @@ export class RideSim {
     const w = (9.5 - 3.2 * clamp(this.v / 70, 0, 1)) * this.spec.turn; // a fast bike rolls into a corner more slowly
     spring(this.steer, s, w, 1, dt);
     this.steer.x = clamp(this.steer.x, -1, 1);
+  }
+
+  // lean from upright that balances a turn of `lat` m/s2 on this road
+  #balance(lat) {
+    const { bank, weight } = this.road;
+    return Math.atan((lat - G * Math.sin(bank)) / (G * weight)) + bank;
   }
 
   #lean(lean, dt) {
@@ -507,6 +581,7 @@ export class RideSim {
 
     this.from = this.pos.i;
     this.pos = p;
+    this.#stand();
   }
 
   #laps(dt, nv) {
@@ -554,7 +629,8 @@ export class RideSim {
   // suspension: weight moves with braking and power, corners load both
   #springs(dt, nv) {
     const { spec } = this;
-    const load = this.fall ? 0 : 1 / Math.cos(this.lean) - 1;
+    const { bank, weight } = this.road;
+    const load = this.fall ? 0 : weight / Math.cos(this.lean - bank) - 1;
     const rough = nv < 0.5 ? 0 : Math.min(1, nv / 30) * (this.off ? 0.011 : 0.0011);
     const bump = (d) => rough * (Math.sin(d * 1.9) + Math.sin(d * 4.7 + 1) * 0.6 + Math.sin(d * 9.1 + 2) * 0.3);
     spring(this.front, clamp(-this.accel * 0.0046 + load * 0.035 + bump(this.dist + WHEELBASE), -0.03, 0.05), 15, 0.55, dt);
@@ -583,8 +659,8 @@ export class RideSim {
   get steerAngle() {
     if (this.fall) return clamp(this.fall.side * this.fall.t * 1.2, -0.4, 0.4);
     // the line itself holds the countersteering, and a slide is caught with it
-    if (this.real && this.v > 5) return clamp(Math.atan(WHEELBASE * this.kappa * Math.cos(this.lean)) * 1.1 - this.limits.slide, -0.47, 0.47);
+    if (this.real && this.v > 5) return clamp(Math.atan(WHEELBASE * this.kappa * Math.cos(this.lean - this.road.bank)) * 1.1 - this.limits.slide, -0.47, 0.47);
     const c = clamp(this.v / 12, 0, 1);
-    return clamp(Math.atan(WHEELBASE * this.kappa * Math.cos(this.lean)) * 1.1 - this.leanRate * 0.018 * c, -0.47, 0.47);
+    return clamp(Math.atan(WHEELBASE * this.kappa * Math.cos(this.lean - this.road.bank)) * 1.1 - this.leanRate * 0.018 * c, -0.47, 0.47);
   }
 }

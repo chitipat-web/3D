@@ -92,17 +92,17 @@ export function limitLap(spec, track) {
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     ds[i] = Math.hypot(X[j] - X[i], Z[j] - Z[i]);
-    v[i] = Math.min(90, sim.cornerSpeed(track.lineK[i], 0.9));
+    v[i] = Math.min(90, sim.cornerSpeed(i, 0.9));
   }
   for (let q = 2 * n; q >= 0; q--) {
     const i = q % n;
     const j = (i + 1) % n;
-    v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * ds[i] * (Math.min(STOP, sim.tyres(v[j], track.lineK[j])) + sim.drag(v[j]))));
+    v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * ds[i] * (Math.min(STOP * track.weight(j, v[j]), sim.tyres(v[j], j)) + sim.drag(v[j]) + track.uphill(j))));
   }
   for (let q = 0; q <= 2 * n; q++) {
     const i = q % n;
     const j = (i + 1) % n;
-    v[j] = Math.min(v[j], Math.sqrt(Math.max(1, v[i] ** 2 + 2 * ds[i] * (Math.min(sim.pull(v[i]), sim.tyres(v[i], track.lineK[i])) - sim.drag(v[i])))));
+    v[j] = Math.min(v[j], Math.sqrt(Math.max(1, v[i] ** 2 + 2 * ds[i] * (Math.min(sim.pull(v[i]), sim.tyres(v[i], i)) - sim.drag(v[i]) - track.uphill(i)))));
   }
   let t = 0;
   for (let i = 0; i < n; i++) t += (2 * ds[i]) / (v[i] + v[(i + 1) % n]);

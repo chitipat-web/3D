@@ -256,12 +256,13 @@ export class Ghost {
     this.beside += (push - this.beside) * (jump ? 1 : 1 - Math.exp(-dt * 4));
 
     const { group, roll, body } = this;
-    group.position.set(p.x + Math.sin(p.mid) * this.beside, 0, p.z + Math.cos(p.mid) * this.beside);
-    group.rotation.y = p.yaw;
-    roll.rotation.x = p.lean;
-    roll.position.z = -0.085 * Math.sin(p.lean);
+    const tilt = p.lean - p.bank; // against the road
+    group.position.set(p.x + Math.sin(p.mid) * this.beside, p.y - Math.tan(p.bank) * this.beside, p.z + Math.cos(p.mid) * this.beside);
+    group.rotation.set(p.bank, p.yaw, p.slope, 'YZX');
+    roll.rotation.x = tilt;
+    roll.position.z = -0.085 * Math.sin(tilt);
     // a leaning tyre rests on the side of its crown
-    const up = 1 / Math.cos(p.lean) - 1;
+    const up = 1 / Math.cos(tilt) - 1;
     const yf = R_FRONT + CROWN.f * up - FA.y;
     const yr = R_REAR + CROWN.r * up - RA.y;
     const dive = clamp(-this.a * 0.0022, -0.008, 0.02);

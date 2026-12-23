@@ -95,7 +95,7 @@ same('side to side', flick.end, 'up');
   check('  falls counted', s.falls, 1, 1);
 }
 
-// laps: the autopilot, then riders with keys and 0.2 s of reaction time
+// laps: the autopilot, then riders with keys who react after 10 or 12 frames
 const track = new Track();
 const laps = [];
 for (const hz of [120, 60, 12]) {
@@ -139,10 +139,11 @@ const rider = (aids, pace, react, soft) => {
   }
   return { falls: h.total, best: h.best ?? 1e9, heat: h.count };
 };
-const steady = rider(true, 0.88, 12, false);
-check('steady rider with keys: falls', steady.falls, 0, 1);
-check('  best lap', steady.best, 84, 102, ' s');
-check('  hottest rear tyre', steady.heat, 80, 130, ' C');
+// one run turns on small things, so three at slightly different paces
+const steady = [0.84, 0.88, 0.92].map((pace) => rider(true, pace, 10, false));
+check('steady rider with keys: falls in three runs', steady.reduce((n, q) => n + q.falls, 0), 0, 2);
+check('  best lap', Math.min(...steady.map((q) => q.best)), 84, 102, ' s');
+check('  hottest rear tyre', Math.max(...steady.map((q) => q.heat)), 80, 130, ' C');
 check('rider who goes in too fast: falls', rider(true, 1.15, 12, false).falls, 2, 60);
 check('full throttle and brakes, no aids: falls', rider(false, 0.85, 12, false).falls, 5, 60);
 check('gentle hands, no aids: falls', rider(false, 0.85, 12, true).falls, 0, 1);

@@ -110,12 +110,12 @@ gtao.output = GTAOPass.OUTPUT.Default;
 gtao.blendIntensity = 0.8;
 gtao.updateGtaoMaterial({ radius: 0.12, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
-// keep glass out of the AO normal/depth pass
+// keep glass out of the AO normal/depth pass, and trees, whose pictures count as whole squares there
 gtao.overrideVisibility = function () {
   const cache = this._visibilityCache;
   this.scene.traverse((o) => {
     cache.set(o, o.visible);
-    if (o.isPoints || o.isLine || (o.material && !Array.isArray(o.material) && o.material.transparent)) o.visible = false;
+    if (o.isPoints || o.isLine || (o.material && !Array.isArray(o.material) && (o.material.transparent || (o.isInstancedMesh && o.material.alphaTest > 0)))) o.visible = false;
   });
   if (rider) rider.skipHidden(true);
 };
