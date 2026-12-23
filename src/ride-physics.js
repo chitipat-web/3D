@@ -1,0 +1,373 @@
+// Riding model for the ZX-6R: engine, gearbox, drag, brakes, lean and
+// suspension on a closed track. No rendering in here, so it runs in node too
+// (tools/check-ride.mjs). Same axes as the model: +X forward at yaw 0, +Y up,
+// +Z right. Metres, seconds, radians.
+import * as THREE from 'three';
+
+const G = 9.81;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// 2019 ZX636G gearing: primary 76/40, final 43/15
+const PRIMARY = 76 / 40;
+const FINAL = 43 / 15;
+const GEARS = [37 / 13, 33 / 15, 37 / 20, 32 / 20, 27 / 19, 26 / 20];
+const TYRE_R = 0.312; // rolling radius of the rear tyre
+const MASS = 196 + 75; // bike ready to ride + rider
+const IDLE = 1300;
+const LIMIT = 16000;
+const CDA = 0.33;
+const WHEELBASE = 1.4;
+const MAX_LEAN_G = Math.tan((52 * Math.PI) / 180) * G;
+
+// torque at the crank, Nm: 70.8 at 11,000 rpm, 130 PS at 13,500
+const TORQUE = [[0, 0], [1300, 30], [3000, 42], [5000, 52], [7000, 60], [9000, 66], [11000, 70.8], [12500, 69.6], [13500, 67.6], [15000, 59], [16000, 48], [16400, 0]];
+function torqueAt(rpm) {
+  for (let i = 1; i < TORQUE.length; i++) {
+    const [r1, t1] = TORQUE[i];
+    const [r0, t0] = TORQUE[i - 1];
+    if (rpm <= r1) return lerp(t0, t1, (rpm - r0) / (r1 - r0));
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------- track
+// Closed circuit. Corner points in metres (x, z); the start line is on the
+// long straight along +X.
+const LAYOUT = [
+  [-60, 0], [120, 0], [290, 4], [392, 34], [424, 118], [368, 190], [262, 206], [186, 262], [206, 350], [300, 396], [372, 462], [352, 556], [246, 598],
+  [120, 574], [24, 498], [-58, 408], [-150, 372], [-246, 414], [-352, 402], [-404, 312], [-352, 226], [-250, 206], [-226, 140], [-288, 104], [-352, 74], [-376, 34], [-340, 4], [-250, 0], [-160, 0],
+];
+export const ROAD_HALF = 6; // half the road's width
+export const WALL = 15; // barrier, from the centre line
+
+export class Track {
+  constructor(layout = LAYOUT, step = 2) {
+    const curve = new THREE.CatmullRomCurve3(layout.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
+    let p = curve.getSpacedPoints(1600).slice(0, -1).map((q) => [q.x, q.z]);
+    // even out the spline's curvature, so corners open and close smoothly
+    const n0 = p.length;
+    for (let k = 0; k < 260; k++) p = p.map((q, i) => { const a = p[(i + n0 - 1) % n0]; const b = p[(i + 1) % n0]; return [q[0] * 0.5 + (a[0] + b[0]) * 0.25, q[1] * 0.5 + (a[1] + b[1]) * 0.25]; });
+    // resample at even steps
+    const len = [0];
+    for (let i = 0; i < n0; i++) len.push(len[i] + Math.hypot(p[(i + 1) % n0][0] - p[i][0], p[(i + 1) % n0][1] - p[i][1]));
+    this.length = len[n0];
+    this.n = Math.round(this.length / step);
+    this.step = this.length / this.n;
+    this.x = new Float64Array(this.n);
+    this.z = new Float64Array(this.n);
+    for (let i = 0, j = 0; i < this.n; i++) {
+      const s = i * this.step;
+      while (len[j + 1] < s) j++;
+      const t = (s - len[j]) / (len[j + 1] - len[j]);
+      const [a, b] = [p[j], p[(j + 1) % n0]];
+      this.x[i] = lerp(a[0], b[0], t);
+      this.z[i] = lerp(a[1], b[1], t);
+    }
+    this.yaw = new Float64Array(this.n); // heading
+    this.k = new Float64Array(this.n); // curvature, positive to the right
+    this.#frames(this.x, this.z, this.yaw, this.k);
+    this.#line();
+  }
+
+  at(i) {
+    return ((i % this.n) + this.n) % this.n;
+  }
+
+  #frames(x, z, yaw, k) {
+    for (let i = 0; i < this.n; i++) {
+      const a = this.at(i - 1);
+      const b = this.at(i + 1);
+      yaw[i] = Math.atan2(-(z[b] - z[a]), x[b] - x[a]);
+    }
+    for (let i = 0; i < this.n; i++) {
+      const a = this.at(i - 2);
+      const b = this.at(i + 2);
+      const d = Math.hypot(x[b] - x[a], z[b] - z[a]);
+      k[i] = -wrap(yaw[b] - yaw[a]) / d;
+    }
+  }
+
+  // Racing line (flattest path within the road) and the speed it allows.
+  #line() {
+    const { n } = this;
+    const off = new Float64Array(n);
+    const px = (i) => this.x[i] + Math.sin(this.yaw[i]) * off[i];
+    const pz = (i) => this.z[i] + Math.cos(this.yaw[i]) * off[i];
+    const max = ROAD_HALF - 1.5;
+    for (const w of [24, 16, 10, 6, 3]) for (let it = 0; it < 90; it++) for (let i = 0; i < n; i++) {
+      const a = this.at(i - w);
+      const b = this.at(i + w);
+      const mx = (px(a) + px(b)) / 2 - this.x[i];
+      const mz = (pz(a) + pz(b)) / 2 - this.z[i];
+      off[i] = clamp(lerp(off[i], mx * Math.sin(this.yaw[i]) + mz * Math.cos(this.yaw[i]), 0.5), -max, max);
+    }
+    this.lineOff = off;
+    this.lineX = Float64Array.from({ length: n }, (_, i) => px(i));
+    this.lineZ = Float64Array.from({ length: n }, (_, i) => pz(i));
+    const yaw = new Float64Array(n);
+    const k = new Float64Array(n);
+    this.#frames(this.lineX, this.lineZ, yaw, k);
+    this.lineK = k;
+    const v = Float64Array.from(k, (q) => Math.min(68, Math.sqrt(9 / Math.max(1e-5, Math.abs(q)))));
+    for (let i = 2 * n; i >= 0; i--) {
+      const a = this.at(i);
+      const b = this.at(i + 1);
+      v[a] = Math.min(v[a], Math.sqrt(v[b] * v[b] + 2 * 6.2 * this.step));
+    }
+    this.lineV = v;
+  }
+
+  // Nearest place on the centre line, searched around the last known index.
+  locate(x, z, hint = -1) {
+    let best = Infinity;
+    let bi = 0;
+    const test = (i) => {
+      const d = (this.x[i] - x) ** 2 + (this.z[i] - z) ** 2;
+      if (d < best) {
+        best = d;
+        bi = i;
+      }
+    };
+    if (hint < 0) for (let i = 0; i < this.n; i++) test(i);
+    else for (let i = -12; i <= 12; i++) test(this.at(hint + i));
+    const yaw = this.yaw[bi];
+    const dx = x - this.x[bi];
+    const dz = z - this.z[bi];
+    const along = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+    const off = dx * Math.sin(yaw) + dz * Math.cos(yaw); // + to the right
+    return { i: bi, s: bi * this.step + along, off, yaw, k: this.k[bi] };
+  }
+
+  // point `off` metres right of the centre line at sample i
+  point(i, off) {
+    const j = this.at(i);
+    return [this.x[j] + Math.sin(this.yaw[j]) * off, this.z[j] + Math.cos(this.yaw[j]) * off];
+  }
+}
+
+// Steering from two keys: builds up while held, so a tap leans the bike a
+// little and holding it leans all the way.
+export function keySteer(now, dir, dt) {
+  const rate = dir === 0 || dir * now < 0 ? 5.5 : 2.1;
+  return now + clamp(dir - now, -rate * dt, rate * dt);
+}
+
+// ---------------------------------------------------------------- motorcycle
+const spring = (s, target, w, z, dt) => {
+  s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * dt;
+  s.x += s.v * dt;
+};
+
+export class RideSim {
+  constructor(track = new Track()) {
+    this.track = track;
+    this.input = { throttle: 0, brake: 0, steer: 0 }; // 0..1, 0..1, -1..1 (right +)
+    this.auto = false;
+    this.best = null;
+    this.reset(0);
+    this.lap = 0;
+  }
+
+  // put the bike on the road at sample i, standing still
+  reset(i = this.pos ? this.pos.i : 0, off = 0) {
+    const { track } = this;
+    const j = track.at(i);
+    [this.x, this.z] = track.point(j, off);
+    this.yaw = track.yaw[j];
+    this.v = 0;
+    this.gear = 1;
+    this.neutral = true;
+    this.rpm = IDLE;
+    this.thr = 0;
+    this.brk = 0;
+    this.steer = { x: 0, v: 0 };
+    this.kappa = 0;
+    this.lean = 0;
+    this.leanRate = 0;
+    this.accel = 0;
+    this.shiftT = 0;
+    this.sinceShift = 9;
+    this.pace = 0;
+    this.front = { x: 0, v: 0 }; // fork compression, m
+    this.rear = { x: 0, v: 0 };
+    this.spin = { f: 0, r: 0 };
+    this.dist = 0;
+    this.pos = track.locate(this.x, this.z);
+    this.off = false;
+    this.lapTime = 0;
+    this.lapOn = false;
+    this.half = false;
+    this.helped = false; // autopilot had a hand in this lap
+    this.hit = 0;
+    this.time = 0;
+  }
+
+  step(dt) {
+    const n = Math.max(1, Math.ceil(dt / (1 / 120)));
+    for (let i = 0; i < n; i++) this.#tick(dt / n);
+  }
+
+  #autopilot() {
+    const { track: t, pos } = this;
+    const v = this.v;
+    const ahead = 7 + v * 0.42;
+    const j = t.at(Math.round((pos.s + ahead) / t.step));
+    const dx = t.lineX[j] - this.x;
+    const dz = t.lineZ[j] - this.z;
+    const a = wrap(this.yaw - Math.atan2(-dz, dx)); // + when the target is to the right
+    const kWant = (2 * Math.sin(a)) / Math.max(3, Math.hypot(dx, dz));
+    const vWant = t.lineV[t.at(Math.round((pos.s + v * 0.12) / t.step))];
+    const e = vWant - v;
+    return {
+      steer: clamp(kWant / this.kLimit(), -1, 1),
+      throttle: e > 0 ? clamp(e * 0.45 + 0.12, 0, 1) * (1 - 0.55 * Math.min(1, Math.abs(this.lean) / 0.8)) : 0,
+      brake: e < -0.6 ? clamp((-e - 0.6) * 0.35, 0, 0.8) : 0,
+    };
+  }
+
+  // tightest curvature available at this speed: steering lock, then lean
+  kLimit() {
+    const v = Math.max(0.5, this.v);
+    const lat = Math.min(MAX_LEAN_G, 2.5 + 0.85 * v) * (this.off ? 0.5 : 1);
+    return Math.min(1 / 3.4, lat / (v * v));
+  }
+
+  #tick(dt) {
+    const { track } = this;
+    this.time += dt;
+    const u = this.auto ? this.#autopilot() : this.input;
+    if (this.auto) this.helped = true;
+    const slew = (a, b, up, down) => (b > a ? Math.min(b, a + up * dt) : Math.max(b, a - down * dt));
+    this.thr = slew(this.thr, clamp(u.throttle, 0, 1), 4, 9);
+    this.brk = slew(this.brk, clamp(u.brake, 0, 1), 5, 8);
+    const v = this.v;
+
+    // --- gearbox: automatic, with the quick-shifter's short ignition cut
+    const ratio = (g) => PRIMARY * FINAL * GEARS[g - 1];
+    const wheelRpm = (v / TYRE_R / (2 * Math.PI)) * 60;
+    this.sinceShift += dt;
+    this.shiftT = Math.max(0, this.shiftT - dt);
+    if (this.thr > 0.03) this.neutral = false;
+    const rpmNow = wheelRpm * ratio(this.gear);
+    // how hard the bike is being ridden decides which revs it holds
+    this.pace += (this.thr - this.pace) * Math.min(1, (this.thr > this.pace ? 3 : 0.12) * dt);
+    const upAt = 5600 + 9700 * Math.max(this.thr, this.pace * 0.9);
+    const downAt = 3000 + 4600 * this.pace + (this.brk > 0.1 ? 1600 : 0);
+    if (this.sinceShift > 0.35) {
+      if (this.gear < 6 && rpmNow > upAt && this.thr > 0.05 && this.brk < 0.05) this.#shift(1);
+      else if (this.gear > 1 && rpmNow < downAt && wheelRpm * ratio(this.gear - 1) < 13500) this.#shift(-1);
+    }
+    const r = ratio(this.gear);
+    // clutch slips until the wheel catches up with the engine
+    const launch = this.gear === 1 ? lerp(IDLE, 8800, this.thr) : IDLE;
+    const target = this.neutral ? IDLE + this.thr * 9000 : Math.max(wheelRpm * r, launch);
+    this.rpm += (target - this.rpm) * Math.min(1, (this.sinceShift < 0.2 ? 22 : 30) * dt);
+    const rpm = Math.min(this.rpm, LIMIT + 200);
+
+    // --- forces along the road
+    const cut = this.shiftT > 0 ? 0 : 1;
+    let drive = 0;
+    if (!this.neutral) {
+      const closed = v > 1.5 ? (5 + 11 * (rpm / LIMIT)) * (1 - this.thr) : 0;
+      drive = ((torqueAt(rpm) * this.thr * cut - closed) * r * 0.92) / TYRE_R / MASS;
+    }
+    // grip shared between leaning and driving or braking
+    const lat = v * v * Math.abs(this.kappa);
+    const grip = this.off ? 0.42 : 1;
+    const long = 9.7 * grip * Math.sqrt(Math.max(0.06, 1 - (lat / (13.2 * grip)) ** 2));
+    drive = clamp(drive, -4, long);
+    const brake = Math.min(this.brk * 10.2, long);
+    const drag = (0.5 * 1.2 * CDA * v * v) / MASS + 0.15 + (this.off ? 1.4 + 0.004 * v * v : 0);
+    let a = drive - (v > 0 ? brake + drag : 0);
+    let nv = v + a * dt;
+    if (nv < 0 || (nv < 0.15 && this.thr < 0.02)) nv = 0;
+    a = (nv - v) / dt;
+    this.accel += (a - this.accel) * Math.min(1, 14 * dt);
+    this.v = nv;
+
+    // --- steering: the input asks for a share of the tightest line
+    const kMax = this.kLimit();
+    let s = clamp(u.steer, -1, 1);
+    if (!this.auto && Math.abs(s) < 0.04 && !this.off && v > 8) {
+      // hands off on a straight: hold the road's direction
+      const p = this.pos;
+      const ahead = track.k[track.at(p.i + Math.round((v * 0.6) / track.step))];
+      if (Math.abs(ahead) < 1 / 260 && Math.abs(p.k) < 1 / 260) s = clamp((wrap(this.yaw - p.yaw) * 0.022 + p.k) / kMax, -0.3, 0.3);
+    }
+    const w = 9.5 - 3.2 * clamp(v / 70, 0, 1); // a fast bike rolls into a corner more slowly
+    spring(this.steer, s, w, 1, dt);
+    this.steer.x = clamp(this.steer.x, -1, 1);
+    this.kappa = this.steer.x * kMax;
+    const lean = Math.atan((this.kappa * nv * nv) / G);
+    this.leanRate += ((lean - this.lean) / dt - this.leanRate) * Math.min(1, 12 * dt);
+    this.lean = lean;
+
+    // --- move
+    this.yaw = wrap(this.yaw - this.kappa * nv * dt);
+    this.x += Math.cos(this.yaw) * nv * dt;
+    this.z -= Math.sin(this.yaw) * nv * dt;
+    this.dist += nv * dt;
+    const p = track.locate(this.x, this.z, this.pos.i);
+    this.off = Math.abs(p.off) > ROAD_HALF + 1.2;
+    this.hit = Math.max(0, this.hit - dt);
+    const wall = WALL - 0.8;
+    if (Math.abs(p.off) > wall) {
+      // slide along the barrier
+      const side = Math.sign(p.off);
+      [this.x, this.z] = [this.x - Math.sin(p.yaw) * (p.off - side * wall), this.z - Math.cos(p.yaw) * (p.off - side * wall)];
+      const e = wrap(this.yaw - p.yaw);
+      const back = Math.abs(e) > Math.PI / 2 ? Math.PI : 0;
+      const into = -side * Math.sin(e) > 0;
+      if (into) {
+        this.v *= 1 - 0.55 * Math.abs(Math.sin(e));
+        this.yaw = wrap(p.yaw + back + side * (back ? -1 : 1) * 0.03);
+        this.steer.x *= 0.2;
+        this.steer.v = 0;
+        this.hit = 0.4;
+      }
+      p.off = side * wall;
+    }
+
+    // --- laps
+    const from = this.pos.i;
+    this.pos = p;
+    if (this.lapOn) this.lapTime += dt;
+    const q = p.i / track.n;
+    if (q > 0.4 && q < 0.6) this.half = true;
+    if (from > track.n * 0.9 && p.i < track.n * 0.1) {
+      if (this.lapOn && this.half) {
+        this.lap++;
+        this.last = this.lapTime;
+        // only laps ridden by hand count as the best
+        if (!this.helped && (!this.best || this.last < this.best)) this.best = this.last;
+      }
+      this.lapOn = true;
+      this.lapTime = 0;
+      this.half = this.helped = false;
+    } else if (from < track.n * 0.1 && p.i > track.n * 0.9) this.lapOn = false; // rolled back over the line
+
+    // --- suspension: weight moves with braking and power, corners load both
+    const load = 1 / Math.cos(this.lean) - 1;
+    const rough = nv < 0.5 ? 0 : Math.min(1, nv / 30) * (this.off ? 0.011 : 0.0011);
+    const bump = (d) => rough * (Math.sin(d * 1.9) + Math.sin(d * 4.7 + 1) * 0.6 + Math.sin(d * 9.1 + 2) * 0.3);
+    spring(this.front, clamp(-this.accel * 0.0046 + load * 0.035 + bump(this.dist + WHEELBASE), -0.03, 0.05), 15, 0.55, dt);
+    spring(this.rear, clamp(this.accel * 0.0026 + load * 0.028 + bump(this.dist), -0.03, 0.042), 14, 0.55, dt);
+    this.spin.f = (this.spin.f + (nv / 0.3) * dt) % (Math.PI * 2);
+    this.spin.r = (this.spin.r + (nv / 0.315) * dt) % (Math.PI * 2);
+  }
+
+  #shift(d) {
+    this.gear += d;
+    this.sinceShift = 0;
+    this.shiftT = d > 0 ? 0.055 : 0.09;
+  }
+
+  // front wheel's steering angle, + to the right, with the push the other
+  // way that tips a motorcycle into a corner
+  get steerAngle() {
+    const c = clamp(this.v / 12, 0, 1);
+    return clamp(Math.atan(WHEELBASE * this.kappa * Math.cos(this.lean)) * 1.1 - this.leanRate * 0.018 * c, -0.47, 0.47);
+  }
+}

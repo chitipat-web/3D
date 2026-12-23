@@ -1,5 +1,6 @@
 // Screenshot the viewer page (index.html) in headless Chromium.
 //   node tools/shot-page.mjs <out.png> [width] [height] [light|dark] [script]
+// MOBILE=1 emulates a touch screen; PAGE picks another page
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +33,7 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, r));
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const ctx = await browser.newContext({ viewport: { width: +W, height: +H }, colorScheme: scheme, deviceScaleFactor: 1 });
+const ctx = await browser.newContext({ viewport: { width: +W, height: +H }, colorScheme: scheme, deviceScaleFactor: 1, hasTouch: !!process.env.MOBILE, isMobile: !!process.env.MOBILE });
 const page = await ctx.newPage();
 page.on('console', (m) => { if (m.type() !== 'debug') console.log('[page]', m.type(), m.text()); });
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));

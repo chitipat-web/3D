@@ -14,6 +14,7 @@ import { SPEC, FA, RA, PF, forkAt } from './layout.js';
 import { EngineSound, IDLE_RPM } from './engine-sound.js';
 import { LIVERY_FONTS } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
+import { Ride } from './ride.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -42,6 +43,7 @@ const labelRenderer = new CSS2DRenderer();
 labelRenderer.domElement.className = 'labels';
 stageEl.appendChild(labelRenderer.domElement);
 
+let ride = null; // ride mode, set up below
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -152,6 +154,7 @@ function applyTheme() {
     lights.fill.intensity = dark ? 0.5 : 0.7;
     lights.hemi.intensity = dark ? 0.2 : 0.35;
   }
+  if (ride && ride.active) ride.applyLook();
 }
 applyTheme();
 (async () => {
@@ -499,7 +502,7 @@ revBtn.addEventListener('pointerdown', throttleOn);
 ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach((ev) => revBtn.addEventListener(ev, throttleOff));
 revBtn.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && ignition && !e.repeat && document.activeElement?.tagName !== 'INPUT') {
+  if (e.code === 'Space' && ignition && !(ride && ride.active) && !e.repeat && document.activeElement?.tagName !== 'INPUT') {
     e.preventDefault();
     engine.throttle = 1;
     revBtn.classList.add('held');
@@ -755,6 +758,61 @@ $('#save-glb').addEventListener('click', () => {
   );
 });
 
+// ---------------------------------------------------------------- ride mode
+{
+  let before = null; // what to put back after the ride
+  let idling = false; // engine already running when the ride began
+  ride = new Ride({
+    scene, camera, canvas: renderer.domElement, renderer, bike, materials: M, lights, floor, engine, small, reducedMotion,
+    hooks: {
+      onEnter() {
+        before = { quality, ratio: renderer.getPixelRatio(), rotate: controls.autoRotate, lights: lightsOn };
+        setHotspots(false);
+        setDims(false);
+        explodeK = explodeTarget = 0;
+        applyExplode(0);
+        explodeBtn.setAttribute('aria-pressed', 'false');
+        sil = silAssembled;
+        tween = null;
+        setRotate(false);
+        controls.enabled = false;
+        setLights(true);
+        beam.intensity = 0; // too faint to matter in daylight
+        quality = Math.min(quality, 1);
+        applyQuality();
+        bloom.strength = 0.2; // sun glints need less glow than studio lamps
+      },
+      onExit() {
+        controls.enabled = true;
+        bloom.strength = 0.45;
+        quality = before.quality;
+        applyQuality();
+        setRatio(before.ratio);
+        setLights(before.lights);
+        setRotate(before.rotate);
+        if (ignition && !idling) toggleEngine();
+        if (M.gauge) M.gauge.set({ speed: 0, gear: 'N' });
+        applyTheme();
+        currentView = 'front34';
+        resize();
+        $('#ride-start').focus({ preventScroll: true });
+      },
+    },
+  });
+  $('#ride-start').addEventListener('click', () => {
+    if (ride.active) return;
+    // the engine first: browsers allow sound only straight from the click
+    idling = ignition;
+    if (!ignition) toggleEngine();
+    say('กำลังเตรียมสนาม…');
+    setTimeout(() => ride.enter(), 60);
+  });
+}
+function setRatio(r) {
+  renderer.setPixelRatio(r);
+  resize();
+}
+
 // ---------------------------------------------------------------- loop
 function resize() {
   const w = stageEl.clientWidth;
@@ -766,6 +824,7 @@ function resize() {
   gtao.setSize(Math.round(w * pr * 0.75), Math.round(h * pr * 0.75));
   labelRenderer.setSize(w, h);
   camera.aspect = w / h;
+  if (ride && ride.active) return;
   camera.fov = w / h < 0.8 ? 40 : w / h < 1.2 ? 34 : 30;
   measureFree();
   applyViewOffset();
@@ -779,10 +838,19 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clock = new THREE.Clock();
 let frames = 0;
 let slowFrames = 0;
+let checked = 0;
 let lastQualityCheck = 0;
 renderer.setAnimationLoop(() => {
-  const dt = Math.min(0.05, clock.getDelta());
+  const raw = clock.getDelta();
+  const dt = Math.min(0.05, raw);
   const now = performance.now();
+  if (ride.active) {
+    ride.update(raw);
+    if (audioOk) engine.update(dt);
+    renderFrame();
+    pace(raw, now);
+    return;
+  }
   if (tween) {
     const t = Math.min(1, (now - tween.start) / tween.dur);
     const k = ease(t);
@@ -817,22 +885,27 @@ renderer.setAnimationLoop(() => {
   renderFrame();
   labelRenderer.render(scene, camera);
 
-  // adaptive quality: step down when frames are consistently slow
-  frames++;
-  if (frames > 40) {
-    if (dt > 0.034) slowFrames++;
-    if (now - lastQualityCheck > 2000) {
-      if (slowFrames > 30 && quality > 0) {
-        quality--;
-        applyQuality();
-      }
-      slowFrames = 0;
-      lastQualityCheck = now;
-    }
-  }
+  pace(dt, now);
 });
+// adaptive quality: step down when frames are consistently slow, while
+// riding also in resolution
+function pace(dt, now) {
+  frames++;
+  if (frames <= 40) return;
+  checked++;
+  if (dt > (ride.active ? 0.026 : 0.034)) slowFrames++;
+  if (now - lastQualityCheck > 2000) {
+    const slow = ride.active ? slowFrames > checked * 0.5 : slowFrames > 30;
+    if (slow && quality > 0) {
+      quality--;
+      applyQuality();
+    } else if (slow && ride.active && renderer.getPixelRatio() > 0.75) setRatio(Math.max(0.75, renderer.getPixelRatio() * 0.8));
+    slowFrames = checked = 0;
+    lastQualityCheck = now;
+  }
+}
 setLights(true);
 setRotate(!reducedMotion);
 document.documentElement.classList.add('ready');
 window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine };
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride };

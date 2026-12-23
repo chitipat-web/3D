@@ -334,14 +334,17 @@ function tangentRuns(c1, r1, c2, r2) {
   return { upper: [p(c1, r1, up), p(c2, r2, up)], lower: [p(c1, r1, dn), p(c2, r2, dn)], up, dn };
 }
 
-export function buildChain(M) {
-  const grp = new THREE.Group();
-  grp.name = 'Drive';
+// pitch radii, 525 chain: 15T and 43T
+const CHAIN_RF = 0.0382;
+export const CHAIN_RR = 0.1087;
+
+// Links of the chain, moved `shift` links along its path (the upper run goes
+// forward). Inner and outer links alternate, so the pattern repeats every two.
+export function chainLinks(shift = 0) {
   const F = v3(SPROCKET_F.x, SPROCKET_F.y, 0);
   const R = v3(RA.x, RA.y, 0);
-  // pitch radii, 525 chain: 15T and 43T
-  const rf = 0.0382;
-  const rr = 0.1087;
+  const rf = CHAIN_RF;
+  const rr = CHAIN_RR;
   const t = tangentRuns(R, rr, F, rf);
   // build a closed polyline: rear sprocket arc (back side) -> run -> front arc -> run
   const pts = [];
@@ -393,7 +396,7 @@ export function buildChain(M) {
   const n = Math.round(total / pitch);
   const step = total / n;
   const at = (dist) => {
-    let d = dist;
+    let d = (dist + shift * step) % total;
     for (let i = 0; i < seg.length; i++) {
       if (d <= seg[i]) {
         const p = pts[i].clone().lerp(pts[i + 1], d / seg[i]);
@@ -419,8 +422,16 @@ export function buildChain(M) {
     const r = at(i * step);
     rollers.push(place(cyl(0.0051, 0.0051, 0.016, 6, true), { r: [Math.PI / 2, 0, 0], p: [r.p.x, r.p.y, CHAIN_Z] }));
   }
-  grp.add(mesh(merge(plates), M.chain, 'ChainPlates'));
-  grp.add(mesh(merge(rollers), M.chainPin, 'ChainRollers'));
+  return { plates: merge(plates), rollers: merge(rollers), pitch: step };
+}
+
+export function buildChain(M) {
+  const grp = new THREE.Group();
+  grp.name = 'Drive';
+  const rf = CHAIN_RF;
+  const { plates, rollers } = chainLinks();
+  grp.add(mesh(plates, M.chain, 'ChainPlates'));
+  grp.add(mesh(rollers, M.chainPin, 'ChainRollers'));
   // front sprocket (15T)
   const teeth = 15;
   const sp = [];
@@ -432,7 +443,7 @@ export function buildChain(M) {
     sp.push([(rf + 0.003) * Math.cos(a0 + da * 0.6), (rf + 0.003) * Math.sin(a0 + da * 0.6)]);
     sp.push([(rf - 0.006) * Math.cos(a0 + da * 0.9), (rf - 0.006) * Math.sin(a0 + da * 0.9)]);
   }
-  grp.add(mesh(extrude(shape(sp), 0.007, 0.0005, 1, 3).translate(F.x, F.y, CHAIN_Z), M.sprocket, 'FrontSprocket'));
+  grp.add(mesh(extrude(shape(sp), 0.007, 0.0005, 1, 3).translate(SPROCKET_F.x, SPROCKET_F.y, CHAIN_Z), M.sprocket, 'FrontSprocket'));
   return grp;
 }
 

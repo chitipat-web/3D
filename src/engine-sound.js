@@ -21,6 +21,8 @@ export class EngineSound {
     this.rpm = 0;
     this.throttle = 0; // 0..1
     this.cranking = 0; // seconds of starter left
+    this.drive = null; // while riding: { rpm, load, speed, cut } from the riding model
+    this.muted = false;
   }
 
   // Must be called from a user gesture (browsers block audio otherwise).
@@ -95,11 +97,19 @@ export class EngineSound {
     starterLP.frequency.value = 900;
     starter.connect(starterLP).connect(starterGain).connect(master);
 
+    // wind over the helmet, from the same noise
+    const wind = ctx.createBiquadFilter();
+    wind.type = 'lowpass';
+    wind.frequency.value = 300;
+    const windGain = ctx.createGain();
+    windGain.gain.value = 0;
+    noise.connect(wind).connect(windGain).connect(comp);
+
     fire.start();
     sub.start();
     noise.start();
     starter.start();
-    Object.assign(this, { master, fire, sub, body, roar, roarGain, starterGain, starter });
+    Object.assign(this, { master, fire, sub, body, roar, roarGain, starterGain, starter, wind, windGain });
   }
 
   // Advance the simulation; returns the current rpm.
@@ -111,6 +121,9 @@ export class EngineSound {
         this.cranking -= dt;
         this.rpm = 250 + 120 * Math.sin(t * 40);
         if (this.cranking <= 0) this.rpm = IDLE_RPM + 900; // catch and flare
+      } else if (this.drive) {
+        this.rpm = this.drive.rpm;
+        this.throttle = this.drive.load;
       } else {
         const target = IDLE_RPM + this.throttle * (REDLINE_RPM - 600 - IDLE_RPM);
         const rate = target > this.rpm ? 9.5 : 3.2; // revs rise faster than they fall
@@ -127,7 +140,11 @@ export class EngineSound {
     const k = rpm / REDLINE_RPM;
     const crank = this.running && this.cranking > 0;
     const audible = this.running || rpm > 100;
-    const vol = !audible ? 0 : crank ? 0.25 : 0.32 + 0.4 * k + 0.25 * this.throttle;
+    const cut = this.drive && this.drive.cut ? 0.25 : 1;
+    const vol = !audible || this.muted ? 0 : crank ? 0.25 : (0.32 + 0.4 * k + 0.25 * this.throttle) * cut;
+    const air = this.drive && !this.muted ? Math.min(1, this.drive.speed / 70) : 0;
+    this.windGain.gain.setTargetAtTime(0.5 * air * air, t, 0.1);
+    this.wind.frequency.setTargetAtTime(260 + 900 * air, t, 0.1);
     this.fire.frequency.setTargetAtTime(Math.max(20, firing), t, 0.015);
     this.sub.frequency.setTargetAtTime(Math.max(10, firing / 2), t, 0.015);
     this.body.frequency.setTargetAtTime(220 + rpm * 0.22 + this.throttle * 900, t, 0.03);
@@ -135,7 +152,7 @@ export class EngineSound {
     this.roarGain.gain.setTargetAtTime(audible ? 0.04 + 0.22 * this.throttle * (0.3 + k) : 0, t, 0.05);
     this.starterGain.gain.setTargetAtTime(crank ? 0.18 : 0, t, 0.02);
     this.starter.frequency.setTargetAtTime(crank ? 160 + 40 * Math.sin(t * 30) : 120, t, 0.02);
-    this.master.gain.setTargetAtTime(vol * 0.5, t, 0.04);
+    this.master.gain.setTargetAtTime(vol * 0.5, t, this.drive ? 0.015 : 0.04);
     return rpm;
   }
 }
