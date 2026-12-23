@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { ROAD_HALF } from './ride-physics.js';
 import { mergeGeometries } from './geom.js';
 import { REACH, bedEnd, bedStart, country, noise2, opened, runs, shoulder } from './ride-ground.js';
-import { layered, mirrored, offset, ribbon, std, upright } from './ride-mesh.js';
+import { cut, layered, mirrored, offset, ribbon, std, upright } from './ride-mesh.js';
 import { asphalt, canvas, grass, gravel, kerb, paintedStrip, reseed, rnd, rubber, smooth, span, texture, tree, tuft } from './ride-textures.js';
 import { SUN, buildTrackside } from './ride-trackside.js';
 
@@ -48,7 +48,7 @@ export function createSky() {
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), mat);
   m.frustumCulled = false;
-  m.renderOrder = -10;
+  m.renderOrder = 90; // after all that hides it
   return m;
 }
 
@@ -406,9 +406,15 @@ export function createWorld(track, { small = false } = {}) {
     g.setIndex(idx);
     add(g, new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide }), 'Hills').frustumCulled = false;
   }
+  world.userData.look = cut(world, {
+    area: [Math.min(...track.x), Math.min(...track.z), Math.max(...track.x), Math.max(...track.z)],
+    far: { LongGrass: 170, AirFence: 520, MarshalPosts: 520, RailPosts: 300 },
+  });
   world.traverse((o) => {
     o.matrixAutoUpdate = false;
     o.updateMatrix();
+    // sharpness of the ground far ahead, one of the dearer things to draw
+    for (const k of ['map', 'bumpMap']) if (o.material?.[k]) o.material[k].anisotropy = Math.min(o.material[k].anisotropy, small ? 4 : 8);
   });
   world.updateMatrixWorld(true);
   return world;

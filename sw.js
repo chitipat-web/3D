@@ -1,0 +1,156 @@
+// Written by tools/build-sw.mjs: change it there.
+const FILES = {
+ "assets/fonts/kanit-800-italic-latin.woff2": "420cf2d9c89b5cb5abee",
+ "assets/fonts/kanit-900-italic-latin.woff2": "d76adbc2824d17e1aa5a",
+ "assets/fonts/kaushan-script-latin.woff2": "addcc80ddcc170ff8c97",
+ "assets/studio_small_08_1k.hdr": "f6a989f89432eb4eee31",
+ "icons/apple-touch-icon.png": "73d55ac05a2ab410f16f",
+ "icons/favicon-48.png": "ab0629d80bda3fb1dba1",
+ "icons/icon-192.png": "a2554f713d116ab32a15",
+ "icons/icon-512.png": "d159b449cfd500f686e1",
+ "icons/maskable-512.png": "d3fc78676758bced7b13",
+ "index.html": "78527d379a668efbb083",
+ "manifest.webmanifest": "0ee2fca794edebee6c0a",
+ "src/accessories.js": "e992f5a2003afea4d64e",
+ "src/accessory-parts.js": "21e9360733ebf827fb85",
+ "src/app.js": "637ece3d11348a126b8a",
+ "src/body.js": "d6a813ea6c3c23e617cd",
+ "src/brakes.js": "2123720b62bbe6c93fc4",
+ "src/cage.js": "ae6ab7783a948836da76",
+ "src/castings.js": "7753a8b909812bd6a3f0",
+ "src/chassis.js": "1af3120a6e62279971a1",
+ "src/cockpit.js": "fba08e1ec3d3a14aaf93",
+ "src/controls.js": "5615c1694d80156f4ccb",
+ "src/cowl.js": "6ca6e58aa593cc137873",
+ "src/engine-dsp.js": "eb150ac0a58f56bc251e",
+ "src/engine-left.js": "e58a7451090f337bc020",
+ "src/engine-rev.js": "79bd9bcdde3fd610e284",
+ "src/engine-sound.js": "d52fab507f3270115913",
+ "src/engine.js": "08c6eb10dc5cde8b94fa",
+ "src/fender.js": "21bb89235fb95bc33b5f",
+ "src/fonts.js": "55f2c8b6325770dfa260",
+ "src/frame.js": "0c9cb78367c729bcd1cf",
+ "src/gauge.js": "bc3dc10b6473c886b645",
+ "src/geom.js": "99954f07b7fbea91da19",
+ "src/ghost-path.js": "d51bea0acead2978f1bb",
+ "src/ghost.js": "c9768560e9de54a6b78a",
+ "src/layout.js": "0ebddb9b7112514d0b75",
+ "src/livery.js": "4c49e152ac9bc91027d8",
+ "src/materials.js": "163c4691165cd1507a89",
+ "src/panel.js": "f303d5934df0024f3032",
+ "src/points.js": "c7340fa52fbc9d53b2a9",
+ "src/rear.js": "62b2c4a11923f50d9f27",
+ "src/ride-effects.js": "fcf510417affa29b0841",
+ "src/ride-ground.js": "426a2af4f6239993e289",
+ "src/ride-light.js": "ad84ec5a4fe457236df4",
+ "src/ride-mesh.js": "8eb621ac20608adcf837",
+ "src/ride-pace.js": "90ac3b0e280f30400127",
+ "src/ride-physics.js": "85e188b351bc251b8810",
+ "src/ride-real.js": "00e12b6655ac61eed9aa",
+ "src/ride-textures.js": "e2b9520a4b84be2f80bc",
+ "src/ride-trackside.js": "7293edf152c79976ad99",
+ "src/ride-world.js": "3cc47808f2fb01f77fbb",
+ "src/ride.js": "df3ba6436d2fb511920b",
+ "src/rider-fall.js": "5b237b2f63943c7540e0",
+ "src/rider-pose.js": "a152fe0fbbd3d7f2ded2",
+ "src/rider.js": "8c4e8addcfe41f83e0d1",
+ "src/sdf.js": "8878df38407533089ce1",
+ "src/signal.js": "9a57437220a0f67164aa",
+ "src/silencer.js": "2202ce21db4b922120c9",
+ "src/studio.js": "b8a1ca340428287a3119",
+ "src/tuning.js": "8a690d3f4d72083778fe",
+ "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
+ "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
+ "src/viewer.js": "9257cc648c02904319e7",
+ "src/zx6r.js": "f06d47c0e27bdc71ea11"
+};
+const CDN = [
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/renderers/CSS2DRenderer.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/exporters/GLTFExporter.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/CopyShader.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/Pass.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/ShaderPass.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/MaskPass.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/EffectComposer.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/RenderPass.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/GTAOShader.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/PoissonDenoiseShader.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/math/SimplexNoise.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/GTAOPass.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/LuminosityHighPassShader.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/UnrealBloomPass.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/shaders/OutputShader.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/postprocessing/OutputPass.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/geometries/RoundedBoxGeometry.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/geometries/DecalGeometry.js",
+ "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/RGBELoader.js"
+];
+const STORE = 'zx6r-files';
+const FONTS = 'zx6r-fonts';
+const here = (f) => new URL(f, self.registration.scope).href;
+const key = (f) => here(f) + '?print=' + FILES[f];
+
+// A file counts only when its fingerprint is right: just after an update the
+// host can still hand out an old one for a while.
+async function keep(store, f) {
+  if (await store.match(key(f))) return;
+  const res = await fetch(here(f), { cache: 'no-cache' });
+  if (!res.ok) throw new Error(f + ' ' + res.status);
+  const body = await res.arrayBuffer();
+  const sum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if (!sum.startsWith(FILES[f])) throw new Error(f + ' is not the new one yet');
+  await store.put(key(f), new Response(body, { headers: { 'content-type': res.headers.get('content-type') || 'application/octet-stream' } }));
+}
+
+self.addEventListener('install', (e) => e.waitUntil((async () => {
+  const store = await caches.open(STORE);
+  const jobs = [
+    ...Object.keys(FILES).map((f) => () => keep(store, f)),
+    ...CDN.map((u) => async () => {
+      if (await store.match(u)) return;
+      const res = await fetch(u);
+      if (!res.ok) throw new Error(u + ' ' + res.status);
+      await store.put(u, res);
+    }),
+  ];
+  // a few at a time, so that the page itself loads first
+  await Promise.all(Array.from({ length: 6 }, async () => { while (jobs.length) await jobs.shift()(); }));
+})()));
+
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  const store = await caches.open(STORE);
+  const now = new Set([...Object.keys(FILES).map(key), ...CDN]);
+  for (const r of await store.keys()) if (!now.has(r.url)) await store.delete(r);
+  await self.clients.claim();
+})()));
+
+self.addEventListener('message', (e) => {
+  if (e.data === 'change') e.waitUntil(self.skipWaiting());
+  else if (Array.isArray(e.data?.keep)) e.waitUntil(caches.open(FONTS).then((c) => Promise.all(e.data.keep.filter((u) => typeof u === 'string' && FONT.test(u)).map(async (u) => (await c.match(u)) || c.add(u).catch(() => {})))));
+});
+
+const FONT = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
+self.addEventListener('fetch', (e) => {
+  const { request } = e;
+  if (request.method !== 'GET' || request.headers.has('range')) return;
+  const url = new URL(request.url);
+  const plain = url.origin + url.pathname;
+  if (FONT.test(request.url)) {
+    e.respondWith(caches.open(FONTS).then(async (c) => {
+      const had = await c.match(request.url);
+      if (had) return had;
+      const res = await fetch(request);
+      if (res.ok) c.put(request.url, res.clone());
+      return res;
+    }));
+    return;
+  }
+  const { scope } = self.registration;
+  let f = plain.startsWith(scope) ? decodeURI(plain.slice(scope.length)) : null;
+  if (f === '') f = 'index.html';
+  const at = f !== null && Object.hasOwn(FILES, f) ? key(f) : CDN.includes(request.url) ? request.url : null;
+  if (at) e.respondWith(caches.open(STORE).then((c) => c.match(at)).then((r) => r || fetch(request)));
+});

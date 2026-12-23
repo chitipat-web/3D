@@ -15,9 +15,11 @@ import { EngineSound } from './engine-sound.js';
 import { LIVERY_FONTS } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
 import { Ride } from './ride.js';
+import { Pace, ladder } from './ride-pace.js';
 import { Rider } from './rider.js';
 import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
+import { setUpApp, canFill, fill, filled, stayAwake } from './app.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -33,7 +35,9 @@ const small = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 
 // ---------------------------------------------------------------- renderer
 const stageEl = $('#stage');
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+// checking each shader for mistakes makes the page wait for the graphics card
+renderer.debug.checkShaderErrors = /^(localhost|127\.)/.test(location.hostname);
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.75 : 2));
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
@@ -165,7 +169,7 @@ function applyTheme() {
     lights.fill.intensity = dark ? 0.5 : 0.7;
     lights.hemi.intensity = dark ? 0.2 : 0.35;
   }
-  if (ride && ride.active) ride.applyLook();
+  if (ride && (ride.active || ride.loading)) ride.applyLook();
 }
 applyTheme();
 (async () => {
@@ -937,6 +941,7 @@ $('#save-glb').addEventListener('click', () => {
 {
   let before = null; // what to put back after the ride
   let idling = false; // engine already running when the ride began
+  let wasFilled = false; // full screen before it, too
   ride = new Ride({
     scene, camera, canvas: renderer.domElement, renderer, bike, materials: M, lights, floor, engine, small, reducedMotion,
     hooks: {
@@ -944,6 +949,7 @@ $('#save-glb').addEventListener('click', () => {
       kit,
       onEnter() {
         before = { quality, ratio: renderer.getPixelRatio(), rotate: controls.autoRotate, lights: lightsOn };
+        beam.visible = false; // too faint to matter in daylight
         setHotspots(false);
         setDims(false);
         explodeK = explodeTarget = 0;
@@ -954,13 +960,50 @@ $('#save-glb').addEventListener('click', () => {
         setRotate(false);
         controls.enabled = false;
         setLights(true);
-        beam.intensity = 0; // too faint to matter in daylight
-        quality = Math.min(quality, 1);
-        applyQuality();
         bloom.strength = 0.2; // sun glints need less glow than studio lamps
+      },
+      // Everything the ride can show goes to the graphics card now: compiled,
+      // uploaded and drawn once, in or out of view.
+      async warm(tell) {
+        if (pace) pace.load(steps());
+        else pace = new Pace(steps(), { ...savedPicture(), apply: usePicture });
+        showPicture();
+        // only what the ride draws, not the full bike it stands in for
+        const list = [];
+        const seen = (o) => {
+          if (o === floor) return;
+          if (o.layers.test(camera.layers)) list.push(o);
+          o.children.forEach(seen);
+        };
+        seen(scene);
+        const drawn = { traverse: (f) => list.forEach(f), traverseVisible() {} };
+        const compile = (target) => {
+          const back = renderer.getRenderTarget();
+          renderer.setRenderTarget(target);
+          const done = renderer.compileAsync(drawn, camera, scene).catch(() => {});
+          renderer.setRenderTarget(back);
+          return done;
+        };
+        const glow = quality > 0;
+        await Promise.race([compile(glow ? composer.renderTarget1 : null), new Promise((r) => setTimeout(r, 15000))]);
+        if (glow) compile(null); // in case the glow has to go later on
+        tell(0.6);
+        await new Promise((r) => setTimeout(r));
+        const culled = [];
+        scene.traverse((o) => {
+          if (!o.frustumCulled) return;
+          o.frustumCulled = false;
+          culled.push(o);
+        });
+        renderFrame();
+        for (const o of culled) o.frustumCulled = true;
+        renderFrame();
+        clock.getDelta();
+        tell(1);
       },
       onExit() {
         controls.enabled = true;
+        beam.visible = true;
         bloom.strength = 0.45;
         quality = before.quality;
         applyQuality();
@@ -975,6 +1018,8 @@ $('#save-glb').addEventListener('click', () => {
         rider.firstPerson(false);
         rider.pose({ tuck: 0.3 });
         resize();
+        stayAwake(false);
+        if (filled() && !wasFilled) fill(false);
         $('#ride-start').focus({ preventScroll: true });
       },
     },
@@ -985,10 +1030,49 @@ $('#save-glb').addEventListener('click', () => {
     // the engine first: browsers allow sound only straight from the click
     idling = ignition;
     if (!ignition) toggleEngine();
-    say('กำลังเตรียมสนาม…');
-    setTimeout(() => ride.enter(), 60);
+    // a phone gives the whole screen to the ride
+    wasFilled = filled();
+    if (small && canFill() && !wasFilled) fill(true);
+    stayAwake(true);
+    ride.enter();
   });
+  const button = $('#ride-full');
+  button.hidden = !canFill();
+  button.addEventListener('click', () => {
+    fill();
+    button.blur();
+  });
+  for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => button.setAttribute('aria-pressed', String(filled())));
 }
+// ---- sharpness while riding: by itself, or as chosen
+const PICTURE = 'zx6r-ride-picture';
+const PICTURES = { auto: 'อัตโนมัติ', smooth: 'ลื่นสุด', sharp: 'คมสุด' };
+let pace = null;
+const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small });
+function savedPicture() {
+  try {
+    const s = JSON.parse(localStorage.getItem(PICTURE));
+    if (s && PICTURES[s.mode]) return { mode: s.mode, start: Math.max(0, s.at | 0) };
+  } catch {}
+  return {};
+}
+function usePicture({ ratio, glow }) {
+  quality = glow ? 1 : 0;
+  applyQuality();
+  setRatio(ratio);
+}
+function showPicture() {
+  $('#ride-picture-name').textContent = PICTURES[pace.mode];
+  try {
+    localStorage.setItem(PICTURE, JSON.stringify({ mode: pace.mode, at: pace.at }));
+  } catch {}
+}
+$('#ride-picture').addEventListener('click', (e) => {
+  const list = Object.keys(PICTURES);
+  pace.load(pace.steps, 0, list[(list.indexOf(pace.mode) + 1) % list.length]);
+  showPicture();
+  e.currentTarget.blur();
+});
 function setRatio(r) {
   renderer.setPixelRatio(r);
   resize();
@@ -1005,13 +1089,16 @@ function resize() {
   gtao.setSize(Math.round(w * pr * 0.75), Math.round(h * pr * 0.75));
   labelRenderer.setSize(w, h);
   camera.aspect = w / h;
-  if (ride && ride.active) return;
+  if (ride && (ride.active || ride.loading)) return;
   camera.fov = w / h < 0.8 ? 40 : w / h < 1.2 ? 34 : 30;
   measureFree();
   applyViewOffset();
   if (currentView) goTo(currentView, true);
 }
-new ResizeObserver(resize).observe(stageEl);
+new ResizeObserver(() => {
+  if (ride && ride.active) pace.load(steps()); // turned on its side: other steps
+  else resize();
+}).observe(stageEl);
 resize();
 controls.addEventListener('start', () => (currentView = null));
 
@@ -1021,16 +1108,26 @@ let frames = 0;
 let slowFrames = 0;
 let checked = 0;
 let lastQualityCheck = 0;
+let shown = 0; // when the frame rate was last written out
 renderer.setAnimationLoop(() => {
   const raw = clock.getDelta();
   const dt = Math.min(0.05, raw);
   const now = performance.now();
+  if (ride.loading) {
+    engine.update(dt);
+    return;
+  }
   if (ride.active) {
     ride.update(raw);
     engine.update(dt);
     if (engine.master) placeEars(ride.view === 'rider');
     renderFrame();
-    pace(raw, now);
+    pace.frame(raw);
+    if (now - shown > 1000) {
+      shown = now;
+      $('#ride-fps').textContent = pace.fps ? Math.round(pace.fps) : '';
+      if (pace.at !== pace.kept) showPicture((pace.kept = pace.at));
+    }
     return;
   }
   if (tween) {
@@ -1062,21 +1159,19 @@ renderer.setAnimationLoop(() => {
   renderFrame();
   labelRenderer.render(scene, camera);
 
-  pace(dt, now);
+  lighter(dt, now);
 });
-// adaptive quality: step down when frames are consistently slow, while
-// riding also in resolution
-function pace(dt, now) {
+// adaptive quality in the studio: step down when frames are consistently slow
+function lighter(dt, now) {
   frames++;
   if (frames <= 40) return;
   checked++;
-  if (dt > (ride.active ? 0.026 : 0.034)) slowFrames++;
+  if (dt > 0.034) slowFrames++;
   if (now - lastQualityCheck > 2000) {
-    const slow = ride.active ? slowFrames > checked * 0.5 : slowFrames > 30;
-    if (slow && quality > 0) {
+    if (slowFrames > 30 && quality > 0) {
       quality--;
       applyQuality();
-    } else if (slow && ride.active && renderer.getPixelRatio() > 0.75) setRatio(Math.max(0.75, renderer.getPixelRatio() * 0.8));
+    }
     slowFrames = checked = 0;
     lastQualityCheck = now;
   }
@@ -1084,5 +1179,6 @@ function pace(dt, now) {
 setLights(true);
 setRotate(!reducedMotion);
 document.documentElement.classList.add('ready');
+setUpApp({ say, busy: () => ride.active || ride.loading });
 window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, setRider, kit, fitKit };
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, setRider, kit, fitKit, get pace() { return pace; } };

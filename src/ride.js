@@ -6,6 +6,7 @@ import { Track, RideSim, keySteer, STOCK } from './ride-physics.js';
 import { tune, setupKey, pilotLap } from './tuning.js';
 import { LapPath } from './ghost-path.js';
 import { Ghost } from './ghost.js';
+import { LightBike, ready } from './ride-light.js';
 import { Effects } from './ride-effects.js';
 import { Tumble } from './rider-fall.js';
 import { createWorld, createSky, outdoorEnvironment, SUN, FOG } from './ride-world.js';
@@ -104,10 +105,12 @@ const tmp2 = new THREE.Vector3();
 const clock = (t) => (t ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : '–:––.––');
 
 export class Ride {
-  // hooks: { onEnter, onExit, getRider, kit }
+  // hooks: { onEnter, onExit, getRider, kit, warm }
   constructor({ scene, camera, canvas, renderer, bike, materials, lights, floor, engine, small, reducedMotion, hooks }) {
     Object.assign(this, { scene, camera, canvas, renderer, bike, M: materials, lights, floor, engine, small, reducedMotion, hooks });
     this.active = false;
+    this.loading = false; // getting ready, behind the cover
+    this.light = new LightBike();
     this.track = new Track();
     this.sim = new RideSim(this.track);
     this.view = 'chase';
@@ -161,6 +164,8 @@ export class Ride {
     this.steerIn = new THREE.Group();
     this.steerIn.position.copy(steerAt(0)).negate();
     this.steerHead.add(this.steerIn);
+    this.slideIn = new THREE.Group(); // what slides along the fork
+    this.steerIn.add(this.slideIn);
     this.swing = new THREE.Group();
     this.swing.position.copy(PIVOT);
     this.swingIn = new THREE.Group();
@@ -252,12 +257,12 @@ export class Ride {
       this.pitch = l.pitch;
     }
     // bolts and clips are too small for their shadows to show at speed
-    this.tiny = [];
+    this.tiny = new Set();
     bike.updateWorldMatrix(true, true);
     bike.traverse((o) => {
       if (!o.isMesh || !o.castShadow) return;
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
-      if (o.geometry.boundingSphere.radius < 0.035) this.tiny.push(o);
+      if (o.geometry.boundingSphere.radius < 0.035) this.tiny.add(o);
     });
     this.stillChain = ['ChainPlates', 'ChainRollers'].map((n) => drive.getObjectByName(n));
     this.#map();
@@ -345,11 +350,52 @@ export class Ride {
     $('#ride').dataset.aids = on ? 'on' : 'off';
   }
 
-  enter() {
-    if (this.active) return;
+  // A bar fills up while the circuit and the bike are made ready, so that
+  // nothing is left to load once the bike moves.
+  async enter() {
+    if (this.active || this.loading) return;
+    this.loading = true;
+    const cover = $('#ride-load');
+    const tell = (k) => cover.style.setProperty('--done', k.toFixed(3));
+    const paint = () => new Promise((r) => {
+      requestAnimationFrame(() => setTimeout(r));
+      setTimeout(r, 120); // no frames come while the page is out of sight
+    });
+    tell(0.04);
+    cover.hidden = false;
+    document.documentElement.classList.add('loading-ride');
+    await Promise.all([paint(), ready()]);
     this.hooks.onEnter();
     this.#build();
+    tell(0.45);
+    await paint();
+    this.#mount();
+    this.pilot; // rides its laps once
+    tell(0.55);
+    await paint();
+    const { bike, light, parts, chain, blur, hooks: { kit } } = this;
+    const frames = new Map([this.steerIn, this.swingIn, parts.FrontWheel, parts.RearWheel, kit.damperBody, kit.damperRod].filter(Boolean).map((o) => [o, o]));
+    for (const o of this.sliding) if (!frames.has(o)) frames.set(o, this.slideIn);
+    LightBike.hook(this.renderer);
+    await light.show({
+      bike, frames, rider: this.rider, tiny: this.tiny,
+      alone: new Set([...blur.flatMap((q) => q.sharp), ...kit.spokes()]),
+      skip: new Set([...chain, ...blur.map((q) => q.ring.g)]),
+      keep: new Set([this.M.ledRed, this.rider.mat.trim]),
+      tell: (k) => tell(0.55 + 0.25 * k),
+    });
+    this.update(0);
+    await paint();
+    await this.hooks.warm((k) => tell(0.8 + 0.2 * k));
     this.active = true;
+    this.loading = false;
+    cover.hidden = true;
+    document.documentElement.classList.remove('loading-ride');
+    document.documentElement.classList.add('riding');
+    $('#ride').hidden = false;
+  }
+
+  #mount() {
     const { scene, camera, bike } = this;
     this.saved = { bikeParent: bike.parent, parents: new Map(), near: camera.near, far: camera.far, shadow: this.lights.key.position.clone() };
     this.world.visible = this.sky.visible = this.rig.visible = this.effects.group.visible = true;
@@ -364,7 +410,9 @@ export class Ride {
     }
     for (const o of this.sliding) if (!this.saved.parents.has(o)) this.saved.parents.set(o, [o.parent, o.position.clone(), o.rotation.clone()]);
     for (const o of this.stillChain) o.visible = false;
-    for (const o of this.tiny) o.castShadow = false;
+    this.steerHead.quaternion.identity();
+    this.swing.rotation.z = 0;
+    this.slideIn.position.set(0, 0, 0);
     for (const { ring } of this.blur) ring.m.color.copy(ring.from.color); // the livery may have changed
     camera.near = 0.08;
     camera.far = 4200;
@@ -385,12 +433,11 @@ export class Ride {
     this.touch = { throttle: 0, brake: 0, steer: 0 };
     this.setView('chase');
     this.#setAuto(false);
-    document.documentElement.classList.add('riding');
-    $('#ride').hidden = false;
     $('#ride-hint').classList.remove('gone');
     this.moved = false;
     this.frame = 0;
-    this.update(0);
+    // a smaller dial, quick to redraw
+    this.M.gauge?.size(this.small ? 512 : 1024);
   }
 
   exit() {
@@ -398,6 +445,8 @@ export class Ride {
     this.active = false;
     const { camera, bike } = this;
     this.#upright();
+    this.light.hide();
+    this.M.gauge?.size();
     this.effects.clear();
     this.engine.drive = null;
     for (const [o, [parent, pos, rot]] of this.saved.parents) {
@@ -409,7 +458,6 @@ export class Ride {
     this.saved.bikeParent.add(bike);
     bike.position.set(0, 0, 0);
     for (const o of this.stillChain) o.visible = true;
-    for (const o of this.tiny) o.castShadow = true;
     for (const g of this.chain) g.visible = false;
     this.#setBlur(0);
     this.hooks.kit.steer(0);
@@ -420,6 +468,7 @@ export class Ride {
     this.sunTarget.updateMatrixWorld();
     this.lights.key.position.copy(this.saved.shadow);
     this.lights.key.color.set(0xffffff);
+    this.lights.fill.visible = true;
     camera.near = this.saved.near;
     camera.far = this.saved.far;
     camera.up.set(0, 1, 0);
@@ -438,7 +487,7 @@ export class Ride {
     scene.environmentIntensity = 1.05;
     lights.key.intensity = 5.6;
     lights.key.color.set('#fff1dc');
-    lights.fill.intensity = 0;
+    lights.fill.visible = false; // every lamp costs time in every pixel, also when dark
     lights.hemi.intensity = 0.55;
   }
 
@@ -715,6 +764,7 @@ export class Ride {
     // front wheel slides along the fork, rear wheel swings about its pivot
     const cf = sim.front.x;
     for (const o of this.sliding) o.position.copy(this.saved.parents.get(o)[1]).addScaledVector(SD, cf);
+    this.slideIn.position.copy(SD).multiplyScalar(cf);
     const dx = RA.x - PIVOT.x;
     const dy = RA.y - PIVOT.y;
     const l = Math.hypot(dx, dy);
@@ -749,7 +799,7 @@ export class Ride {
     // tail light brightens under braking
     this.M.ledRed.emissiveIntensity = sim.brk > 0.05 ? 9 : 3;
     // instruments: often enough to read, without repainting every frame
-    if (this.M.gauge && this.frame % (this.view === 'rider' ? 3 : 12) === 0) this.M.gauge.set({ rpm: sim.rpm, on: true, speed: Math.round(sim.v * 3.6), gear: sim.neutral ? 'N' : sim.gear });
+    if (this.M.gauge && this.frame % (this.view === 'rider' ? 3 : 24) === 0) this.M.gauge.set({ rpm: sim.rpm, on: true, speed: Math.round(sim.v * 3.6), gear: sim.neutral ? 'N' : sim.gear });
   }
 
   // height of the road, or of the grass beside it, not far from the bike
@@ -949,6 +999,7 @@ export class Ride {
     if (Math.abs(camera.fov - fov) > 0.02) camera.fov = fov;
     camera.updateProjectionMatrix();
     this.sky.position.copy(pos);
+    this.world.userData.look?.(pos);
   }
 
   // ---------------------------------------------------------------- HUD

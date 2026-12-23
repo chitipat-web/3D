@@ -42,7 +42,8 @@ export function createGauge() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   const state = { rpm: 0, gear: 'N', on: true, speed: 0 };
-  const K = c.width / (GAUGE_BOX.x1 - GAUGE_BOX.x0);
+  let K = c.width / (GAUGE_BOX.x1 - GAUGE_BOX.x0);
+  let fine = 25; // rpm that count as a change
   const X = (x) => (x - GAUGE_BOX.x0) * K;
   const Y = (y) => (GAUGE_BOX.y1 - y) * K;
   const path = (pts, close = true) => {
@@ -220,12 +221,23 @@ export function createGauge() {
       let changed = false;
       for (const k of Object.keys(next)) {
         const v = next[k];
-        if (k === 'rpm' ? Math.abs(state.rpm - v) > 25 : state[k] !== v) {
+        if (k === 'rpm' ? Math.abs(state.rpm - v) > fine : state[k] !== v) {
           state[k] = v;
           changed = true;
         }
       }
       if (changed) draw();
+    },
+    // Redrawn many times a second while riding, a picture this large would
+    // hold up the frames: a smaller one is sharp enough from the saddle.
+    size(width = 2048) {
+      if (c.width === width) return;
+      c.width = width;
+      c.height = Math.round((width * 1351) / 2048);
+      K = width / (GAUGE_BOX.x1 - GAUGE_BOX.x0);
+      fine = width < 2048 ? 90 : 25;
+      tex.dispose(); // its size on the graphics card is fixed
+      draw();
     },
     state,
   };

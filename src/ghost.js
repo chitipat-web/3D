@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RA, FA, R_FRONT, R_REAR } from './layout.js';
 import { ROAD_HALF } from './ride-physics.js';
 import { solvePose, BONES } from './rider-pose.js';
+import { shave } from './ride-light.js';
 
 const { clamp, smoothstep } = THREE.MathUtils;
 const CROWN = { f: 0.0664, r: 0.104 }; // radius of each tyre's crown
@@ -88,7 +89,7 @@ export function simplify(parts, h, skinned = false) {
     g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(SW, 4));
   }
   g.setIndex(index);
-  return g;
+  return shave(g, h * 0.16);
 }
 
 // bright at the edges, thin in the middle, a little light from above

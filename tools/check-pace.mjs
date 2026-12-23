@@ -1,0 +1,70 @@
+// Rides on made-up machines and checks that the picture settles where it is
+// smooth, without hunting up and down.   node tools/check-pace.mjs
+import { Pace, ladder } from '../src/ride-pace.js';
+
+let bad = 0;
+const ok = (good, what) => {
+  console.log(good ? 'ok  ' : 'BAD ', what);
+  if (!good) bad++;
+};
+const now = { t: 0 };
+performance.now = () => now.t;
+const PHONE = { width: 844, height: 390, dpr: 3, small: true };
+const DESK = { width: 1920, height: 950, dpr: 1, small: false };
+const RETINA = { width: 1440, height: 800, dpr: 2, small: false };
+
+// ms for a frame: fixed + per million pixels, shown at the next refresh
+function drive(screen, { fixed = 2, per, hz = 60, seconds = 90, glow = 3, mode = 'auto', later = null, start = 0 }) {
+  now.t = 1000;
+  let step;
+  const log = [];
+  const pace = new Pace(ladder(screen), { mode, start, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.ratio, s.glow]); } });
+  const tick = 1000 / hz;
+  let late = 0;
+  let n = 0;
+  let first = null;
+  for (; now.t < 1000 + seconds * 1000;) {
+    const slow = later && now.t > 1000 + later.at * 1000 ? later.by : 1;
+    const work = (fixed + (per * screen.width * screen.height * step.ratio ** 2) / 1e6 + (step.glow ? glow : 0)) * slow;
+    const dt = Math.max(1, Math.ceil(work / tick - 1e-6)) * tick;
+    now.t += dt;
+    pace.frame(dt / 1000);
+    if (dt < 19) first ??= now.t / 1000 - 1;
+    if (now.t > 11000) {
+      n++;
+      if (dt > 19) late++;
+    }
+  }
+  return { late: late / n, first, step, log, pace, changes: log.filter(([t]) => t > 30).length };
+}
+const show = (r) => `ratio ${r.step.ratio.toFixed(2)}${r.step.glow ? ' glow' : ''}, smooth after ${r.first === null ? 'never' : r.first.toFixed(1) + ' s'}, ${(r.late * 100).toFixed(1)}% late, ${r.changes} changes after 30 s`;
+
+for (const [name, s] of Object.entries({ PHONE, DESK, RETINA })) console.log(name, ladder(s).map((q) => q.ratio.toFixed(2) + (q.glow ? '*' : '')).join(' '));
+let r = drive(PHONE, { per: 6 });
+ok(r.step.ratio === ladder(PHONE)[0].ratio && r.late === 0, `quick phone keeps the full picture: ${show(r)}`);
+r = drive(PHONE, { per: 24, fixed: 3 });
+ok(r.first < 3 && r.late < 0.06 && r.changes < 6, `slower phone gets smooth in under 3 s: ${show(r)}`);
+r = drive(PHONE, { per: 9, hz: 120 });
+ok(r.step.ratio === ladder(PHONE)[0].ratio, `120 Hz screen: ${show(r)}`);
+r = drive(PHONE, { per: 5, hz: 30 });
+ok(r.step.ratio > ladder(PHONE)[2].ratio && r.changes <= 12, `held at 30 by a power saver, sharpness is not thrown away: ${show(r)}`);
+r = drive(DESK, { per: 11, fixed: 4 });
+ok(r.first < 4 && r.late < 0.06 && r.changes < 6, `office computer: ${show(r)}`);
+r = drive(RETINA, { per: 3 });
+ok(r.step.glow && r.late === 0, `good laptop: ${show(r)}`);
+r = drive(DESK, { per: 5, later: { at: 20, by: 1.7 } });
+ok(r.late < 0.05, `gets warm and slows down on the way: ${show(r)}`);
+r = drive(PHONE, { per: 6, start: 3 });
+ok(r.step.ratio === ladder(PHONE)[0].ratio, `goes back up when there is time to spare: ${show(r)}`);
+r = drive(PHONE, { per: 40, mode: 'sharp' });
+ok(r.log.length === 1, 'sharp: stays as it is');
+r = drive(PHONE, { per: 6, mode: 'smooth' });
+ok(r.step.ratio < ladder(PHONE)[1].ratio, `smooth: ${show(r)}`);
+r = drive(PHONE, { per: 1200, fixed: 20, seconds: 60 });
+ok(r.step === r.pace.steps.at(-1), `far too slow, frames of half a second and more: goes all the way down: ${show(r)}`);
+r = drive(DESK, { per: 1, seconds: 20 });
+ok(Math.abs(r.pace.fps - 60) < 1.5, `counts the frames of a second: ${r.pace.fps.toFixed(1)}`);
+const wait = new Pace(ladder(PHONE), { mode: 'auto', start: 0, apply() {} });
+for (const dt of [0.0002, 5, 0.6, ...Array(70).fill(1 / 60)]) wait.frame(dt);
+ok(wait.at === 0 && Math.abs(wait.fps - 60) < 2, `back from another window: nothing changes, ${wait.fps.toFixed(1)} a second`);
+process.exit(bad ? 1 : 0);

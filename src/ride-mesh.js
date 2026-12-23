@@ -96,3 +96,80 @@ export function layered(m, near = 3.7, far = 0.083) {
   m.customProgramCacheKey = () => 'layered' + near + far;
   return m;
 }
+
+// Cuts what runs right round the circuit into nine squares, so that what is
+// behind the camera need not be drawn. The small things named in `far` also go
+// out of sight beyond that many metres. area: x and z of two corners of the
+// circuit. Returns a function to call with the place of the camera.
+export function cut(world, { area: [x0, z0, x1, z1], far = {}, least = 16000 }) {
+  const cells = [];
+  const c = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  const m = new THREE.Matrix4();
+  const third = (k) => Math.min(2, Math.max(0, Math.floor(k * 3)));
+  const cell = (x, z) => third((x - x0) / (x1 - x0)) * 3 + third((z - z0) / (z1 - z0));
+  const sort = (n, where) => {
+    const map = new Map();
+    for (let i = 0; i < n; i++) {
+      const k = where(i);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(i);
+    }
+    return [...map.values()];
+  };
+  const swap = (o, list) => {
+    for (const q of list) {
+      Object.assign(q, { name: o.name, receiveShadow: o.receiveShadow, castShadow: o.castShadow, renderOrder: o.renderOrder, frustumCulled: true });
+      Object.assign(q.userData, o.userData);
+      o.parent.add(q);
+    }
+    o.removeFromParent();
+  };
+  const all = [];
+  world.traverse((o) => o.isMesh && all.push(o));
+  for (const o of all) {
+    const g = o.geometry;
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    const limit = far[o.name];
+    if (o.isInstancedMesh) {
+      if (!limit) continue;
+      const parts = sort(o.count, (i) => (o.getMatrixAt(i, m), cell(m.elements[12], m.elements[14])));
+      swap(o, parts.map((ids) => {
+        const q = new THREE.InstancedMesh(g, o.material, ids.length);
+        ids.forEach((i, j) => {
+          o.getMatrixAt(i, m);
+          q.setMatrixAt(j, m);
+          if (o.instanceColor) q.setColorAt(j, col.fromArray(o.instanceColor.array, i * 3));
+        });
+        q.computeBoundingSphere();
+        cells.push([q, q.boundingSphere, limit]);
+        return q;
+      }));
+      o.dispose();
+    } else if (g.index && g.index.count / 3 >= least && g.boundingSphere.radius > 250 && g.groups.length < 2) {
+      const { array } = g.index;
+      const p = g.attributes.position;
+      const parts = sort(array.length / 3, (i) => {
+        c.set(0, 0, 0);
+        for (let k = 0; k < 3; k++) c.add(v.fromBufferAttribute(p, array[i * 3 + k]));
+        return cell(c.x / 3, c.z / 3);
+      });
+      swap(o, parts.map((ids) => {
+        const part = new THREE.BufferGeometry();
+        for (const [k, a] of Object.entries(g.attributes)) part.setAttribute(k, a);
+        const index = new array.constructor(ids.length * 3);
+        ids.forEach((i, j) => { for (let k = 0; k < 3; k++) index[j * 3 + k] = array[i * 3 + k]; });
+        part.setIndex(new THREE.BufferAttribute(index, 1));
+        const box = new THREE.Box3();
+        for (const i of index) box.expandByPoint(v.fromBufferAttribute(p, i));
+        part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+        part.boundingBox = box;
+        return new THREE.Mesh(part, o.material);
+      }));
+    }
+  }
+  return (at) => {
+    for (const [o, ball, limit] of cells) o.visible = at.distanceTo(ball.center) - ball.radius < limit;
+  };
+}
+const col = new THREE.Color();
