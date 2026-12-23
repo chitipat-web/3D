@@ -11,7 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export async function buildPage(page) {
   fs.rmSync(page, { recursive: true, force: true });
   fs.mkdirSync(path.join(page, 'assets/fonts'), { recursive: true });
-  await build({ entryPoints: [path.join(root, 'src/viewer.js')], bundle: true, format: 'iife', minify: true, target: 'es2020', legalComments: 'none', outfile: path.join(page, 'viewer.js'), alias: { 'three/addons': path.join(root, 'node_modules/three/examples/jsm') } });
+  await build({ entryPoints: [path.join(root, 'src/viewer.js')], inject: [path.join(root, 'app/older-phones.js')], bundle: true, format: 'iife', minify: true, target: 'es2020', legalComments: 'none', outfile: path.join(page, 'viewer.js'), alias: { 'three/addons': path.join(root, 'node_modules/three/examples/jsm') } });
   let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const cut = (re, to = '') => {
     if (!re.test(html)) throw new Error('index.html has changed: ' + re);

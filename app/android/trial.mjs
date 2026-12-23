@@ -83,8 +83,8 @@ try {
   say(await run('navigator.userAgent'));
   await run(`window.__slow = ${slow}; (async () => { ${fs.readFileSync(path.join(here, '../trial.js'), 'utf8')} })()`);
 
-  const files = adb('shell', 'ls', '-l', '/sdcard/Pictures/ZX-6R/ /sdcard/Android/data/' + APP + '/files/ 2>/dev/null || true');
-  ok(/\d{5,} .*\.png/.test(files), 'the picture is on the phone: ' + files.replace(/\s+/g, ' '));
+  const files = await tryFor('the picture on the phone', () => /\d{5,} .*\.png/.exec(adb('shell', 'ls', '-l', '/sdcard/Pictures/ZX-6R/ /sdcard/Android/data/' + APP + '/files/ 2>/dev/null || true'))?.[0], 20);
+  ok(true, 'the picture is on the phone: ' + files);
 
   await run(`document.querySelector('#ride-start').click()`);
   await tryFor('the circuit', () => run('window.__viewer.ride.active'), 120);

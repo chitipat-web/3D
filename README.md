@@ -406,6 +406,7 @@ app/
   android/              โค้ดแอป Android: หน้าต่างเต็มจอ ปุ่มย้อนกลับ การบันทึกไฟล์ และเลขเวอร์ชัน
   ios/                  โค้ดแอป iOS (Swift) และโปรเจกต์ Xcode
   fonts/                ฟอนต์ของหน้าเว็บที่ฝังไปกับแอป (OFL)
+  older-phones.js       คำสั่งที่ WebView รุ่นเก่าและ iOS 15 ไม่มี
   trial.js              บทลองที่รันในแอปบนโทรศัพท์จำลอง
 assets/
   studio_small_08_1k.hdr  ภาพสตูดิโอ HDRI "Studio Small 08" โดย Sergej Majboroda จาก Poly Haven (CC0)
