@@ -2,16 +2,16 @@
 # opens the bike, rides a little, saves a picture, uses the back button. The
 # pictures stay with the run. The app people install is built elsewhere, with
 # its own key (tools/build-apk.mjs).
-name: Android app
+name: Blank probe
 on:
   workflow_dispatch:
   push:
     branches-ignore: [gh-pages] # a copy of main
-    paths: ['app/android/**', 'app/*.js', 'app/*.apk', 'tools/app-page.mjs', 'tools/build-apk.mjs', '.github/workflows/android.yml']
+    paths: ['app/android/probe.mjs', 'app/*.js', 'app/*.apk', 'tools/app-page.mjs', 'tools/build-apk.mjs', '.github/workflows/android.yml']
 permissions:
   contents: read
 concurrency:
-  group: android-${{ github.ref }}
+  group: blank-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   trial:
@@ -20,11 +20,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['android-30;google_apis', 'android-34;google_apis', 'android-36;google_apis']
+        image: ['android-34;google_apis']
         gpu: [swiftshader_indirect]
         size: ['1080x2340']
-        include: # this one only stays up when it draws another way, which is slow: a quarter of the pixels
-          - { image: 'android-35;google_apis', gpu: swangle_indirect, size: '540x1170' }
+        debugapp: ['', '1']
+        copy: [1, 2]
+        include:
+          - { image: 'android-36;google_apis', gpu: swiftshader_indirect, size: '1080x2340', debugapp: '', copy: 1 }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,23 +62,7 @@ jobs:
           [ ${{ matrix.size }} = 540x1170 ] && adb shell 'wm size 540x1170; wm density 220'
           adb shell 'settings put global window_animation_scale 0; settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82; wm size; getprop ro.build.version.release'
       - name: Try the app
-        run: SLOW=3 node app/android/trial.mjs out/zx6r-test.apk out/trial
-      - name: The signed app opens as well
-        run: |
-          adb uninstall io.github.chitipatweb.zx6r
-          adb install app/zx6r-2019.apk
-          adb shell am start -W -n io.github.chitipatweb.zx6r/.MainActivity
-          for i in $(seq 24); do # until the bike is drawn: without it the picture is a small file
-            sleep 10
-            adb exec-out screencap -p > out/trial/signed.png
-            [ "$(stat -c %s out/trial/signed.png)" -gt 200000 ] && break
-          done
-          ls -l out/trial/signed.png
-          adb shell pidof io.github.chitipatweb.zx6r
-          [ "$(stat -c %s out/trial/signed.png)" -gt 200000 ]
-      - name: Is the phone still there
-        if: always()
-        run: pgrep -a qemu | cut -c1-120 || echo 'the emulator ended by itself'; tail -20 emulator.log; free -m; sudo dmesg | tail -15
+        run: SLOW=3 DEBUGAPP=${{ matrix.debugapp }} node app/android/probe.mjs out/zx6r-test.apk out/trial
       - uses: actions/upload-artifact@v4
         if: always()
         with:
