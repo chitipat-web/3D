@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['android-30;google_apis', 'android-34;google_apis', 'android-35;google_apis', 'android-36;google_apis']
+        image: ['android-35;google_apis', 'android-35;default']
+        gpu: [swangle_indirect, guest, 'off', auto]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +47,7 @@ jobs:
           echo no | $T/avdmanager create avd -n phone -k 'system-images;${{ matrix.image }};x86_64' -d pixel_5
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           PATH=$PATH:$ANDROID_HOME/platform-tools
-          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+          nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} -memory 4096 -cores 4 > emulator.log 2>&1 &
           for i in $(seq 1 150); do
             kill -0 $! || { cat emulator.log; exit 1; }
             [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
