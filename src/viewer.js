@@ -963,6 +963,7 @@ $('#save-glb').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------- ride mode
+const WARM = 29; // a layer for what is being made ready
 {
   let before = null; // what to put back after the ride
   let idling = false; // engine already running when the ride began
@@ -1028,14 +1029,30 @@ $('#save-glb').addEventListener('click', () => {
         if (glow) compile(null, performance.now() + 15000); // in case the glow has to go later on
         tell(0.6);
         await new Promise((r) => setTimeout(r));
-        const culled = [];
-        scene.traverse((o) => {
-          if (!o.frustumCulled) return;
-          o.frustumCulled = false;
-          culled.push(o);
-        });
-        renderFrame();
-        for (const o of culled) o.frustumCulled = true;
+        // then sent over and drawn, some at a time as well, on a layer of their own
+        const { mask } = camera.layers;
+        const lamps = [];
+        scene.traverse((o) => o.isLight && lamps.push(o));
+        for (const o of lamps) o.layers.enable(WARM);
+        const drawable = list.filter((o) => o.geometry);
+        const some = Math.max(8, Math.ceil(drawable.length / 12));
+        for (let i = 0; i < drawable.length; i += some) {
+          const part = drawable.slice(i, i + some).map((o) => [o, o.frustumCulled]);
+          for (const [o] of part) {
+            o.frustumCulled = false;
+            o.layers.enable(WARM);
+          }
+          camera.layers.set(WARM);
+          renderFrame();
+          camera.layers.mask = mask;
+          for (const [o, was] of part) {
+            o.frustumCulled = was;
+            o.layers.disable(WARM);
+          }
+          tell(0.6 + 0.36 * Math.min(1, (i + some) / drawable.length));
+          await new Promise((r) => setTimeout(r));
+        }
+        for (const o of lamps) o.layers.disable(WARM);
         renderFrame();
         clock.getDelta();
         tell(1);
@@ -1143,7 +1160,10 @@ function startAgain() {
   if (times < 3) {
     const go = () => (document.hidden ? document.addEventListener('visibilitychange', go, { once: true }) : location.reload());
     setTimeout(go, 1200);
-  } else $('#lost-again').hidden = false;
+  } else {
+    $('#lost small').textContent = 'เครื่องอาจเหลือหน่วยความจำน้อย ลองปิดแอปอื่นก่อน แล้วกดเปิดใหม่';
+    $('#lost-again').hidden = false;
+  }
 }
 renderer.domElement.addEventListener('webglcontextlost', startAgain);
 $('#lost-again').addEventListener('click', () => location.reload());
