@@ -5,9 +5,10 @@ set -u
 app=$1; out=$2; here=$(cd "$(dirname "$0")" && pwd); id=io.github.chitipatweb.zx6r
 mkdir -p "$out"; log="$out/trial.log"; : > "$log"
 xcrun simctl install booted "$app"
-# An Intel Mac on GitHub has no graphics card. iOS ends a page whose drawing
-# takes longer than about half a minute, so it gets fewer pixels there.
-[ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: ${SHARP:-0.5} });"
+# An Intel Mac on GitHub has neither a graphics card nor a sound card. iOS ends
+# the drawing of a page that takes longer than about half a minute, and its sound
+# system gives up as well: so fewer pixels there, and no sound.
+[ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext;"
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1};
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
 seen=""; end=$((SECONDS + ${PATIENCE:-900}))
@@ -21,5 +22,6 @@ done
 cat "$log"
 xcrun simctl io booted screenshot "$out/end.png" > /dev/null 2>&1
 xcrun simctl spawn booted log show --last 20m --style compact --predicate 'process BEGINSWITH "com.apple.WebKit" OR process == "ZX6R"' > "$out/system.log" 2>&1
+cp ~/Library/Logs/DiagnosticReports/*{WebKit,ZX6R}* "$out" 2> /dev/null
 xcrun simctl terminate booted $id
 grep -aq 'log END' "$log" && ! grep -aqE 'BAD|error unc|error unh|ended by the system' "$log"
