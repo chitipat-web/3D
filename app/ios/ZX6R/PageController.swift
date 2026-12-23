@@ -86,58 +86,51 @@ final class PageController: UIViewController {
     }
 
     // ---- the bike in the room, in Apple's own AR view
-    private func showAR(_ done: @escaping (Bool) -> Void) {
+    private func showAR() async -> Bool {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let at = caches.appendingPathComponent("kawasaki-zx6r-2019.usdz")
-        let show = {
-            self.shown = at
-            let q = QLPreviewController()
-            q.dataSource = self
-            self.present(q, animated: true)
-            done(true)
+        if !FileManager.default.fileExists(atPath: at.path) {
+            guard let (tmp, answer) = try? await URLSession.shared.download(from: Self.model),
+                  (answer as? HTTPURLResponse)?.statusCode == 200,
+                  (try? FileManager.default.moveItem(at: tmp, to: at)) != nil else { return false }
         }
-        if FileManager.default.fileExists(atPath: at.path) { return show() }
-        URLSession.shared.downloadTask(with: Self.model) { tmp, answer, _ in
-            var good = false
-            if let tmp, (answer as? HTTPURLResponse)?.statusCode == 200 {
-                good = (try? FileManager.default.moveItem(at: tmp, to: at)) != nil
-            }
-            DispatchQueue.main.async { good ? show() : done(false) }
-        }.resume()
+        shown = at
+        let q = QLPreviewController()
+        q.dataSource = self
+        present(q, animated: true)
+        return true
     }
 }
 
 extension PageController: WKScriptMessageHandlerWithReply {
-    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage,
-                               replyHandler reply: @escaping (Any?, String?) -> Void) {
-        guard message.frameInfo.isMainFrame, let a = message.body as? [Any], let what = a.first as? String else { return reply(nil, "?") }
+    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard message.frameInfo.isMainFrame, let a = message.body as? [Any], let what = a.first as? String else { return (nil, "?") }
         let text = a.count > 1 ? a[1] as? String : nil
         let yes = a.count > 1 ? a[1] as? Bool ?? false : false
         switch what {
         case "awake":
             UIApplication.shared.isIdleTimerDisabled = yes
-            reply(true, nil)
-        case "save": reply(start(text ?? "file"), nil)
-        case "add": reply(add(text ?? ""), nil)
-        case "end": reply(finish(yes), nil)
-        case "ar": showAR { reply($0, nil) }
+            return (true, nil)
+        case "save": return (start(text ?? "file"), nil)
+        case "add": return (add(text ?? ""), nil)
+        case "end": return (finish(yes), nil)
+        case "ar": return (await showAR(), nil)
         #if DEBUG
         case "log":
             print("PAGE", text ?? "")
             fflush(stdout)
-            reply(true, nil)
+            return (true, nil)
         #endif
-        default: reply(nil, "?")
+        default: return (nil, "?")
         }
     }
 }
 
 extension PageController: WKNavigationDelegate {
-    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url, url.scheme != "zx6r" else { return decisionHandler(.allow) }
-        if url.scheme == "https", action.navigationType == .linkActivated { UIApplication.shared.open(url) }
-        decisionHandler(url.scheme == "about" || url.scheme == "blob" ? .allow : .cancel)
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard let url = action.request.url, url.scheme != "zx6r" else { return .allow }
+        if url.scheme == "https", action.navigationType == .linkActivated { _ = await UIApplication.shared.open(url) }
+        return url.scheme == "about" || url.scheme == "blob" ? .allow : .cancel
     }
 
     /// Out of memory, mostly while in the background.
@@ -151,7 +144,7 @@ extension PageController: WKNavigationDelegate {
     #if DEBUG
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if let js = ProcessInfo.processInfo.environment["ZX6R_TRIAL"] {
-            webView.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { print("PAGE trial ended", $0); fflush(stdout) }
+            webView.callAsyncJavaScript(js + "\nreturn 1", arguments: [:], in: nil, in: .page) { print("PAGE trial ended", $0); fflush(stdout) }
         }
     }
     #endif
