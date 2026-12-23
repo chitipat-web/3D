@@ -17,6 +17,7 @@ import { loadLiveryFonts } from './fonts.js';
 import { Ride } from './ride.js';
 import { Rider } from './rider.js';
 import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
+import { tune, bench, effectText } from './tuning.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -588,11 +589,32 @@ const kit = new Kit(bike, {
     if (Math.abs(z) > 0.03) e.kids.push({ obj: m, base: m.position.clone(), dy: 0, dz: Math.sign(z) * e.off3 });
   },
 });
+// what the fitted parts do to the ride, next to the stock bike's figures
+const FIGURES = [
+  ['kg', 'น้ำหนัก', 'กก.', 1, -1],
+  ['ps', 'กำลัง', 'แรงม้า', 0, 1],
+  ['t200', '0–200', 'วิ', 2, -1],
+  ['top', 'สูงสุด', 'km/h', 0, 1],
+  ['lap', 'รอบสนาม', '', 2, -1],
+];
+let stockFigures = null;
+function showFigures() {
+  if (!ride) return; // the track is not laid out yet
+  stockFigures ??= bench(tune([]), ride.track);
+  const now = kit.on.size ? bench(tune(kit.on), ride.track) : stockFigures;
+  const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+  $('#kit-fig').innerHTML = FIGURES.map(([key, name, unit, digits, better]) => {
+    const d = +(now[key] - stockFigures[key]).toFixed(key === 'ps' ? 1 : digits);
+    const text = d ? `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(key === 'ps' ? 1 : digits)}` : '–';
+    return `<div><dt>${name}</dt><dd>${key === 'lap' ? clock(now[key]) : now[key].toFixed(digits)}${unit ? `<small>${unit}</small>` : ''}</dd><dd class="d${d ? (d * better > 0 ? ' good' : ' bad') : ''}">${text}</dd></div>`;
+  }).join('');
+}
 function showKit() {
   $$('[data-kit]').forEach((b) => b.setAttribute('aria-pressed', String(kit.on.has(b.dataset.kit))));
   $$('[data-anod]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.anod === kit.color)));
   $$('[data-wheel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wheel === kit.wheel)));
   engine.open = kit.on.has('exhaust');
+  showFigures();
   if (explodeK) applyExplode(explodeK);
 }
 function fitKit(ids, colors, keep = true) {
@@ -626,7 +648,7 @@ function lookAt([d, t, dist]) {
     b.addEventListener('click', () => {
       const on = !kit.on.has(item.id);
       fitKit(on ? [...kit.on, item.id] : [...kit.on].filter((q) => q !== item.id));
-      note.textContent = on ? `${item.name}: ${item.note}` : `ถอด${item.name}แล้ว`;
+      note.textContent = on ? `${item.name}: ${item.note} · ${effectText(item.id)}` : `ถอด${item.name}แล้ว`;
       if (on) lookAt(item.see);
     });
     $('#kit-items').append(b);
@@ -957,6 +979,7 @@ $('#save-glb').addEventListener('click', () => {
       },
     },
   });
+  showFigures();
   $('#ride-start').addEventListener('click', () => {
     if (ride.active) return;
     // the engine first: browsers allow sound only straight from the click

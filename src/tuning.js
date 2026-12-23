@@ -1,0 +1,160 @@
+// What each accessory does to the way the bike rides. Weight and power of the
+// slip-on follow the maker's figures for this model (2.8 kg lighter, +1.9 PS at
+// 9,000 rpm, +1.7 Nm at 7,500 rpm); forged wheels are 16-33% lighter than cast
+// ones. The rest are careful estimates, there is no published measurement.
+// No page code in here, so it runs in node too (tools/check-tuning.mjs).
+import { RideSim, Track, STOCK, torqueAt } from './ride-physics.js';
+
+// kg       change of weight
+// spin     further kg saved (or added) in turning parts, felt when speeding up
+// cda      change of drag area, share of the stock bike's
+// down     downforce area, m2
+// torque   [rpm, Nm] added to the engine's curve
+// turn     how much quicker the bike answers the bars, share
+// bite     how much quicker the brakes build up, share
+// damping  share of critical damping in the steering
+export const EFFECTS = {
+  exhaust: { kg: -2.8, torque: [[4500, 0], [6000, 1.2], [7500, 1.7], [9000, 1.5], [11000, 1.3], [13500, 1], [16000, 0.8]] },
+  tail: { kg: -0.6, cda: -0.005 },
+  screen: { kg: 0.15, cda: -0.03 },
+  seat: { kg: -0.3, cda: -0.005 },
+  levers: { kg: 0.1, bite: 0.15 },
+  sliders: { kg: 1.1, cda: 0.005 },
+  damper: { kg: 0.45, turn: -0.02, damping: 0.3 },
+  wings: { kg: 0.35, cda: 0.015, down: 0.02 }, // about 6 kg at 250 km/h
+  carbon: { kg: -1.1 },
+  pads: { kg: 0.2, turn: 0.04 },
+  forged: { kg: -2.2, spin: -1.2, turn: 0.06 },
+  chain: { kg: -0.9, spin: -0.3 },
+};
+
+const curve = (points, x) => {
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [x0, y0] = points[i - 1];
+    const [x1, y1] = points[i];
+    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+  }
+  return points[points.length - 1][1];
+};
+
+// the same accessories always give the same name, in any order
+export const setupKey = (ids) => [...ids].filter((id) => EFFECTS[id]).sort().join('+');
+
+// The bike with these accessories fitted, as RideSim wants it.
+export function tune(ids) {
+  const s = { ...STOCK };
+  const more = [];
+  for (const id of ids) {
+    const e = EFFECTS[id];
+    if (!e) continue;
+    s.mass += e.kg || 0;
+    s.spin += e.spin || 0;
+    s.cda += STOCK.cda * (e.cda || 0);
+    s.down += e.down || 0;
+    s.turn += e.turn || 0;
+    s.bite += e.bite || 0;
+    s.damping += e.damping || 0;
+    if (e.torque) more.push(e.torque);
+  }
+  if (more.length) s.torque = (rpm) => (rpm > 16200 ? 0 : more.reduce((t, c) => t + curve(c, rpm), 0));
+  return s;
+}
+
+const RIDER = 75;
+export function figures(spec) {
+  let ps = 0;
+  for (let rpm = 9000; rpm <= 16000; rpm += 50) ps = Math.max(ps, ((torqueAt(rpm) + spec.torque(rpm)) * rpm) / 7023.5);
+  return { kg: spec.mass - RIDER, ps };
+}
+
+// a straight road for the acceleration run
+let road = null;
+function straight() {
+  if (road) return road;
+  const n = 400;
+  const zero = () => new Float64Array(n);
+  road = Object.assign(Object.create(Track.prototype), { n, step: 2, length: 2 * n, x: Float64Array.from({ length: n }, (_, i) => i * 2), z: zero(), yaw: zero(), k: zero(), lineK: zero() });
+  road.lineV = road.speeds();
+  return road;
+}
+
+// Best lap this bike can do: the racing line taken at 90% of what the tyres
+// hold, full power out of the corners, full brakes into them. Uses the same
+// forces as RideSim, but without a rider's or gearshift's ups and downs, so
+// that small changes can be compared.
+export function limitLap(spec, track) {
+  const sim = new RideSim(track, spec);
+  const { n } = track;
+  const X = track.lineX;
+  const Z = track.lineZ;
+  const v = new Float64Array(n);
+  const ds = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    ds[i] = Math.hypot(X[j] - X[i], Z[j] - Z[i]);
+    v[i] = Math.min(90, sim.cornerSpeed(track.lineK[i], 0.9));
+  }
+  for (let q = 2 * n; q >= 0; q--) {
+    const i = q % n;
+    const j = (i + 1) % n;
+    v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * ds[i] * (Math.min(10.2, sim.tyres(v[j], track.lineK[j])) + sim.drag(v[j]))));
+  }
+  for (let q = 0; q <= 2 * n; q++) {
+    const i = q % n;
+    const j = (i + 1) % n;
+    v[j] = Math.min(v[j], Math.sqrt(Math.max(1, v[i] ** 2 + 2 * ds[i] * (Math.min(sim.pull(v[i]), sim.tyres(v[i], track.lineK[i])) - sim.drag(v[i])))));
+  }
+  let t = 0;
+  for (let i = 0; i < n; i++) t += (2 * ds[i]) / (v[i] + v[(i + 1) % n]);
+  return t;
+}
+
+// Everything the page shows about a set-up.
+export function bench(spec, track) {
+  const out = figures(spec);
+  const run = new RideSim(straight(), spec);
+  run.reset(5);
+  run.input.throttle = 1;
+  const dt = 1 / 240;
+  for (let i = 0; i < 240 * 30 && !out.t200; i++) {
+    const v0 = run.v;
+    run.step(dt);
+    for (const [k, v] of [['t100', 100 / 3.6], ['t200', 200 / 3.6]]) if (!out[k] && run.v >= v) out[k] = (i + (v - v0) / (run.v - v0)) * dt;
+  }
+  let [a, b] = [50, 95];
+  while (b - a > 1e-3) {
+    const v = (a + b) / 2;
+    if (run.pull(v) > run.drag(v)) a = v;
+    else b = v;
+  }
+  out.top = a * 3.6;
+  out.lap = limitLap(spec, track);
+  return out;
+}
+
+// The autopilot's own lap with this bike, as the times along the way: from a
+// standing start on the grid, and flying.
+export function pilotLap(spec, track, standing = false) {
+  const sim = new RideSim(track, spec);
+  sim.auto = true;
+  sim.reset(track.n - (standing ? 7 : 200));
+  if (!standing) Object.assign(sim, { v: sim.lineV[track.n - 200] * 0.9, neutral: false, gear: 3 });
+  for (let i = 0; i < 60 * 200 && !sim.last; i++) sim.step(1 / 60);
+  return sim.lastSplit;
+}
+
+// the effect of one accessory in words, for the page
+export function effectText(id) {
+  const e = EFFECTS[id];
+  const pc = (v) => `${+(Math.abs(v) * 100).toFixed(1)}%`;
+  const out = [];
+  if (e.kg) out.push(`${e.kg < 0 ? 'เบาลง' : 'หนักขึ้น'} ${Math.abs(e.kg)} กก.`);
+  if (e.torque) out.push(`แรงบิดเพิ่มสูงสุด ${Math.max(...e.torque.map((q) => q[1]))} Nm`);
+  if (e.cda) out.push(`${e.cda < 0 ? 'แรงต้านลมลดลง' : 'แรงต้านลมเพิ่มขึ้น'} ${pc(e.cda)}`);
+  if (e.down) out.push(`กดหน้ารถราว ${Math.round((0.6 * e.down * (250 / 3.6) ** 2) / 9.81)} กก. ที่ 250 กม./ชม.`);
+  if (e.turn) out.push(e.turn > 0 ? `พลิกรถไวขึ้น ${pc(e.turn)}` : `แฮนด์หนืดขึ้น ${pc(e.turn)}`);
+  if (e.bite) out.push(`เบรกติดไวขึ้น ${pc(e.bite)}`);
+  if (e.damping) out.push('แฮนด์แทบไม่สะบัด');
+  return out.join(' ');
+}

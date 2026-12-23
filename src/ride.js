@@ -2,7 +2,8 @@
 // riding model (src/ride-physics.js), and runs the cameras, controls and HUD.
 import * as THREE from 'three';
 import { FA, RA, SD, PIVOT, R_FRONT, R_REAR, steerAt } from './layout.js';
-import { Track, RideSim, keySteer, WALL } from './ride-physics.js';
+import { Track, RideSim, keySteer, WALL, STOCK } from './ride-physics.js';
+import { tune, setupKey, pilotLap } from './tuning.js';
 import { createWorld, createSky, outdoorEnvironment, SUN, FOG } from './ride-world.js';
 import { chainLinks, CHAIN_RR } from './frame.js';
 
@@ -16,7 +17,8 @@ const RIDER_LIFT = { chase: 0.5, side: 0.16, front: 0.16, rider: 0 };
 const CAMERA_NAMES = { chase: 'ตามหลัง', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่' };
 const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Controls'];
 const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
-const BEST = 'zx6r-ride-best'; // key of the saved best lap
+const LAPS = 'zx6r-ride-laps'; // key of the best laps, one for each set of accessories
+const OLD_BEST = 'zx6r-ride-best'; // one best lap, from before accessories changed the ride
 const CROWN = { f: 0.0664, r: 0.104 }; // radius of each tyre's crown
 
 // split a mesh's triangles in two by their centres
@@ -49,8 +51,13 @@ export class Ride {
     this.view = 'chase';
     this.withRider = true;
     this.body = { tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 };
+    this.setup = ''; // accessories fitted, '' = stock
+    this.laps = {}; // set-up -> { t: seconds, s: times along the lap }
     try {
-      this.sim.best = +localStorage.getItem(BEST) || null;
+      const saved = JSON.parse(localStorage.getItem(LAPS));
+      if (saved && typeof saved === 'object') for (const [k, v] of Object.entries(saved)) if (v && v.t > 0) this.laps[k] = { t: +v.t, s: Array.isArray(v.s) ? v.s : null };
+      const old = +localStorage.getItem(OLD_BEST);
+      if (old > 0 && !this.laps['']) this.laps[''] = { t: old, s: null };
     } catch {} // storage can be blocked
     this.keys = new Set();
     this.touch = { throttle: 0, brake: 0, steer: 0 };
@@ -178,6 +185,8 @@ export class Ride {
     });
     this.stillChain = ['ChainPlates', 'ChainRollers'].map((n) => drive.getObjectByName(n));
     this.#map();
+    // the stock bike on autopilot, to compare with: from the grid, and flying
+    this.pilot = [true, false].map((standing) => pilotLap(STOCK, this.track, standing));
     scene.add(this.world, this.sky, this.rig);
   }
 
@@ -210,6 +219,14 @@ export class Ride {
     this.rider = this.hooks.getRider();
     Object.assign(this.body, { tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 });
     this.#setRider(this.withRider);
+    const key = setupKey(this.hooks.kit.on);
+    if (key !== this.setup) this.sim.last = null;
+    this.setup = key;
+    this.sim.setSpec(tune(this.hooks.kit.on));
+    this.sim.best = this.laps[key]?.t || null;
+    this.rival = null;
+    this.held = 0;
+    this.#put('#ride-bike', key ? `${this.hooks.kit.on.size} ชิ้น` : 'ไม่มี');
     this.sim.auto = false;
     this.sim.reset(this.track.n - 7, 0); // the middle grid box
     this.sim.lapOn = false;
@@ -401,9 +418,9 @@ export class Ride {
   // back to the middle of the road, pointing the right way
   back() {
     const { sim } = this;
-    const keep = [sim.lapTime, sim.lapOn, sim.half, sim.helped];
+    const keep = [sim.lapTime, sim.lapOn, sim.half, sim.helped, sim.split];
     sim.reset(sim.pos.i);
-    [sim.lapTime, sim.lapOn, sim.half, sim.helped] = keep;
+    [sim.lapTime, sim.lapOn, sim.half, sim.helped, sim.split] = keep;
     this.camYaw = sim.yaw;
     this.camPos = null;
   }
@@ -416,11 +433,21 @@ export class Ride {
     sim.input.brake = Math.max(has('down'), this.touch.brake);
     this.keyTurn = keySteer(this.keyTurn, has('right') - has('left'), Math.min(dt, 0.25));
     sim.input.steer = clamp(this.keyTurn + this.touch.steer, -1, 1);
-    const { best } = sim;
+    const { best, lap } = sim;
     if (dt > 0) sim.step(Math.min(dt, 0.25));
+    if (sim.lap !== lap && this.rival) {
+      // the result of the lap stays up for a moment
+      this.#showGap(sim.last - this.rival.split[this.rival.split.length - 1]);
+      this.held = 5;
+    }
+    this.held = Math.max(0, this.held - dt);
     if (sim.best !== best) {
+      delete this.laps[this.setup]; // newest last
+      this.laps[this.setup] = { t: +sim.best.toFixed(3), s: sim.bestSplit.map((t) => +t.toFixed(2)) };
+      const others = Object.keys(this.laps).filter((k) => k);
+      if (others.length > 12) delete this.laps[others[0]];
       try {
-        localStorage.setItem(BEST, sim.best.toFixed(3));
+        localStorage.setItem(LAPS, JSON.stringify(this.laps));
       } catch {}
     }
     this.engine.drive = { rpm: sim.rpm, load: sim.thr, speed: sim.v, cut: sim.shiftT > 0 };
@@ -459,8 +486,9 @@ export class Ride {
     this.sprung.rotation.z = pitch;
     this.sprung.position.y = Yr - ry * Math.cos(pitch) - rx * Math.sin(pitch);
     if (sim.rpm > 200 && !this.reducedMotion) this.sprung.position.y += Math.sin(performance.now() * 0.12) * 0.0004;
-    this.steerHead.quaternion.setFromAxisAngle(SD, -sim.steerAngle);
-    this.hooks.kit.steer(-sim.steerAngle); // a steering damper follows
+    this.bars = sim.steerAngle + (this.reducedMotion ? 0 : sim.shake.x);
+    this.steerHead.quaternion.setFromAxisAngle(SD, -this.bars);
+    this.hooks.kit.steer(-this.bars); // a steering damper follows
     this.parts.FrontWheel.rotation.z = -sim.spin.f;
     this.parts.RearWheel.rotation.z = -sim.spin.r;
     this.#setBlur(smoothstep(sim.v, 7, 14));
@@ -500,7 +528,7 @@ export class Ride {
       lean: sim.lean,
       brake: body.brake,
       foot: body.foot,
-      steer: sim.steerAngle,
+      steer: this.bars,
       headYaw: body.yaw,
       headRoll: body.roll + Math.sin(t * 23) * 0.006 * shake,
       headPitch: Math.sin(t * 29 + 1) * 0.005 * shake - sim.rear.x * 0.4,
@@ -634,10 +662,24 @@ export class Ride {
     const { sim, track } = this;
     if (sim.auto || sim.v < 14) return false;
     for (let d = 10; d < 190; d += 8) {
-      const v = track.lineV[track.at(Math.round((sim.pos.s + d) / track.step))] * 1.14;
+      const v = sim.lineV[track.at(Math.round((sim.pos.s + d) / track.step))] * 1.14;
       if (sim.v * sim.v > v * v + 2 * 7.6 * Math.max(0, d - sim.v * 0.35)) return true;
     }
     return false;
+  }
+
+  // the lap to measure this one against
+  #opponent() {
+    const { sim, laps, setup } = this;
+    if (sim.helped) return setup ? { name: 'เทียบรถเดิม', split: this.pilot[sim.lapFrom < 20 ? 0 : 1] } : null;
+    if (setup && laps['']?.s) return { name: 'เทียบรถเดิม', split: laps[''].s };
+    return laps[setup]?.s ? { name: 'เทียบสถิติ', split: laps[setup].s } : null;
+  }
+
+  #showGap(g) {
+    this.#put('#ride-gap', g === null ? '–' : `${g > 0 ? '+' : '−'}${Math.abs(g).toFixed(2)}`);
+    const sign = g === null || Math.abs(g) < 0.005 ? '' : g > 0 ? 'behind' : 'ahead';
+    if (sign !== this.sign) $('#ride-gap').dataset.sign = this.sign = sign;
   }
 
   #hud() {
@@ -646,7 +688,12 @@ export class Ride {
     this.#put('#ride-speed', String(Math.round(sim.v * 3.6)));
     this.#put('#ride-gear', sim.neutral ? 'N' : String(sim.gear));
     this.#put('#ride-lean', `${Math.round(Math.abs(sim.lean) * 57.3)}°`);
-    if (this.frame % 4 === 0) this.#put('#ride-lap', sim.lapOn ? clock(sim.lapTime) : clock(0));
+    if (this.frame % 4 === 0) this.#put('#ride-lap', sim.lapOn ? clock(Math.max(0, sim.lapTime)) : clock(0));
+    if (this.frame % 6 === 0 && !this.held) {
+      this.rival = this.#opponent();
+      if (this.rival) this.#put('#ride-gap-name', this.rival.name);
+      this.#showGap(this.rival ? sim.gap(this.rival.split) : null);
+    }
     this.#put('#ride-last', clock(sim.last));
     this.#put('#ride-best', clock(sim.best));
     const bar = $('#ride-rpm');

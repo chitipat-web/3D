@@ -14,16 +14,25 @@ const PRIMARY = 76 / 40;
 const FINAL = 43 / 15;
 const GEARS = [37 / 13, 33 / 15, 37 / 20, 32 / 20, 27 / 19, 26 / 20];
 const TYRE_R = 0.312; // rolling radius of the rear tyre
-const MASS = 196 + 75; // bike ready to ride + rider
 const IDLE = 1300;
 const LIMIT = 16000;
-const CDA = 0.33;
 const WHEELBASE = 1.4;
+// The bike as it leaves the factory; tuning.js makes others out of it.
+export const STOCK = {
+  mass: 196 + 75, // bike ready to ride + rider, kg
+  spin: 0, // kg more or less than stock in the turning parts
+  cda: 0.33, // drag area, m2
+  down: 0, // downforce area, m2
+  torque: () => 0, // Nm on top of the curve below
+  turn: 1, // how quickly it answers the bars
+  bite: 1, // how quickly the brakes build up
+  damping: 0.05, // of the steering
+};
 const MAX_LEAN_G = Math.tan((52 * Math.PI) / 180) * G;
 
 // torque at the crank, Nm: 70.8 at 11,000 rpm, 130 PS at 13,500
 const TORQUE = [[0, 0], [1300, 30], [3000, 42], [5000, 52], [7000, 60], [9000, 66], [11000, 70.8], [12500, 69.6], [13500, 67.6], [15000, 59], [16000, 48], [16400, 0]];
-function torqueAt(rpm) {
+export function torqueAt(rpm) {
   for (let i = 1; i < TORQUE.length; i++) {
     const [r1, t1] = TORQUE[i];
     const [r0, t0] = TORQUE[i - 1];
@@ -110,13 +119,20 @@ export class Track {
     const k = new Float64Array(n);
     this.#frames(this.lineX, this.lineZ, yaw, k);
     this.lineK = k;
-    const v = Float64Array.from(k, (q) => Math.min(68, Math.sqrt(9 / Math.max(1e-5, Math.abs(q)))));
+    this.lineV = this.speeds();
+  }
+
+  // Speed along the racing line. `press` is how much downforce adds to the
+  // weight on the tyres, per (m/s)2.
+  speeds(press = 0) {
+    const { n, lineK: k } = this;
+    const v = Float64Array.from(k, (q) => Math.min(68, Math.sqrt(9 / Math.max(1e-5, Math.abs(q) - 9 * press))));
     for (let i = 2 * n; i >= 0; i--) {
       const a = this.at(i);
       const b = this.at(i + 1);
-      v[a] = Math.min(v[a], Math.sqrt(v[b] * v[b] + 2 * 6.2 * this.step));
+      v[a] = Math.min(v[a], Math.sqrt(v[b] * v[b] + 2 * 6.2 * (1 + press * v[b] * v[b]) * this.step));
     }
-    this.lineV = v;
+    return v;
   }
 
   // Nearest place on the centre line, searched around the last known index.
@@ -160,14 +176,62 @@ const spring = (s, target, w, z, dt) => {
   s.x += s.v * dt;
 };
 
+const SPLIT = 12; // samples of the road between two noted lap times
 export class RideSim {
-  constructor(track = new Track()) {
+  constructor(track = new Track(), spec = STOCK) {
     this.track = track;
+    this.setSpec(spec);
     this.input = { throttle: 0, brake: 0, steer: 0 }; // 0..1, 0..1, -1..1 (right +)
     this.auto = false;
     this.best = null;
     this.reset(0);
     this.lap = 0;
+  }
+
+  setSpec(spec) {
+    this.spec = spec;
+    this.press = (0.5 * 1.2 * spec.down) / (spec.mass * G);
+    this.lineV = this.press ? this.track.speeds(this.press) : this.track.lineV;
+  }
+
+  // --- what the bike can do at speed v, as acceleration
+  // full power in the best gear
+  pull(v) {
+    let best = 0;
+    for (const g of GEARS) {
+      const r = PRIMARY * FINAL * g;
+      const rpm = (v / TYRE_R / (2 * Math.PI)) * 60 * r;
+      if (rpm < LIMIT) best = Math.max(best, (torqueAt(rpm) + this.spec.torque(rpm)) * r);
+    }
+    return (best * 0.92) / TYRE_R / (this.spec.mass + this.spec.spin);
+  }
+
+  drag(v) {
+    return (0.5 * 1.2 * this.spec.cda * v * v) / this.spec.mass + 0.15;
+  }
+
+  // left over for driving or braking on a curve k
+  tyres(v, k = 0) {
+    const grip = 1 + this.press * v * v;
+    return 9.7 * grip * Math.sqrt(Math.max(0.06, 1 - ((v * v * Math.abs(k)) / (13.2 * grip)) ** 2));
+  }
+
+  // fastest through a curve k, using `share` of the lean
+  cornerSpeed(k, share = 1) {
+    const a = MAX_LEAN_G * share;
+    return Math.sqrt(a / Math.max(1e-6, Math.abs(k) - a * this.press));
+  }
+
+  // Seconds behind (+) or ahead (-) of another lap at the same place, from the
+  // times noted along it. null when there is nothing to compare.
+  gap(split) {
+    if (!split || !this.lapOn) return null;
+    // a sample is noted when the bike comes nearest to it, half a step early
+    const q = (this.pos.s / this.track.step + 0.5) / SPLIT;
+    if (q < 0) return null;
+    const i = Math.floor(q);
+    if (!(split[i] >= 0) || !(split[i + 1] >= 0)) return null;
+    return this.lapTime - lerp(split[i], split[i + 1], q - i);
   }
 
   // put the bike on the road at sample i, standing still
@@ -192,12 +256,14 @@ export class RideSim {
     this.pace = 0;
     this.front = { x: 0, v: 0 }; // fork compression, m
     this.rear = { x: 0, v: 0 };
+    this.shake = { x: 0, v: 0 }; // bars twitching on their own, rad
     this.spin = { f: 0, r: 0 };
     this.dist = 0;
     this.pos = track.locate(this.x, this.z);
     this.off = false;
     this.lapTime = 0;
     this.lapOn = false;
+    this.split = [];
     this.half = false;
     this.helped = false; // autopilot had a hand in this lap
     this.hit = 0;
@@ -218,7 +284,7 @@ export class RideSim {
     const dz = t.lineZ[j] - this.z;
     const a = wrap(this.yaw - Math.atan2(-dz, dx)); // + when the target is to the right
     const kWant = (2 * Math.sin(a)) / Math.max(3, Math.hypot(dx, dz));
-    const vWant = t.lineV[t.at(Math.round((pos.s + v * 0.12) / t.step))];
+    const vWant = this.lineV[t.at(Math.round((pos.s + v * 0.12) / t.step))];
     const e = vWant - v;
     return {
       steer: clamp(kWant / this.kLimit(), -1, 1),
@@ -230,18 +296,18 @@ export class RideSim {
   // tightest curvature available at this speed: steering lock, then lean
   kLimit() {
     const v = Math.max(0.5, this.v);
-    const lat = Math.min(MAX_LEAN_G, 2.5 + 0.85 * v) * (this.off ? 0.5 : 1);
+    const lat = Math.min(MAX_LEAN_G, 2.5 + 0.85 * v) * (1 + this.press * v * v) * (this.off ? 0.5 : 1);
     return Math.min(1 / 3.4, lat / (v * v));
   }
 
   #tick(dt) {
-    const { track } = this;
+    const { track, spec } = this;
     this.time += dt;
     const u = this.auto ? this.#autopilot() : this.input;
     if (this.auto) this.helped = true;
     const slew = (a, b, up, down) => (b > a ? Math.min(b, a + up * dt) : Math.max(b, a - down * dt));
     this.thr = slew(this.thr, clamp(u.throttle, 0, 1), 4, 9);
-    this.brk = slew(this.brk, clamp(u.brake, 0, 1), 5, 8);
+    this.brk = slew(this.brk, clamp(u.brake, 0, 1), 5 * spec.bite, 8);
     const v = this.v;
 
     // --- gearbox: automatic, with the quick-shifter's short ignition cut
@@ -271,15 +337,15 @@ export class RideSim {
     let drive = 0;
     if (!this.neutral) {
       const closed = v > 1.5 ? (5 + 11 * (rpm / LIMIT)) * (1 - this.thr) : 0;
-      drive = ((torqueAt(rpm) * this.thr * cut - closed) * r * 0.92) / TYRE_R / MASS;
+      drive = (((torqueAt(rpm) + spec.torque(rpm)) * this.thr * cut - closed) * r * 0.92) / TYRE_R / (spec.mass + spec.spin);
     }
     // grip shared between leaning and driving or braking
     const lat = v * v * Math.abs(this.kappa);
-    const grip = this.off ? 0.42 : 1;
+    const grip = (this.off ? 0.42 : 1) * (1 + this.press * v * v);
     const long = 9.7 * grip * Math.sqrt(Math.max(0.06, 1 - (lat / (13.2 * grip)) ** 2));
     drive = clamp(drive, -4, long);
     const brake = Math.min(this.brk * 10.2, long);
-    const drag = (0.5 * 1.2 * CDA * v * v) / MASS + 0.15 + (this.off ? 1.4 + 0.004 * v * v : 0);
+    const drag = this.drag(v) + (this.off ? 1.4 + 0.004 * v * v : 0);
     let a = drive - (v > 0 ? brake + drag : 0);
     let nv = v + a * dt;
     if (nv < 0 || (nv < 0.15 && this.thr < 0.02)) nv = 0;
@@ -296,7 +362,7 @@ export class RideSim {
       const ahead = track.k[track.at(p.i + Math.round((v * 0.6) / track.step))];
       if (Math.abs(ahead) < 1 / 260 && Math.abs(p.k) < 1 / 260) s = clamp((wrap(this.yaw - p.yaw) * 0.022 + p.k) / kMax, -0.3, 0.3);
     }
-    const w = 9.5 - 3.2 * clamp(v / 70, 0, 1); // a fast bike rolls into a corner more slowly
+    const w = (9.5 - 3.2 * clamp(v / 70, 0, 1)) * spec.turn; // a fast bike rolls into a corner more slowly
     spring(this.steer, s, w, 1, dt);
     this.steer.x = clamp(this.steer.x, -1, 1);
     this.kappa = this.steer.x * kMax;
@@ -333,18 +399,29 @@ export class RideSim {
     // --- laps
     const from = this.pos.i;
     this.pos = p;
-    if (this.lapOn) this.lapTime += dt;
+    if (this.lapOn) {
+      this.lapTime += dt;
+      const c = Math.floor(p.i / SPLIT);
+      if (p.i >= from && p.i - from < 40 && this.split[c] === undefined) this.split[c] = this.lapTime;
+    }
     const q = p.i / track.n;
     if (q > 0.4 && q < 0.6) this.half = true;
     if (from > track.n * 0.9 && p.i < track.n * 0.1) {
+      const over = clamp(p.s / Math.max(1, nv), -0.3, 0.3); // time since the line itself
       if (this.lapOn && this.half) {
         this.lap++;
-        this.last = this.lapTime;
+        this.last = this.lapTime - over;
         // only laps ridden by hand count as the best
-        if (!this.helped && (!this.best || this.last < this.best)) this.best = this.last;
+        this.lastSplit = [...Array(Math.ceil(track.n / SPLIT))].map((_, c) => this.split[c] ?? -1).concat(this.last);
+        if (!this.helped && (!this.best || this.last < this.best)) {
+          this.best = this.last;
+          this.bestSplit = this.lastSplit;
+        }
       }
       this.lapOn = true;
-      this.lapTime = 0;
+      this.lapTime = over;
+      this.lapFrom = nv;
+      this.split = [0];
       this.half = this.helped = false;
     } else if (from < track.n * 0.1 && p.i > track.n * 0.9) this.lapOn = false; // rolled back over the line
 
@@ -354,6 +431,13 @@ export class RideSim {
     const bump = (d) => rough * (Math.sin(d * 1.9) + Math.sin(d * 4.7 + 1) * 0.6 + Math.sin(d * 9.1 + 2) * 0.3);
     spring(this.front, clamp(-this.accel * 0.0046 + load * 0.035 + bump(this.dist + WHEELBASE), -0.03, 0.05), 15, 0.55, dt);
     spring(this.rear, clamp(this.accel * 0.0026 + load * 0.028 + bump(this.dist), -0.03, 0.042), 14, 0.55, dt);
+    // Bars: on hard drive the front wheel is light and every bump makes it
+    // twitch about the steering axis, until friction or a damper stops it.
+    const light = clamp((this.accel - 2) / 4, 0, 1) * clamp((nv - 12) / 12, 0, 1) + (this.off ? 0.6 * clamp(nv / 12, 0, 1) : 0);
+    const d = this.dist;
+    const kick = light * 6 * (Math.sin(d * 1.9) + Math.sin(d * 1.07 + 1) + Math.sin(d * 0.63 + 2)) * (0.6 + 0.4 * Math.sin(d * 0.11));
+    this.shake.v += (kick - 1936 * this.shake.x - 88 * spec.damping * this.shake.v) * dt;
+    this.shake.x = clamp(this.shake.x + this.shake.v * dt, -0.03, 0.03);
     this.spin.f = (this.spin.f + (nv / 0.3) * dt) % (Math.PI * 2);
     this.spin.r = (this.spin.r + (nv / 0.315) * dt) % (Math.PI * 2);
   }
