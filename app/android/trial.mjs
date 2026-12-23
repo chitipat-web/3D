@@ -63,6 +63,7 @@ try {
   adb('install', '-r', '-g', apk);
   adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
   const run = await page();
+  await tryFor('the page to arrive', () => run(`location.href.endsWith('index.html') && document.readyState !== 'loading'`));
   say(await run('navigator.userAgent'));
   await run(`window.__slow = ${slow}; (async () => { ${fs.readFileSync(path.join(here, '../trial.js'), 'utf8')} })()`);
 

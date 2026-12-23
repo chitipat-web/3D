@@ -5,7 +5,7 @@ const w = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * slow) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
 const $ = (q) => document.querySelector(q);
 const ok = (good, what) => console.log((good ? 'ok   ' : 'BAD  ') + what);
-if (await until('the bike', () => document.documentElement.classList.contains('ready'))) {
+if (await until('the bike', () => $('html.ready'))) {
   const V = window.__viewer;
   const gl = V.renderer.getContext();
   ok(isSecureContext, 'secure context; ' + gl.getParameter(gl.VERSION) + '; ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio);
