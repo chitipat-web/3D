@@ -3,8 +3,8 @@
 // (tools/check-ride.mjs). Same axes as the model: +X forward at yaw 0, +Y up,
 // +Z right. Metres, seconds, radians.
 import * as THREE from 'three';
+import { CG, G, Limits, fallStep, startFall } from './ride-real.js';
 
-const G = 9.81;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -16,12 +16,18 @@ const GEARS = [37 / 13, 33 / 15, 37 / 20, 32 / 20, 27 / 19, 26 / 20];
 const TYRE_R = 0.312; // rolling radius of the rear tyre
 const IDLE = 1300;
 const LIMIT = 16000;
-const WHEELBASE = 1.4;
+const WHEELBASE = CG.L;
+export const RIDER = 85; // 75 kg in leathers, boots and helmet
+const EFFICIENCY = 0.88; // crank to road: 118 PS measured at the wheel
+const WHEELS = 11.5; // kg, what both wheels' turning feels like when speeding up
+const CRANK = 0.013; // kg m2 of crankshaft, clutch and gears
+const LIFT = (G * CG.b) / CG.h; // push that lifts the front wheel, m/s2
+export const STOP = 8.8; // what a rider gets out of the brakes on a dry road, m/s2
 // The bike as it leaves the factory; tuning.js makes others out of it.
 export const STOCK = {
-  mass: 196 + 75, // bike ready to ride + rider, kg
+  mass: 196 + RIDER, // ready to ride, kg
   spin: 0, // kg more or less than stock in the turning parts
-  cda: 0.33, // drag area, m2
+  cda: 0.335, // drag area, m2
   down: 0, // downforce area, m2
   torque: () => 0, // Nm on top of the curve below
   turn: 1, // how quickly it answers the bars
@@ -40,6 +46,9 @@ export function torqueAt(rpm) {
   }
   return 0;
 }
+
+// air pushed into the intake at speed: 6 PS more near top speed
+const ram = (v) => 1 + 0.046 * Math.min(1, (v / 72) ** 2);
 
 // ---------------------------------------------------------------- track
 // Closed circuit. Corner points in metres (x, z); the start line is on the
@@ -124,13 +133,17 @@ export class Track {
 
   // Speed along the racing line. `press` is how much downforce adds to the
   // weight on the tyres, per (m/s)2.
-  speeds(press = 0) {
+  // With `share`, braking and cornering have to share the grip as in realistic
+  // mode: hard on the brakes upright, off them by the middle of the corner.
+  speeds(press = 0, share = false) {
     const { n, lineK: k } = this;
     const v = Float64Array.from(k, (q) => Math.min(68, Math.sqrt(9 / Math.max(1e-5, Math.abs(q) - 9 * press))));
     for (let i = 2 * n; i >= 0; i--) {
       const a = this.at(i);
       const b = this.at(i + 1);
-      v[a] = Math.min(v[a], Math.sqrt(v[b] * v[b] + 2 * 6.2 * (1 + press * v[b] * v[b]) * this.step));
+      const more = 1 + press * v[b] * v[b];
+      const free = share ? Math.max(0.12, 1 - (Math.abs(k[b]) * v[b] * v[b]) / (9.4 * more)) : 1;
+      v[a] = Math.min(v[a], Math.sqrt(v[b] * v[b] + 2 * 6.2 * more * free * this.step));
     }
     return v;
   }
@@ -181,8 +194,13 @@ const SPLIT = 12; // samples of the road between two noted lap times
 // nearest to its sample, half a step early; the first and last are the line.
 export const splitAt = (track, c, n) => (c <= 0 ? 0 : c >= n ? track.length : (c * SPLIT - 0.5) * track.step);
 export class RideSim {
-  constructor(track = new Track(), spec = STOCK) {
+  // real: tyres slide and the bike can fall (ride-real.js), else it is kept
+  // upright; aids: traction control and ABS on, in that mode
+  constructor(track = new Track(), spec = STOCK, real = false) {
     this.track = track;
+    this.real = real;
+    this.aids = true;
+    this.limits = new Limits();
     this.setSpec(spec);
     this.input = { throttle: 0, brake: 0, steer: 0 }; // 0..1, 0..1, -1..1 (right +)
     this.auto = false;
@@ -194,19 +212,25 @@ export class RideSim {
   setSpec(spec) {
     this.spec = spec;
     this.press = (0.5 * 1.2 * spec.down) / (spec.mass * G);
-    this.lineV = this.press ? this.track.speeds(this.press) : this.track.lineV;
+    this.lineV = this.press || this.real ? this.track.speeds(this.press, this.real) : this.track.lineV;
   }
 
   // --- what the bike can do at speed v, as acceleration
-  // full power in the best gear
+  // from Nm at the crank, through the gears (r: whole ratio)
+  drive(torque, r) {
+    const { mass, spin } = this.spec;
+    return (torque * r * EFFICIENCY) / TYRE_R / (mass + spin + WHEELS + CRANK * (r / TYRE_R) ** 2);
+  }
+
+  // full power in the best gear, with the front wheel just on the ground
   pull(v) {
     let best = 0;
     for (const g of GEARS) {
       const r = PRIMARY * FINAL * g;
       const rpm = (v / TYRE_R / (2 * Math.PI)) * 60 * r;
-      if (rpm < LIMIT) best = Math.max(best, (torqueAt(rpm) + this.spec.torque(rpm)) * r);
+      if (rpm < LIMIT) best = Math.max(best, this.drive((torqueAt(rpm) + this.spec.torque(rpm)) * ram(v), r));
     }
-    return (best * 0.92) / TYRE_R / (this.spec.mass + this.spec.spin);
+    return Math.min(best, LIFT);
   }
 
   drag(v) {
@@ -275,6 +299,16 @@ export class RideSim {
     this.helped = false; // autopilot had a hand in this lap
     this.hit = 0;
     this.time = 0;
+    this.fall = null;
+    this.falls = 0; // on this lap
+    this.limits.reset();
+  }
+
+  // Upright on the road again where it is now, the lap still running.
+  recover() {
+    const keep = ['lapTime', 'lapOn', 'half', 'helped', 'split', 'line', 'lead', 'run', 'dist', 'time', 'falls'].map((k) => [k, this[k]]);
+    this.reset(this.pos.i);
+    Object.assign(this, Object.fromEntries(keep));
   }
 
   step(dt) {
@@ -285,7 +319,7 @@ export class RideSim {
   #autopilot() {
     const { track: t, pos } = this;
     const v = this.v;
-    const ahead = 7 + v * 0.42;
+    const ahead = this.real ? 7 + v * 0.62 : 7 + v * 0.42; // it takes time to lean
     const j = t.at(Math.round((pos.s + ahead) / t.step));
     const dx = t.lineX[j] - this.x;
     const dz = t.lineZ[j] - this.z;
@@ -310,11 +344,21 @@ export class RideSim {
   #tick(dt) {
     const { track, spec } = this;
     this.time += dt;
+    if (this.fall) {
+      if (this.auto) this.helped = true;
+      fallStep(this, dt);
+      this.#move(dt, this.v);
+      this.#laps(dt, this.v);
+      this.#springs(dt, this.v);
+      // up again after a moment, or as soon as the rider wants to go
+      if (this.fall.rest > (this.input.throttle > 0.1 ? 0.4 : 1.6)) this.recover();
+      return;
+    }
     const u = this.auto ? this.#autopilot() : this.input;
     if (this.auto) this.helped = true;
     const slew = (a, b, up, down) => (b > a ? Math.min(b, a + up * dt) : Math.max(b, a - down * dt));
     this.thr = slew(this.thr, clamp(u.throttle, 0, 1), 4, 9);
-    this.brk = slew(this.brk, clamp(u.brake, 0, 1), 5 * spec.bite, 8);
+    this.brk = slew(this.brk, clamp(u.brake, 0, 1), 4 * spec.bite, 8);
     const v = this.v;
 
     // --- gearbox: automatic, with the quick-shifter's short ignition cut
@@ -344,14 +388,19 @@ export class RideSim {
     let drive = 0;
     if (!this.neutral) {
       const closed = v > 1.5 ? (5 + 11 * (rpm / LIMIT)) * (1 - this.thr) : 0;
-      drive = (((torqueAt(rpm) + spec.torque(rpm)) * this.thr * cut - closed) * r * 0.92) / TYRE_R / (spec.mass + spec.spin);
+      drive = this.drive((torqueAt(rpm) + spec.torque(rpm)) * ram(v) * this.thr * cut - closed, r);
     }
     // grip shared between leaning and driving or braking
+    if (this.real) {
+      this.#ride(dt, u, drive);
+      return;
+    }
     const lat = v * v * Math.abs(this.kappa);
     const grip = (this.off ? 0.42 : 1) * (1 + this.press * v * v);
     const long = 9.7 * grip * Math.sqrt(Math.max(0.06, 1 - (lat / (13.2 * grip)) ** 2));
-    drive = clamp(drive, -4, long);
-    const brake = Math.min(this.brk * 10.2, long);
+    drive = clamp(drive, -4, Math.min(long, LIFT));
+    // the brakes and the engine share what the tyres can hold
+    const brake = Math.max(0, Math.min(this.brk * STOP, Math.min(long, STOP) + Math.min(0, drive)));
     const drag = this.drag(v) + (this.off ? 1.4 + 0.004 * v * v : 0);
     let a = drive - (v > 0 ? brake + drag : 0);
     let nv = v + a * dt;
@@ -362,22 +411,71 @@ export class RideSim {
 
     // --- steering: the input asks for a share of the tightest line
     const kMax = this.kLimit();
-    let s = clamp(u.steer, -1, 1);
+    this.#bars(this.#wish(u, kMax), dt);
+    this.kappa = this.steer.x * kMax;
+    this.#lean(Math.atan((this.kappa * nv * nv) / G), dt);
+    this.#move(dt, nv);
+    this.#laps(dt, nv);
+    this.#springs(dt, nv);
+  }
+
+  // Realistic mode, from the engine's push on. At walking pace the bars steer;
+  // above it the bike turns because it leans.
+  #ride(dt, u, engine) {
+    const { limits } = this;
+    const v = this.v;
+    const kMax = this.kLimit();
+    const s = this.#wish(u, kMax);
+    this.#bars(s, dt);
+    const slow = v < 5;
+    if (slow) limits.follow(Math.atan((this.steer.x * kMax * v * v) / G), dt);
+    const drag = v > 0 ? this.drag(v) + (this.off ? 1.4 + 0.004 * v * v : 0) : 0;
+    const r = limits.step(this, dt, Math.max(v, 1.5), Math.max(engine, -4), v > 0 ? this.brk * (this.aids ? 9.6 : 15) : 0, s, kMax, this.aids);
+    let nv = v + (r.push - drag) * dt;
+    if (nv < 0 || (nv < 0.15 && this.thr < 0.02)) nv = 0;
+    this.accel += ((nv - v) / dt - this.accel) * Math.min(1, 14 * dt);
+    this.v = nv;
+    this.kappa = slow ? this.steer.x * kMax : r.kappa;
+    if (!slow) this.steer = { x: clamp(this.kappa / kMax, -1, 1), v: 0 };
+    this.#lean(slow ? limits.tilt : r.lean, dt);
+    this.#move(dt, nv);
+    this.#laps(dt, nv);
+    this.#springs(dt, nv);
+    if (limits.fell && !this.fall) this.#drop(limits.fell);
+  }
+
+  #drop(kind) {
+    this.falls++;
+    startFall(this, kind);
+  }
+
+  // where the rider wants to go, as a share of the tightest line
+  #wish(u, kMax) {
+    const { track, v } = this;
+    const s = clamp(u.steer, -1, 1);
     if (!this.auto && Math.abs(s) < 0.04 && !this.off && v > 8) {
       // hands off on a straight: hold the road's direction
       const p = this.pos;
       const ahead = track.k[track.at(p.i + Math.round((v * 0.6) / track.step))];
-      if (Math.abs(ahead) < 1 / 260 && Math.abs(p.k) < 1 / 260) s = clamp((wrap(this.yaw - p.yaw) * 0.022 + p.k) / kMax, -0.3, 0.3);
+      if (Math.abs(ahead) < 1 / 260 && Math.abs(p.k) < 1 / 260) return clamp((wrap(this.yaw - p.yaw) * 0.022 + p.k) / kMax, -0.3, 0.3);
     }
-    const w = (9.5 - 3.2 * clamp(v / 70, 0, 1)) * spec.turn; // a fast bike rolls into a corner more slowly
+    return s;
+  }
+
+  #bars(s, dt) {
+    const w = (9.5 - 3.2 * clamp(this.v / 70, 0, 1)) * this.spec.turn; // a fast bike rolls into a corner more slowly
     spring(this.steer, s, w, 1, dt);
     this.steer.x = clamp(this.steer.x, -1, 1);
-    this.kappa = this.steer.x * kMax;
-    const lean = Math.atan((this.kappa * nv * nv) / G);
+  }
+
+  #lean(lean, dt) {
     this.leanRate += ((lean - this.lean) / dt - this.leanRate) * Math.min(1, 12 * dt);
     this.lean = lean;
+  }
 
-    // --- move
+  // along the road, or along the barrier
+  #move(dt, nv) {
+    const { track } = this;
     this.yaw = wrap(this.yaw - this.kappa * nv * dt);
     this.x += Math.cos(this.yaw) * nv * dt;
     this.z -= Math.sin(this.yaw) * nv * dt;
@@ -395,6 +493,9 @@ export class RideSim {
       const back = Math.abs(e) > Math.PI / 2 ? Math.PI : 0;
       const into = -side * Math.sin(e) > 0;
       if (into) {
+        // a graze, or in realistic mode a crash
+        if (this.real && !this.fall && nv * Math.abs(Math.sin(e)) > 2.5) this.limits.fell = 'wall';
+        if (this.fall) this.v *= 0.5;
         this.v *= 1 - 0.55 * Math.abs(Math.sin(e));
         this.yaw = wrap(p.yaw + back + side * (back ? -1 : 1) * 0.03);
         this.steer.x *= 0.2;
@@ -404,9 +505,12 @@ export class RideSim {
       p.off = side * wall;
     }
 
-    // --- laps
-    const from = this.pos.i;
+    this.from = this.pos.i;
     this.pos = p;
+  }
+
+  #laps(dt, nv) {
+    const { track, from, pos: p } = this;
     if (this.lapOn) {
       this.lapTime += dt;
       const c = Math.floor(p.i / SPLIT);
@@ -442,10 +546,15 @@ export class RideSim {
       // from the grid: seconds between moving off and the line
       this.lead = this.dist < 20 ? this.run - over : 0;
       this.half = this.helped = false;
+      this.falls = 0;
     } else if (from < track.n * 0.1 && p.i > track.n * 0.9) this.lapOn = false; // rolled back over the line
 
-    // --- suspension: weight moves with braking and power, corners load both
-    const load = 1 / Math.cos(this.lean) - 1;
+  }
+
+  // suspension: weight moves with braking and power, corners load both
+  #springs(dt, nv) {
+    const { spec } = this;
+    const load = this.fall ? 0 : 1 / Math.cos(this.lean) - 1;
     const rough = nv < 0.5 ? 0 : Math.min(1, nv / 30) * (this.off ? 0.011 : 0.0011);
     const bump = (d) => rough * (Math.sin(d * 1.9) + Math.sin(d * 4.7 + 1) * 0.6 + Math.sin(d * 9.1 + 2) * 0.3);
     spring(this.front, clamp(-this.accel * 0.0046 + load * 0.035 + bump(this.dist + WHEELBASE), -0.03, 0.05), 15, 0.55, dt);
@@ -457,8 +566,10 @@ export class RideSim {
     const kick = light * 6 * (Math.sin(d * 1.9) + Math.sin(d * 1.07 + 1) + Math.sin(d * 0.63 + 2)) * (0.6 + 0.4 * Math.sin(d * 0.11));
     this.shake.v += (kick - 1936 * this.shake.x - 88 * spec.damping * this.shake.v) * dt;
     this.shake.x = clamp(this.shake.x + this.shake.v * dt, -0.03, 0.03);
-    this.spin.f = (this.spin.f + (nv / 0.3) * dt) % (Math.PI * 2);
-    this.spin.r = (this.spin.r + (nv / 0.315) * dt) % (Math.PI * 2);
+    const turn = this.fall ? Math.max(0, 1 - this.fall.t * 0.5) : 1; // wheels in the air run down
+    const { wash, locked, use } = this.limits;
+    this.spin.f = (this.spin.f + (nv / 0.3) * turn * (locked ? 0.05 : 1 - 0.1 * wash) * dt) % (Math.PI * 2);
+    this.spin.r = (this.spin.r + (nv / 0.315) * turn * (this.real && use.r > 1 ? 1 + (use.r - 1) * 1.5 : 1) * dt) % (Math.PI * 2);
   }
 
   #shift(d) {
@@ -470,6 +581,9 @@ export class RideSim {
   // front wheel's steering angle, + to the right, with the push the other
   // way that tips a motorcycle into a corner
   get steerAngle() {
+    if (this.fall) return clamp(this.fall.side * this.fall.t * 1.2, -0.4, 0.4);
+    // the line itself holds the countersteering, and a slide is caught with it
+    if (this.real && this.v > 5) return clamp(Math.atan(WHEELBASE * this.kappa * Math.cos(this.lean)) * 1.1 - this.limits.slide, -0.47, 0.47);
     const c = clamp(this.v / 12, 0, 1);
     return clamp(Math.atan(WHEELBASE * this.kappa * Math.cos(this.lean)) * 1.1 - this.leanRate * 0.018 * c, -0.47, 0.47);
   }

@@ -49,7 +49,7 @@ export class LapPath {
       T.push(lap.s[c]);
       O.push(off(c));
     }
-    Object.assign(this, { S, T, O, time: lap.s[N], start: T[0], hint: 0 });
+    Object.assign(this, { S, T, O, lead: lap.lead, time: lap.s[N], start: T[0], hint: 0 });
     // speed along the road: slopes that never overshoot (monotone cubic)
     const slopes = (x, y) => {
       const d = y.slice(1).map((v, i) => (v - y[i]) / (x[i + 1] - x[i]));
@@ -101,20 +101,22 @@ export class LapPath {
     return { x: track.x[a] + (track.x[b] - track.x[a]) * t, z: track.z[a] + (track.z[b] - track.z[a]) * t, mid, off, yaw: mid - Math.atan(slope) };
   }
 
-  // The bike t seconds after the line (before it: on the way from the grid;
-  // after the lap: straight on).
+  // The bike t seconds after the line (before it: on the way from the grid, or
+  // still at the end of the lap before; after the lap: straight on).
   // x, z: on the road; mid: heading of the road; off: metres right of its centre.
   at(t) {
     const { T, S } = this;
-    const q = Math.min(Math.max(t, T[0]), this.time);
+    const early = t < T[0] && !this.lead;
+    const end = S[S.length - 1];
+    const q = Math.min(Math.max(early ? t + this.time : t, T[0]), this.time);
     const i = this.#find(T, q);
     let [s, v] = this.#cubic(T, S, this.V, i, q);
-    if (t < T[0]) {
-      v = this.V[0];
-      s += v * (t - T[0]);
-    }
     if (t > this.time) s += v * (t - this.time);
     const p = this.#place(s);
+    if (early) {
+      s -= end;
+      p.off += (this.O[0] - p.off) * Math.max(0, 1 + t / 0.5) ** 2; // over to where this lap starts
+    }
     const k = -wrap(this.#place(s + 6).yaw - this.#place(s - 6).yaw) / 12;
     p.x += Math.sin(p.mid) * p.off;
     p.z += Math.cos(p.mid) * p.off;

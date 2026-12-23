@@ -42,7 +42,9 @@ export class EngineSound {
     this.running = false;
     this.rpm = 0;
     this.throttle = 0; // 0..1, the rider's hand
-    this.drive = null; // while riding: { rpm, load, speed, cut } from the riding model
+    // while riding, from the riding model: { rpm, load, speed, cut, off: engine
+    // stopped by a fall, squeal: sliding tyres, scrape: metal on the road, 0..1 }
+    this.drive = null;
     this.muted = false;
     this.open = false; // aftermarket exhaust
     this.revs = new RevModel();
@@ -185,6 +187,14 @@ export class EngineSound {
     this.tyre = filter('bandpass', 700, 0.8);
     this.tyreGain = gain();
     noise.connect(this.tyre).connect(this.tyreGain).connect(comp);
+    // a sliding tyre sings in two narrow bands, metal grates in wide ones
+    this.squeal = [filter('bandpass', 980, 14), filter('bandpass', 1530, 18)];
+    this.squealGain = gain();
+    for (const f of this.squeal) noise.connect(f).connect(this.squealGain);
+    this.squealGain.connect(comp);
+    this.scrapeGain = gain();
+    for (const [f, q] of [[520, 1.6], [1900, 2.2], [4300, 1.2]]) noise.connect(filter('bandpass', f, q)).connect(this.scrapeGain);
+    this.scrapeGain.connect(comp);
     noise.start();
     this.master = master;
     this.place();
@@ -215,10 +225,10 @@ export class EngineSound {
     const q = this.q;
     if (this.drive && this.running && this.revs.state === 'run') {
       const d = this.drive;
-      q.rpm = Math.max(d.rpm, 600);
+      q.rpm = Math.max(d.rpm, d.off ? 0 : 600);
       q.throttle = d.load;
-      q.spark = d.cut ? 0 : 1;
-      q.fuel = d.load < 0.015 && d.rpm > 6500 ? 0 : 1;
+      q.spark = d.cut || d.off ? 0 : 1;
+      q.fuel = d.off || (d.load < 0.015 && d.rpm > 6500) ? 0 : 1;
       q.starter = 0;
       q.speed = d.speed;
       this.revs.rpm = d.rpm;
@@ -237,6 +247,11 @@ export class EngineSound {
     this.wind.frequency.setTargetAtTime((this.helmet ? 180 : 320) + 1100 * air * gust, t, 0.12);
     this.tyreGain.gain.setTargetAtTime(0.09 * air, t, 0.1);
     this.tyre.frequency.setTargetAtTime(450 + 700 * air, t, 0.1);
+    const { squeal = 0, scrape = 0 } = this.muted ? {} : this.drive || {};
+    this.squealGain.gain.setTargetAtTime(1.5 * squeal, t, 0.05);
+    const pitch = 1 - 0.12 * squeal + 0.05 * Math.sin(t * 9.1) * Math.sin(t * 3.7);
+    this.squeal.forEach((f, i) => f.frequency.setTargetAtTime([980, 1530][i] * pitch, t, 0.04));
+    this.scrapeGain.gain.setTargetAtTime(scrape * (0.55 + 0.3 * Math.sin(t * 23) * Math.sin(t * 7.3 + 1) + 0.15 * Math.sin(t * 61)), t, 0.02);
     this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, t, 0.03);
     return this.rpm;
   }

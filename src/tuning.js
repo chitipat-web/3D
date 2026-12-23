@@ -3,7 +3,7 @@
 // 9,000 rpm, +1.7 Nm at 7,500 rpm); forged wheels are 16-33% lighter than cast
 // ones. The rest are careful estimates, there is no published measurement.
 // No page code in here, so it runs in node too (tools/check-tuning.mjs).
-import { RideSim, Track, STOCK, torqueAt } from './ride-physics.js';
+import { RideSim, Track, STOCK, RIDER, STOP, torqueAt } from './ride-physics.js';
 
 // kg       change of weight
 // spin     further kg saved (or added) in turning parts, felt when speeding up
@@ -61,7 +61,6 @@ export function tune(ids) {
   return s;
 }
 
-const RIDER = 75;
 export function figures(spec) {
   let ps = 0;
   for (let rpm = 9000; rpm <= 16000; rpm += 50) ps = Math.max(ps, ((torqueAt(rpm) + spec.torque(rpm)) * rpm) / 7023.5);
@@ -98,7 +97,7 @@ export function limitLap(spec, track) {
   for (let q = 2 * n; q >= 0; q--) {
     const i = q % n;
     const j = (i + 1) % n;
-    v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * ds[i] * (Math.min(10.2, sim.tyres(v[j], track.lineK[j])) + sim.drag(v[j]))));
+    v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * ds[i] * (Math.min(STOP, sim.tyres(v[j], track.lineK[j])) + sim.drag(v[j]))));
   }
   for (let q = 0; q <= 2 * n; q++) {
     const i = q % n;
@@ -135,8 +134,8 @@ export function bench(spec, track) {
 
 // The autopilot's own lap with this bike, as LapPath wants it: from a standing
 // start on the grid, or flying.
-export function pilotLap(spec, track, standing = false) {
-  const sim = new RideSim(track, spec);
+export function pilotLap(spec, track, standing = false, real = false) {
+  const sim = new RideSim(track, spec, real);
   sim.auto = true;
   sim.reset(track.n - (standing ? 7 : 200));
   if (!standing) Object.assign(sim, { v: sim.lineV[track.n - 200] * 0.9, neutral: false, gear: 3 });
