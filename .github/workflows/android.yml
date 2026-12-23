@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['android-30;google_apis', 'android-34;google_apis', 'android-35;google_apis']
+        image: ['android-30;google_apis', 'android-34;google_apis', 'android-35;google_apis', 'android-36;google_apis']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +55,9 @@ jobs:
           adb shell 'settings put global window_animation_scale 0; settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82; wm size; getprop ro.build.version.release'
       - name: Try the app
         run: SLOW=3 node app/android/trial.mjs out/zx6r-test.apk out/trial
+      - name: Is the phone still there
+        if: always()
+        run: pgrep -a qemu | cut -c1-120 || echo 'the emulator ended by itself'; tail -20 emulator.log; free -m; sudo dmesg | tail -15
       - uses: actions/upload-artifact@v4
         if: always()
         with:

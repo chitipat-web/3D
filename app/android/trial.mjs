@@ -4,7 +4,7 @@
 //   node app/android/trial.mjs zx6r-test.apk <folder for the pictures>
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 
 const [apk, out] = process.argv.slice(2);
 const APP = 'io.github.chitipatweb.zx6r';
@@ -14,9 +14,10 @@ fs.mkdirSync(out, { recursive: true });
 const log = fs.createWriteStream(path.join(out, 'trial.log'));
 const say = (t) => { console.log(t); log.write(t + '\n'); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 40000 }).trim();
 const picture = (name) => { fs.writeFileSync(path.join(out, name + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26, timeout: 60000 })); };
-process.on('exit', () => { fs.writeFileSync(path.join(out, 'logcat.txt'), execFileSync('adb', ['logcat', '-d'], { maxBuffer: 1 << 28 })); });
+// all the while, as a phone that hangs tells nothing afterwards
+spawn('adb', ['logcat', '-b', 'main,system,crash,kernel'], { stdio: ['ignore', fs.openSync(path.join(out, 'logcat.txt'), 'w'), 'ignore'] }).unref();
 let bad = 0;
 const ok = (good, what) => { if (!good) bad++; say((good ? 'ok   ' : 'BAD  ') + what); };
 
@@ -28,7 +29,7 @@ const tryFor = async (what, f, sec = 60) => {
   }
 };
 
-const alive = () => { try { return adb('shell', 'pidof', APP); } catch { return ''; } };
+const alive = () => { try { return adb('shell', 'pidof', APP) || 'gone'; } catch (e) { return e.status === 1 && !e.stderr ? 'gone' : 'no answer from the phone: ' + (e.stderr || e.code); } };
 let run; // evaluates on the page
 async function connect() {
   const pid = await tryFor('the app', () => adb('shell', 'pidof', APP));
@@ -68,7 +69,7 @@ async function connect() {
 }
 
 setTimeout(() => { // the page may never answer
-  say('BAD  gave up after a quarter of an hour; the app is ' + (alive() || 'gone'));
+  say('BAD  gave up after a quarter of an hour; the app: ' + alive());
   try { picture('stuck'); } catch {}
   process.exit(1);
 }, 15 * 60000).unref();
@@ -81,7 +82,7 @@ try {
   await tryFor('the page to arrive', async () => {
     try { return await run(`location.href.endsWith('index.html') && document.readyState !== 'loading'`); } catch (e) {
       say('again: ' + e.message + '; ' + alive());
-      if (!alive()) adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
+      if (alive() === 'gone') adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
       await connect();
       return false;
     }
