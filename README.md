@@ -24,7 +24,8 @@
 | --- | --- |
 | **Android: ไฟล์แอป** | ดาวน์โหลด **[zx6r-2019.apk](https://chitipat-web.github.io/3D/app/zx6r-2019.apk)** (ราว 2 MB) เปิดไฟล์ อนุญาตให้เบราว์เซอร์ติดตั้งแอปถ้าเครื่องถาม แล้วกด "ติดตั้ง" |
 | Android: ผ่านเบราว์เซอร์ (Chrome, Edge) | กดปุ่ม "ติดตั้งแอป" → "ติดตั้งผ่านเบราว์เซอร์แทน" |
-| iPhone / iPad | แตะปุ่มแชร์ → "เพิ่มไปยังหน้าจอโฮม" → "เพิ่ม" (iPhone ติดตั้งไฟล์แอปนอก App Store แบบ Android ไม่ได้) |
+| **iPhone / iPad: วิธีง่ายและอยู่ถาวร** | แตะปุ่มแชร์ → "เพิ่มไปยังหน้าจอโฮม" → "เพิ่ม" |
+| iPhone / iPad: แอป iOS | ต้องเซ็นด้วย Apple ID ของตัวเองก่อน ดู[แอป iOS](#แอป-ios) ด้านล่าง |
 | Windows / Mac / Linux (Chrome, Edge) | กดปุ่ม "ติดตั้งแอป" หรือไอคอนติดตั้งท้ายแถบที่อยู่เว็บ |
 | Mac (Safari) | เมนูไฟล์ → "เพิ่มไปยัง Dock" |
 
@@ -36,6 +37,18 @@
 - แอปนี้ไม่ได้มาจาก Play Store และผู้สร้างไม่ได้ลงทะเบียนกับ Google เครื่องจึงอาจเตือนก่อนติดตั้ง
   ประเทศไทยอยู่ในกลุ่มแรกของ[กฎยืนยันตัวผู้พัฒนาของ Google](https://developer.android.com/developer-verification/guides/faq) ถ้าเครื่องไม่ยอมให้ติดตั้ง ให้ใช้วิธีผ่านเบราว์เซอร์แทน
 - ไม่อัปเดตเอง เมื่อมีเวอร์ชันใหม่ให้ดาวน์โหลดไฟล์ใหม่ติดตั้งทับ สถิติต่อรอบยังอยู่
+
+### แอป iOS
+
+ใช้กับ iOS / iPadOS 15 ขึ้นไป ทุกอย่างอยู่ในแอป เปิดได้โดยไม่ต้องต่อเน็ต ดูรถขนาดจริงด้วย AR ของ Apple ได้ (โหลดโมเดล 38 MB ครั้งแรก) และบันทึกภาพหรือโมเดลผ่านหน้าต่างแชร์ของเครื่อง
+
+Apple ไม่ให้ iPhone เปิดแอปที่ยังไม่ได้เซ็น จึงกดติดตั้งจากเว็บแบบ Android ไม่ได้ ทางเลือกมีดังนี้
+
+| ทาง | ต้องมี | อยู่ได้นาน |
+| --- | --- | --- |
+| [AltStore Classic](https://faq.altstore.io/) เปิดไฟล์ [zx6r-2019-unsigned.ipa](https://chitipat-web.github.io/3D/app/zx6r-2019-unsigned.ipa) | Apple ID ฟรี และคอมพิวเตอร์ตอนติดตั้ง | 7 วัน แล้วต้องต่ออายุใน AltStore |
+| Xcode เปิด `app/ios/ZX6R.xcodeproj` เลือก Team ของตัวเอง แล้วกด Run | Mac และ Apple ID ฟรี | [7 วัน](https://developer.apple.com/support/compare-memberships/) แล้วต้องติดตั้งใหม่ |
+| TestFlight หรือ App Store | สมาชิก Apple Developer Program (เสียเงินรายปี) | ตามเงื่อนไขของ Apple |
 
 **ติดตั้งผ่านเบราว์เซอร์**
 
@@ -321,6 +334,15 @@ git push origin main:gh-pages
 ANDROID_HOME=/path/to/android-sdk ZX6R_KEY=/path/to/zx6r-app-key.p12 node tools/build-apk.mjs
 ```
 
+แอป iOS สร้างบน Mac (Xcode 16 ขึ้นไป) ต้องเขียนหน้าเว็บลงโฟลเดอร์ของแอปก่อนเปิด Xcode
+
+```bash
+npm install && node tools/app-page.mjs app/ios/page
+open app/ios/ZX6R.xcodeproj
+```
+
+ทุกครั้งที่โค้ดของแอปเปลี่ยน GitHub จะสร้างแอปทั้งสองระบบ แล้วลองบนโทรศัพท์จำลองให้เอง: เปิดรถ ขี่ในสนาม บันทึกภาพ (`.github/workflows/`) ภาพหน้าจอและไฟล์ .ipa อยู่ในหน้า Actions ของรอบนั้น
+
 ## โครงสร้างโค้ด
 
 ```
@@ -380,7 +402,11 @@ sw.js                 เก็บไฟล์ไว้ในเครื่อ�
 icons/                ไอคอนของแอป เรนเดอร์จากโมเดลนี้
 app/
   zx6r-2019.apk         แอป Android พร้อมติดตั้ง
-  android/              โค้ดของแอป: หน้าต่างเต็มจอ ปุ่มย้อนกลับ การบันทึกไฟล์ ฟอนต์ (OFL) และเลขเวอร์ชัน
+  zx6r-2019-unsigned.ipa  แอป iOS ที่ยังไม่ได้เซ็น
+  android/              โค้ดแอป Android: หน้าต่างเต็มจอ ปุ่มย้อนกลับ การบันทึกไฟล์ และเลขเวอร์ชัน
+  ios/                  โค้ดแอป iOS (Swift) และโปรเจกต์ Xcode
+  fonts/                ฟอนต์ของหน้าเว็บที่ฝังไปกับแอป (OFL)
+  trial.js              บทลองที่รันในแอปบนโทรศัพท์จำลอง
 assets/
   studio_small_08_1k.hdr  ภาพสตูดิโอ HDRI "Studio Small 08" โดย Sergej Majboroda จาก Poly Haven (CC0)
   fonts/                  ฟอนต์ Kaushan Script และ Kanit สำหรับตัวอักษรบนลายรถ (SIL Open Font License 1.1)
@@ -392,6 +418,7 @@ tools/
   build-standalone.mjs สร้างหน้าดูโมเดลแบบไฟล์เดียวเปิดออฟไลน์ (offline/)
   build-artifact.mjs   รวมหน้าเว็บเป็นไฟล์เดียวสำหรับ Claude Artifact
   build-sw.mjs         เขียน sw.js: รายชื่อไฟล์พร้อมลายนิ้วมือ  (--check เพื่อดูว่าเป็นปัจจุบันไหม)
+  app-page.mjs         หน้าเว็บแบบที่ฝังในแอปมือถือ
   build-apk.mjs        สร้างแอป Android  (--test ไฟล์ออก.apk เพื่อลองโดยไม่ใช้กุญแจจริง)
   check-pace.mjs       ตรวจการปรับความละเอียดภาพกับเครื่องจำลองหลายความเร็ว
   check-geometry.mjs   ตรวจหา normal/ตำแหน่งที่ผิดปกติในทุก mesh
