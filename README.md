@@ -31,7 +31,7 @@
 
 ![the Android app and the iOS app](screenshots/app-phones.jpg)
 
-ซ้าย: แอป Android บน Android 16 จำลอง ขวา: แอป iOS บน iPhone จำลอง (ภาพรถฝั่งนี้หยาบเพราะเครื่องทดสอบไม่มีชิปกราฟิก จึงลดความละเอียดไว้ ไม่เกี่ยวกับเครื่องจริง)
+สองภาพซ้าย: แอป Android บน Android 16 จำลอง สองภาพขวา: แอป iOS บน iPhone จำลอง ตอนขี่และตอนบันทึกภาพ
 
 **ไฟล์แอป Android (.apk)**
 
