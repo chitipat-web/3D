@@ -4,6 +4,7 @@ const slow = window.__slow || 1;
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * slow) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
 const $ = (q) => document.querySelector(q);
+if (sessionStorage.getItem('zx6r-lost')) return console.log('BAD the graphics card went away'), console.log('END');
 const ok = (good, what) => console.log((good ? 'ok   ' : 'BAD  ') + what);
 if (await until('the bike', () => $('html.ready'))) {
   const V = window.__viewer;
@@ -15,28 +16,28 @@ if (await until('the bike', () => $('html.ready'))) {
   ok(localStorage.getItem('trial') === '1', 'keeps records');
   await w(2500);
   console.log('STEP studio');
-  await w(5000);
+  await w(5000 * slow);
   $('#ride-start').click();
   if (await until('the circuit', () => V.ride.active, 120000)) {
     ok($('#ride-full').hidden, 'no full-screen button');
     ok($('#ride-gas').offsetHeight > 0 && $('#ride-steer').offsetHeight > 0, 'throttle and steering for the thumbs');
     await w(1500);
     console.log('STEP grid');
-    await w(4000);
+    await w(4000 * slow);
     $('#ride-auto').click();
     await w(12000 * slow);
     console.log('STEP ride');
     ok(V.ride.sim.v * 3.6 > 30, 'rides: ' + Math.round(V.ride.sim.v * 3.6) + ' km/h, ' + $('#ride-fps').textContent + ' pictures a second here');
     console.log('sound: ' + V.engine.mode + ' ' + V.engine.ctx?.state);
-    await w(4000);
+    await w(4000 * slow);
     $('#ride-exit').click();
     await w(1500);
     ok(!V.ride.active, 'back in the studio');
   }
   $('#tab-files').click();
   $('#save-png').click();
-  await w(6000);
+  await w(6000 * slow);
   console.log('STEP share');
-  await w(4000);
+  await w(4000 * slow);
 }
 console.log('END');

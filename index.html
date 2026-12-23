@@ -127,12 +127,12 @@ h1 .yr { font-style: normal; font-weight: 500; color: var(--muted); font-size: 0
 #install-file a { background: var(--accent); color: var(--accent-ink); text-decoration: none; }
 #install-help p { margin: 12px 0 16px; color: var(--muted); font-size: 14px; }
 /* cover while the circuit is made ready */
-#ride-load {
+#ride-load, #lost {
   position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; gap: 16px; padding: 24px;
   background: #0d1012; color: #f1f3f4; text-align: center; font: 600 17px/1.4 var(--font-body);
 }
 #ride-load i { display: block; width: min(280px, 70vw); height: 6px; border-radius: 3px; background: linear-gradient(#7cd335, #7cd335) 0 0 / calc(var(--done, 0) * 100%) 100% no-repeat rgba(255, 255, 255, 0.16); }
-#ride-load small { font: 400 13.5px/1.5 var(--font-body); color: #aab2b8; }
+#ride-load small, #lost small { font: 400 13.5px/1.5 var(--font-body); color: #aab2b8; }
 
 .spec {
   top: calc(env(safe-area-inset-top, 0px) + 20px);
@@ -570,6 +570,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   <form method="dialog"><button type="submit">ปิด</button></form>
 </dialog>
 
+<div id="lost" role="alert" hidden><span>ชิปกราฟิกของเครื่องหยุดทำงานชั่วคราว</span><small>กำลังเปิดใหม่ สถิติต่อรอบยังอยู่ครบ</small><button type="button" id="lost-again" hidden>เปิดใหม่</button></div>
 <div id="ride-load" role="status" hidden><span>กำลังเตรียมสนาม</span><i></i><small>เตรียมภาพให้ครบก่อนออกตัว จะได้ไม่สะดุดกลางทาง</small></div>
 <section id="ride" hidden aria-label="โหมดขี่">
   <div class="ride-btns">

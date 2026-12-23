@@ -57,7 +57,7 @@ jobs:
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b
-          app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
+          SLOW=3 app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
       - uses: actions/upload-artifact@v4
         if: always()
         with:
