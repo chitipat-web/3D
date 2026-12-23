@@ -1,0 +1,544 @@
+// Physical model of the ZX-6R engine as a sound source, computed sample by
+// sample: gas pressure in the four cylinders over the crank angle, flow past
+// the valves, pressure waves running back and forth in the exhaust and intake,
+// and the noise of the moving parts. No recordings.
+//
+// Everything lives inside one function without outside references, because its
+// source text is also what the audio thread runs (see engine-sound.js).
+export function makeEngineDSP() {
+  const RAD = Math.PI / 180;
+  const GAMMA = 1.35;
+  const RGAS = 287;
+  const PA = 101325; // outside air
+  const T0 = 305; // intake air, K
+  const RHO0 = PA / (RGAS * T0);
+  const C0 = 350;
+
+  // 636 cc: bore 67 mm, stroke 45.1 mm, compression 12.9
+  const BORE = 0.067;
+  const CRANK = 0.0451 / 2;
+  const ROD = 0.0905;
+  const PISTON = (Math.PI * BORE * BORE) / 4;
+  const VC = (PISTON * CRANK * 2) / 11.9;
+  // firing order 1-2-4-3: crank angle by which each cylinder runs behind no. 1
+  const OFFSET = [0, 180, 540, 360];
+
+  // tables over the 720 degree cycle, 0 = top dead centre on the power stroke
+  const STEP = 0.5;
+  const N = 720 / STEP;
+  const LNV = new Float64Array(N + 1);
+  const VOL = new Float64Array(N + 1);
+  const AEX = new Float64Array(N + 1);
+  const AIN = new Float64Array(N + 1);
+  const lift = (d, open, close) => (d <= open || d >= close ? 0 : Math.sin((Math.PI * (d - open)) / (close - open)) ** 1.7);
+  for (let i = 0; i <= N; i++) {
+    const d = i * STEP;
+    const a = d * RAD;
+    const s = CRANK * Math.sin(a);
+    VOL[i] = VC + PISTON * (CRANK + ROD - (CRANK * Math.cos(a) + Math.sqrt(ROD * ROD - s * s)));
+    LNV[i] = Math.log(VOL[i]);
+    // two valves each: 22 mm exhaust with 7.6 mm lift, 27 mm intake with 8.8 mm
+    AEX[i] = 0.66 * 2 * Math.PI * 0.022 * 0.0076 * lift(d, 116, 392);
+    AIN[i] = 0.66 * 2 * Math.PI * 0.027 * 0.0088 * lift(d, 322, 608);
+  }
+
+  // A length of pipe: one wave runs right, one left. Strong compression waves
+  // travel faster than weak ones, so they steepen on the way (the rasp).
+  class Pipe {
+    constructor(fs, length, area, gain, cutoff, max) {
+      this.fs = fs;
+      this.length = length;
+      this.area = area;
+      this.gain = gain;
+      this.cutoff = cutoff;
+      const size = 1 << Math.ceil(Math.log2((length / 300) * fs * 1.6 + 8));
+      this.r = new Float64Array(size);
+      this.l = new Float64Array(size);
+      this.mask = size - 1;
+      this.w = 0;
+      this.fr = 0;
+      this.fl = 0;
+      this.qr = 0; // how much faster the last sample travelled
+      this.ql = 0;
+      this.max = max || 0.3;
+      this.gas(300);
+    }
+
+    // speed of sound and density follow the gas temperature
+    gas(T) {
+      const c = Math.sqrt(1.37 * RGAS * T);
+      this.rho = PA / (RGAS * T);
+      this.z = (this.rho * c) / this.area;
+      this.d = Math.max(2, (this.length / c) * this.fs - 1);
+      this.k = 1 - Math.exp((-2 * Math.PI * this.cutoff) / this.fs);
+    }
+
+    read(b, d) {
+      const t = this.w - d;
+      const i = Math.floor(t);
+      const f = t - i;
+      return b[i & this.mask] * (1 - f) + b[(i + 1) & this.mask] * f;
+    }
+
+    // waves that arrive at the right and at the left end
+    pull() {
+      const { max, d, k } = this;
+      let q = this.qr;
+      q = q > max ? max : q < -max ? -max : q;
+      let p = this.read(this.r, Math.max(1, d * (1 - q)));
+      this.qr = (0.87 / PA) * p;
+      this.fr += k * (p - this.fr);
+      q = this.ql;
+      q = q > max ? max : q < -max ? -max : q;
+      p = this.read(this.l, Math.max(1, d * (1 - q)));
+      this.ql = (0.87 / PA) * p;
+      this.fl += k * (p - this.fl);
+      this.atR = this.fr * this.gain;
+      this.atL = this.fl * this.gain;
+    }
+
+    // waves sent in at the left and at the right end
+    push(fromL, fromR) {
+      this.w = (this.w + 1) & 0x3fffffff;
+      this.r[this.w & this.mask] = fromL;
+      this.l[this.w & this.mask] = fromR;
+    }
+  }
+
+  // a resonance of the castings, struck by the moving parts
+  class Mode {
+    constructor(fs, f, q, g) {
+      const w = (2 * Math.PI * f) / fs;
+      const r = Math.exp(-w / (2 * q));
+      this.a = 2 * r * Math.cos(w);
+      this.b = -r * r;
+      this.g = g * (1 - r);
+      this.y = 0;
+      this.y1 = 0;
+    }
+
+    run(x) {
+      const y = this.g * x + this.a * this.y + this.b * this.y1;
+      this.y1 = this.y;
+      this.y = y;
+      return y;
+    }
+  }
+
+  // flow through an opening from pressure difference d: U = k sqrt(d - z U)
+  const orifice = (k, d, z) => {
+    if (k <= 0) return 0;
+    const s = d < 0 ? -1 : 1;
+    const kk = k * k;
+    const b = kk * z;
+    return s * 0.5 * (Math.sqrt(b * b + 4 * kk * d * s) - b);
+  };
+
+  return class EngineDSP {
+    constructor(fs, seed) {
+      this.fs = fs;
+      this.h = 1 / fs;
+      this.seed = seed || 20190636;
+      // what the rider and the engine management ask for
+      this.p = { rpm: 0, throttle: 0, spark: 0, fuel: 1, open: 0, starter: 0, speed: 0 };
+      this.chain = 0;
+      this.speed = 0;
+      this.rpm = 0;
+      this.thr = 0;
+      this.phase = 0;
+      this.temp = 520;
+      const cyl = [];
+      for (let i = 0; i < 4; i++) {
+        const deg = (720 - OFFSET[i]) % 720;
+        const V = VOL[Math.round(deg / STEP)];
+        cyl.push({
+          deg, P: PA, m: (PA * V) / (RGAS * 400), air: 0, lnV: LNV[Math.round(deg / STEP)],
+          raw: 0, Q: 0, x: 0, start: 0, dur: 55, port: PA, burnt: 1,
+          // no two cylinders are quite alike
+          trim: [1.02, 0.985, 0.97, 1.025][i],
+        });
+      }
+      this.cyl = cyl;
+      // exhaust: four headers, two pairs, box under the engine, link pipe, silencer
+      const pipe = (l, d, g, f, m) => new Pipe(fs, l, (Math.PI * d * d) / 4, g, f, m);
+      this.head = [0.333, 0.322, 0.327, 0.338].map((l) => pipe(l, 0.0355, 0.97, 9000));
+      this.pair = [0.296, 0.305].map((l) => pipe(l, 0.042, 0.97, 9000));
+      this.box = pipe(0.13, 0.1, 0.92, 2600);
+      this.link = pipe(0.66, 0.05, 0.97, 8000);
+      this.can1 = pipe(0.105, 0.1, 0.9, 1500);
+      this.neck = pipe(0.045, 0.045, 0.96, 3000);
+      this.can2 = pipe(0.08, 0.1, 0.9, 1700);
+      this.tail = pipe(0.09, 0.042, 0.97, 5000);
+      this.core = pipe(0.36, 0.052, 0.86, 2600); // slip-on: straight through, packed with wool
+      const front = this.head.concat(this.pair, [this.box, this.link]);
+      this.stock = front.concat([this.can1, this.neck, this.can2, this.tail]);
+      this.slip = front.concat([this.core]);
+      this.endS = { lp: 0, u: 0 };
+      this.endO = { lp: 0, u: 0 };
+      // intake: a trumpet per cylinder, airbox, ram duct
+      this.horn = [0.105, 0.105, 0.105, 0.105].map((l) => pipe(l, 0.041, 0.985, 9000));
+      this.duct = pipe(0.42, 0.068, 0.97, 5000);
+      for (const q of this.horn.concat([this.duct])) q.gas(T0);
+      this.airbox = 0;
+      this.endI = { lp: 0, u: 0 };
+      this.boxPrev = 0;
+      // castings and moving parts
+      this.modes = [[640, 9, 1.0], [1180, 12, 0.9], [1930, 14, 0.8], [2850, 16, 0.9], [4150, 18, 0.75], [5900, 18, 0.5], [7800, 16, 0.3]].map(([f, q, g]) => new Mode(fs, f, q, g));
+      this.tick = 0;
+      this.mesh = 0;
+      this.meshWob = 0;
+      this.whirr = 0;
+      this.motor = 0;
+      this.pPrev = 0;
+      // unburnt mixture in the exhaust and the bangs it makes
+      this.wet = 0;
+      this.shut = 0;
+      this.rest = 0;
+      this.pop = 0;
+      this.popDecay = 0;
+      this.n1 = 0;
+      this.n2 = 0;
+      this.n3 = 0;
+      this.hs = 0;
+      this.power = 0;
+      this.level = -20;
+      this.want = 1;
+      this.gain = 1;
+      this.count = 0;
+      this.setGas();
+    }
+
+    rnd() {
+      // xorshift: the same run every time, and no lock on the audio thread
+      let s = this.seed;
+      s ^= s << 13;
+      s ^= s >>> 17;
+      s ^= s << 5;
+      this.seed = s;
+      return (s >>> 0) / 2147483648 - 1;
+    }
+
+    set(q) {
+      Object.assign(this.p, q);
+    }
+
+    setGas() {
+      // the gas cools on its way back
+      const T = this.temp;
+      for (const q of this.head) q.gas(T);
+      for (const q of this.pair) q.gas(T * 0.95);
+      this.box.gas(T * 0.88);
+      this.link.gas(T * 0.8);
+      for (const q of [this.can1, this.neck, this.can2, this.tail]) q.gas(T * 0.68);
+      this.core.gas(T * 0.72);
+    }
+
+    // open end of a pipe: the wave turns back inverted, high notes escape
+    mouth(e, q, x, cut) {
+      e.lp += cut * (x - e.lp);
+      const back = -0.985 * e.lp;
+      const u = (x - back) / q.z;
+      e.out = u - e.u;
+      e.u = u;
+      return back;
+    }
+
+    // Fills three channels: exhaust, intake, machine. n samples.
+    process(out, n) {
+      const { p, h, fs, cyl, head, pair, horn, modes } = this;
+      const kr = 1 - Math.exp(-h / 0.014);
+      const kt = 1 - Math.exp(-h / 0.012);
+      const cutEnd = 1 - Math.exp((-2 * Math.PI * 2600) / fs);
+      const cutIn = 1 - Math.exp((-2 * Math.PI * 1500) / fs);
+      const hornSum = 4 / horn[0].z;
+      const kBox = (h * RHO0 * C0 * C0) / 0.0078;
+      const twoPi = 2 * Math.PI;
+      for (let i = 0; i < n; i++) {
+        if ((this.count++ & 255) === 0) {
+          // exhaust temperature follows load and speed within a second or so
+          const load = p.spark ? this.thr : 0;
+          const goal = 480 + 170 * Math.min(1, this.rpm / 9000) + 420 * load * Math.min(1, this.rpm / 5000 + 0.3);
+          this.temp += (goal - this.temp) * (1 - Math.exp((-256 * h) / 0.9));
+          this.setGas();
+          this.rest -= 256 * h;
+          // throttle shut at high revs: leftovers catch fire in the pipe for a moment
+          if (this.thr > 0.35) this.shut = 1.1;
+          else if (this.thr < 0.06 && this.shut > 0) {
+            this.shut -= 256 * h;
+            const open = p.open > 0.5;
+            if (this.rpm > 3800 && this.rnd() * 0.5 + 0.5 < 256 * h * (open ? 9 : 0.5) * Math.min(1, this.shut + 0.2)) {
+              this.wet = Math.max(this.wet, (open ? 0.5 : 0.25) * (0.5 + 0.5 * Math.abs(this.rnd())));
+              this.bang();
+            }
+          }
+        }
+        this.rpm += kr * (p.rpm - this.rpm);
+        this.thr += kt * (p.throttle - this.thr);
+        this.speed += kt * (p.speed - this.speed);
+        const rpm = this.rpm;
+        // each compression holds the crank back; much on the starter, a little at idle
+        const ripple = p.starter > 0 ? 0.3 : Math.min(0.12, 3e4 / (rpm * rpm + 1));
+        const wdeg = rpm * 6 * h * (1 + ripple * Math.sin(2 * RAD * cyl[0].deg)); // degrees per sample
+        const white = this.rnd();
+        this.n1 += 0.35 * (white - this.n1);
+        this.n2 += 0.08 * (white - this.n2);
+        this.n3 += 0.0015 * (white - this.n3);
+        this.hs += 0.4 * (this.n1 - this.n2 - this.hs);
+        const hiss = this.hs;
+
+        const thr = this.thr < 0 ? 0 : this.thr;
+        // opening of each 38 mm throttle body; closed leaves the idle air
+        // (on the overrun a bypass lets in a little more)
+        const At = 1.9e-6 * Math.max(1, rpm / 1700) ** 1.3 + 8.6e-4 * thr ** 1.7;
+
+        for (const q of p.open > 0.5 ? this.slip : this.stock) q.pull();
+        for (const q of horn) q.pull();
+        this.duct.pull();
+
+        let knock = 0;
+        let strike = 0;
+        let boxIn = 0;
+        for (let c = 0; c < 4; c++) {
+          const y = cyl[c];
+          const old = y.deg;
+          let deg = old + wdeg;
+          if (deg >= 720) deg -= 720;
+          y.deg = deg;
+          const t = deg / STEP;
+          const j = t | 0;
+          const f = t - j;
+          const lnV = LNV[j] + (LNV[j + 1] - LNV[j]) * f;
+          const V = VOL[j] + (VOL[j + 1] - VOL[j]) * f;
+          // piston work
+          const e = (GAMMA * (lnV - y.lnV)) / 2;
+          y.lnV = lnV;
+          let P = (y.P * (1 - e)) / (1 + e);
+          // heat lost to the walls
+          P -= (P - (y.m * RGAS * 430) / V) * 38 * h;
+
+          // spark: decides how this one burns
+          if (old < 690 && deg >= 690 && wdeg > 0) {
+            const calm = Math.min(1, rpm / 4500) * (0.45 + 0.55 * thr);
+            const rough = 0.15 - 0.115 * calm;
+            const r = (this.rnd() + this.rnd() + this.rnd()) / 3;
+            // shut throttle, falling revs: too little mixture to burn every time
+            const lean = thr < 0.03 && rpm > 2300 && this.rnd() > 0.1;
+            const lit = p.spark > 0.5 && p.fuel > 0.5 && y.air > 2.2e-6 && !lean;
+            y.raw = !lit && p.fuel > 0.5 ? 1 : 0;
+            y.Q = lit ? y.air * 2.25e6 * y.trim * Math.max(0.12, 1 + 1.9 * rough * r) : 0;
+            y.start = 692 + 14 * rough * this.rnd() + (rpm < 2500 ? 8 : 0);
+            y.dur = 52 + 26 * (1 - calm) + 40 * rough * this.rnd();
+            y.x = 0;
+            if (lit) {
+              y.air = 0;
+              // fire reaches the wet exhaust: nearly always after an ignition cut
+              // under power, now and then on a shut throttle
+              const odds = thr > 0.3 ? 0.9 : p.open > 0.5 ? 0.12 : 0.006;
+              if (this.wet > 0.2 && this.rest <= 0 && this.rnd() * 0.5 + 0.5 < odds) this.bang();
+            }
+          }
+          if (y.Q > 0) {
+            let d = deg - y.start;
+            if (d < -360) d += 720;
+            if (d > 0) {
+              const u = d / y.dur;
+              const x = u > 1.4 ? 1 : 1 - Math.exp(-5 * u * u * u);
+              const dp = ((GAMMA - 1) * y.Q * (x - y.x)) / V;
+              P += dp;
+              knock += dp;
+              y.x = x;
+              if (u > 1.4) y.Q = 0;
+            }
+          }
+
+          // exhaust valve into its header
+          const q = head[c];
+          const ae = AEX[j] + (AEX[j + 1] - AEX[j]) * f;
+          const back = q.atL;
+          let U = 0;
+          if (ae > 0) {
+            const D = P - PA - 2 * back;
+            const rho = D > 0 ? y.m / V : q.rho;
+            const k = (ae * Math.sqrt(2 * rho)) / q.rho;
+            const zc = (GAMMA * P * h * q.rho) / y.m;
+            U = orifice(k, D, q.z + zc);
+            const choke = k * Math.sqrt(0.46 * P);
+            if (U > choke) U = choke;
+            else if (U < 0) U = Math.max(U, -k * Math.sqrt(0.46 * PA));
+            const dm = U * q.rho * h;
+            if (U > 0) {
+              P -= (GAMMA * P * dm) / y.m;
+              // mixture that never burnt goes out with it
+              if (y.air > 0) {
+                const s = (y.air * dm) / y.m;
+                y.air -= s;
+                if (y.raw) this.wet += s * 5200;
+              }
+            } else P -= (GAMMA * PA * U * h) / V;
+            y.m = Math.max(1e-6, y.m - dm);
+          }
+          // turbulence behind the valve rides on the flow
+          q.send = back + q.z * U * (1 + 0.12 * hiss);
+
+          // intake valve from the port, port from the throttle and trumpet
+          const g = horn[c];
+          const ai = AIN[j] + (AIN[j + 1] - AIN[j]) * f;
+          const zp = (GAMMA * y.port * h) / 5.5e-5;
+          if (ai > 0) {
+            const D = y.port - P;
+            const rho = D > 0 ? y.port / (RGAS * T0) : y.m / V;
+            const k = ai * Math.sqrt(2 / rho);
+            let W = orifice(k, D, zp + (GAMMA * P * h) / V);
+            const choke = k * Math.sqrt(0.46 * (D > 0 ? y.port : P));
+            if (W > choke) W = choke;
+            else if (W < -choke) W = -choke;
+            const dm = W * rho * h;
+            P += (GAMMA * (D > 0 ? y.port : P) * W * h) / V;
+            y.port -= (GAMMA * y.port * W * h) / 5.5e-5;
+            y.m = Math.max(1e-6, y.m + dm);
+            y.air = Math.max(0, y.air + (dm > 0 ? dm : dm * 0.5));
+          }
+          const D = PA + 2 * g.atL - y.port;
+          const kq = At * Math.sqrt(2 / RHO0);
+          let W = orifice(kq, D, g.z + zp);
+          const choke = kq * Math.sqrt(0.46 * PA);
+          if (W > choke) W = choke;
+          y.port += (GAMMA * PA * W * h) / 5.5e-5;
+          g.send = g.atL - g.z * W * (1 + 0.1 * hiss);
+          boxIn += (2 * g.atR) / g.z;
+
+          y.P = P < 2000 ? 2000 : P;
+          // valves landing on their seats, cams meeting the followers
+          if ((old < 392 && deg >= 392) || (old < 608 && deg >= 608)) strike += 1 + 0.4 * this.rnd();
+          else if ((old < 116 && deg >= 116) || (old < 322 && deg >= 322)) strike += 0.5 + 0.25 * this.rnd();
+        }
+
+        // ---- exhaust network
+        for (let s = 0; s < 2; s++) {
+          // cylinders 1 + 4 and 2 + 3 share a pipe
+          const a = head[s];
+          const b = head[3 - s];
+          const o = pair[s];
+          const pj = (2 * (a.atR / a.z + b.atR / b.z + o.atL / o.z)) / (1 / a.z + 1 / b.z + 1 / o.z);
+          a.push(a.send, pj - a.atR);
+          b.push(b.send, pj - b.atR);
+          o.send = pj - o.atL;
+        }
+        // a bang in the box
+        let burst = 0;
+        if (this.pop > 1) {
+          burst = this.pop * (0.55 + 1.5 * this.n1);
+          this.pop *= this.popDecay;
+        }
+        const [a, b] = pair;
+        const box = this.box;
+        let pj = (2 * (a.atR / a.z + b.atR / b.z + box.atL / box.z)) / (1 / a.z + 1 / b.z + 1 / box.z);
+        a.push(a.send, pj - a.atR);
+        b.push(b.send, pj - b.atR);
+        const boxL = pj - box.atL + burst;
+        const link = this.link;
+        pj = (2 * (box.atR / box.z + link.atL / link.z)) / (1 / box.z + 1 / link.z);
+        box.push(boxL, pj - box.atR + burst);
+        const linkL = pj - link.atL;
+        let ex;
+        if (p.open > 0.5) {
+          const core = this.core;
+          pj = (2 * (link.atR / link.z + core.atL / core.z)) / (1 / link.z + 1 / core.z);
+          link.push(linkL, pj - link.atR);
+          core.push(pj - core.atL, this.mouth(this.endO, core, core.atR, cutEnd));
+          const v = this.endO.u / core.area; // speed of the jet
+          ex = this.endO.out * fs + v * Math.abs(v) * hiss * 0.045;
+        } else {
+          const { can1, neck, can2, tail } = this;
+          pj = (2 * (link.atR / link.z + can1.atL / can1.z)) / (1 / link.z + 1 / can1.z);
+          link.push(linkL, pj - link.atR);
+          const l1 = pj - can1.atL;
+          pj = (2 * (can1.atR / can1.z + neck.atL / neck.z)) / (1 / can1.z + 1 / neck.z);
+          can1.push(l1, pj - can1.atR);
+          const l2 = pj - neck.atL;
+          pj = (2 * (neck.atR / neck.z + can2.atL / can2.z)) / (1 / neck.z + 1 / can2.z);
+          neck.push(l2, pj - neck.atR);
+          const l3 = pj - can2.atL;
+          pj = (2 * (can2.atR / can2.z + tail.atL / tail.z)) / (1 / can2.z + 1 / tail.z);
+          can2.push(l3, pj - can2.atR);
+          tail.push(pj - tail.atL, this.mouth(this.endS, tail, tail.atR, cutEnd));
+          const v = this.endS.u / tail.area;
+          ex = this.endS.out * fs + v * Math.abs(v) * hiss * 0.012;
+        }
+        // sound pressure one metre away, Pa
+        ex *= RHO0 / (4 * Math.PI);
+
+        // ---- intake network
+        const duct = this.duct;
+        const air = (this.airbox + kBox * (boxIn + (2 * duct.atL) / duct.z)) / (1 + kBox * (hornSum + 1 / duct.z));
+        for (let c = 0; c < 4; c++) horn[c].push(horn[c].send, air - horn[c].atR);
+        duct.push(air - duct.atL, this.mouth(this.endI, duct, duct.atR, cutIn));
+        // the mouth of the duct, and the thin walls of the airbox
+        const vi = this.endI.u / duct.area;
+        const into = this.endI.out * fs * (RHO0 / (4 * Math.PI)) + (air - this.airbox) * fs * 7e-7 + air * 9e-4 + vi * Math.abs(vi) * hiss * 0.0012;
+        this.airbox = air;
+
+        // ---- machine: valve gear, gears, chain, combustion shaking the block
+        const spin = rpm / 1000;
+        this.tick = this.tick * 0.9 + strike * (0.08 + 0.05 * spin ** 1.25);
+        const hit = this.tick * (1 + 0.8 * white) + knock * 2.6e-6 + (this.pop > 1 ? burst * 1e-5 : 0);
+        let mech = 0;
+        for (const m of modes) mech += m.run(hit);
+        // straight-cut primary gear, 40 teeth on the crank; its load wobbles
+        this.mesh += (40 * rpm * h) / 60;
+        this.mesh -= Math.floor(this.mesh);
+        this.whirr += (18 * rpm * h) / 60;
+        this.whirr -= Math.floor(this.whirr);
+        this.meshWob += 0.0008 * (white - this.meshWob);
+        const wob = 1 + 9 * this.meshWob;
+        mech += 0.0012 * spin * wob * Math.sin(twoPi * this.mesh) * (0.5 + thr) + 0.002 * spin ** 0.8 * wob * Math.sin(twoPi * this.whirr);
+        if (this.speed > 0.5) {
+          // drive chain running over the 43 tooth sprocket
+          this.chain += (this.speed * 22.4 * h) * (1 + 0.6 * this.n3);
+          this.chain -= Math.floor(this.chain);
+          mech += Math.min(1, this.speed / 45) * 0.05 * (Math.sin(twoPi * this.chain) * (0.35 + thr) + 1.6 * hiss) * wob;
+        }
+        if (p.starter > 0) {
+          // starter motor: gears singing, slowed by each compression
+          this.motor += ((560 + 1.35 * rpm) * h) * (1 + 0.5 * this.n3);
+          this.motor -= Math.floor(this.motor);
+          const s = Math.sin(twoPi * this.motor);
+          mech += p.starter * (0.05 * s * Math.abs(s) + 0.035 * Math.sin(2 * twoPi * this.motor) + 0.02 * Math.sin(5.02 * twoPi * this.motor) + 0.035 * hiss);
+        }
+
+        this.wet *= 1 - h * 1.4;
+        if (this.wet > 1) this.wet = 1;
+
+        // the ear (and a camera's microphone) evens out loud and quiet:
+        // 40 dB between idle and full throttle become about 16
+        const sum = ex + into + mech;
+        this.power += sum * sum;
+        if ((this.count & 63) === 0) {
+          const db = 10 * Math.log10(this.power / 64 + 1e-7);
+          this.power = 0;
+          this.level += (db > this.level ? 0.045 : 0.0065) * (db - this.level);
+          this.want = 0.42 * 10 ** ((-0.6 * this.level) / 20);
+        }
+        this.gain += 0.004 * (this.want - this.gain);
+        const gain = this.gain;
+        out[0][i] = ex * gain;
+        out[1][i] = into * gain;
+        out[2][i] = mech * gain;
+        if (out[3]) out[3][i] = ex;
+      }
+    }
+
+    // nothing turning: no need to compute
+    still() {
+      return this.p.rpm < 1 && this.rpm < 4;
+    }
+
+    bang() {
+      const s = 0.35 + 0.65 * Math.abs(this.rnd());
+      this.pop = this.wet * s * (this.p.open > 0.5 ? 52000 : 24000);
+      this.popDecay = Math.exp(-this.h / (0.0014 + 0.003 * Math.abs(this.rnd())));
+      this.wet *= 0.3;
+      this.rest = 0.03 + 0.09 * Math.abs(this.rnd());
+    }
+  };
+}

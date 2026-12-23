@@ -11,7 +11,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildZX6R, setLivery } from './zx6r.js';
 import { createEnvironment, addStudioLights, createFloor, loadStudioHDR, STUDIO_HDR } from './studio.js';
 import { SPEC, FA, RA, PF, forkAt } from './layout.js';
-import { EngineSound, IDLE_RPM } from './engine-sound.js';
+import { EngineSound } from './engine-sound.js';
 import { LIVERY_FONTS } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
 import { Ride } from './ride.js';
@@ -492,7 +492,6 @@ function goTo(name, instant = false) {
 // ---------------------------------------------------------------- engine
 const engine = new EngineSound();
 let ignition = false;
-let audioOk = true;
 const rpmEl = $('#rpm');
 const startBtn = $('#engine-start');
 const revBtn = $('#engine-rev');
@@ -505,9 +504,7 @@ async function toggleEngine() {
     if (!lightsOn) setLights(true);
     try {
       await engine.start();
-      audioOk = true;
     } catch {
-      audioOk = false;
       say('เบราว์เซอร์นี้เล่นเสียงไม่ได้ แต่ยังดูเข็มวัดรอบได้');
     }
   } else {
@@ -542,8 +539,27 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') throttleOff();
 });
-// simulated rpm when audio is unavailable
-let simRpm = 0;
+// What is heard depends on where the camera is: the exhaust from behind, the
+// intake from the front, the machine close up. Points are on the bike.
+const HEAR = [[-0.92, 0.58, 0.2], [0.72, 0.8, 0], [0.12, 0.45, 0.05]].map((p) => new THREE.Vector3(...p));
+const earAt = new THREE.Vector3();
+const earRight = new THREE.Vector3();
+const earFwd = new THREE.Vector3();
+function placeEars(rider) {
+  bike.updateWorldMatrix(true, false);
+  earRight.setFromMatrixColumn(camera.matrixWorld, 0);
+  earFwd.setFromMatrixColumn(bike.matrixWorld, 0).normalize();
+  const s = HEAR.map((p) => {
+    earAt.copy(p).applyMatrix4(bike.matrixWorld).sub(camera.position);
+    const d = Math.max(0.3, earAt.length());
+    return { d, pan: earAt.dot(earRight) / d, ahead: -earAt.dot(earFwd) / d };
+  });
+  // high notes leave the silencer backwards, and the intake forwards
+  s[0].tone = rider ? 2600 : 5200 + 12000 * Math.min(1, Math.max(0, 0.75 - s[0].ahead) / 1.2);
+  s[1].tone = rider ? 5000 : 4000 + 7000 * Math.max(0, s[1].ahead);
+  s[2].tone = rider ? 4200 : 16000;
+  engine.place(...s, { outdoor: !!(ride && ride.active), helmet: rider });
+}
 
 // ---------------------------------------------------------------- UI wiring
 function setPressed(sel, el) {
@@ -988,7 +1004,8 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   if (ride.active) {
     ride.update(raw);
-    if (audioOk) engine.update(dt);
+    engine.update(dt);
+    if (engine.master) placeEars(ride.view === 'rider');
     renderFrame();
     pace(raw, now);
     return;
@@ -1007,13 +1024,8 @@ renderer.setAnimationLoop(() => {
     applyExplode(explodeK);
   }
   // engine: rpm, gauge, idle shake
-  let rpm = 0;
-  if (audioOk) rpm = engine.update(dt);
-  else {
-    const target = ignition ? IDLE_RPM + engine.throttle * 13800 : 0;
-    simRpm += (target - simRpm) * Math.min(1, (target > simRpm ? 8 : 3) * dt);
-    rpm = simRpm;
-  }
+  const rpm = engine.update(dt);
+  if (engine.master && rpm > 0) placeEars(false);
   if (M.gauge) M.gauge.set({ rpm, on: ignition || rpm > 200 });
   if (rpmEl) rpmEl.textContent = ignition || rpm > 200 ? `${Math.round(rpm / 10) * 10} rpm` : 'ดับเครื่อง';
   if (rpm > 200 && !reducedMotion) {

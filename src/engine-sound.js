@@ -1,17 +1,39 @@
-// Synthesised inline-four engine sound (Web Audio, no samples).
-// A four-stroke inline-four fires twice per crank revolution, so the base
-// pitch is rpm / 60 * 2 Hz: ~43 Hz at a 1,300 rpm idle, ~530 Hz at 16,000.
-export const IDLE_RPM = 1300;
-export const REDLINE_RPM = 16000;
+// Plays the engine model (engine-dsp.js) in the page: on the browser's audio
+// thread where allowed, otherwise on the page's own. No recordings.
+import { makeEngineDSP } from './engine-dsp.js';
+import { RevModel, IDLE_RPM, REDLINE_RPM } from './engine-rev.js';
+export { IDLE_RPM, REDLINE_RPM };
 
-function distortionCurve(k) {
-  const n = 1024;
-  const curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = (i * 2) / n - 1;
-    curve[i] = ((1 + k) * x) / (1 + k * Math.abs(x));
+const NAME = 'zx6r-engine';
+const WORKLET = `const EngineDSP = (${makeEngineDSP.toString()})();
+registerProcessor('${NAME}', class extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.e = new EngineDSP(sampleRate);
+    this.port.onmessage = (m) => this.e.set(m.data);
   }
-  return curve;
+  process(_, outs) {
+    const o = outs[0];
+    if (!this.e.still() && o.length > 2) this.e.process(o, o[0].length);
+    return true;
+  }
+});`;
+
+// echo of a place: a few early reflections and a fading tail
+function echo(ctx, seconds, first, density, damp) {
+  const n = Math.floor(ctx.sampleRate * seconds);
+  const buf = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    let lp = 0;
+    for (let i = Math.floor(first * ctx.sampleRate * (1 + 0.13 * c)); i < n; i++) {
+      const t = i / n;
+      const x = Math.random() < density * (0.15 + t) ? (Math.random() * 2 - 1) * (1 - t) * Math.exp(-5.5 * t) : 0;
+      lp += damp * (1 - 0.7 * t) * (x - lp);
+      d[i] = lp;
+    }
+  }
+  return buf;
 }
 
 export class EngineSound {
@@ -19,165 +41,208 @@ export class EngineSound {
     this.ctx = null;
     this.running = false;
     this.rpm = 0;
-    this.throttle = 0; // 0..1
-    this.cranking = 0; // seconds of starter left
+    this.throttle = 0; // 0..1, the rider's hand
     this.drive = null; // while riding: { rpm, load, speed, cut } from the riding model
     this.muted = false;
-    this.open = false; // aftermarket exhaust: louder, rougher, pops when the throttle shuts
-    this.pops = 0;
+    this.open = false; // aftermarket exhaust
+    this.revs = new RevModel();
+    this.mode = ''; // 'worklet' or 'page' once it plays
+    this.q = {};
   }
 
   // Must be called from a user gesture (browsers block audio otherwise).
+  // Without audio the engine still turns, silently, and this throws.
   async start() {
     if (this.running) return;
+    this.running = true;
+    try {
+      await this.#wake();
+    } finally {
+      if (this.running) this.revs.start();
+    }
+  }
+
+  async #wake() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) throw new Error('no-audio');
-    if (!this.ctx) this.build(new AC());
+    if (!this.ctx) {
+      let ctx;
+      try {
+        ctx = new AC({ sampleRate: 48000, latencyHint: 'interactive' });
+      } catch {
+        ctx = new AC();
+      }
+      this.ctx = ctx;
+      this.building = this.build(ctx);
+      // no engine droning on from a tab nobody looks at
+      document.addEventListener('visibilitychange', () => (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {}));
+    }
     if (this.ctx.state === 'suspended') await this.ctx.resume();
-    this.running = true;
-    this.cranking = 0.75;
-    this.rpm = 250;
+    await this.building;
   }
 
   stop() {
     this.running = false;
     this.throttle = 0;
+    this.revs.stop();
   }
 
-  build(ctx) {
-    this.ctx = ctx;
-    const master = ctx.createGain();
-    master.gain.value = 0;
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.ratio.value = 6;
-    master.connect(comp).connect(ctx.destination);
+  // The model as an audio node with three channels: exhaust, intake, machine.
+  async source(ctx) {
+    if (ctx.audioWorklet && window.AudioWorkletNode) {
+      const blob = () => URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+      for (const make of [blob, () => 'data:text/javascript;charset=utf-8,' + encodeURIComponent(WORKLET)]) {
+        try {
+          await ctx.audioWorklet.addModule(make());
+          const node = new AudioWorkletNode(ctx, NAME, { numberOfInputs: 0, outputChannelCount: [3] });
+          this.send = (q) => node.port.postMessage(q);
+          this.mode = 'worklet';
+          return node;
+        } catch {} // a strict host can forbid it: try the next way
+      }
+    }
+    const e = new (makeEngineDSP())(ctx.sampleRate);
+    // phones draw more slowly: leave them more time between two deliveries
+    const node = ctx.createScriptProcessor(window.matchMedia?.('(pointer: coarse)').matches ? 4096 : 2048, 0, 3);
+    node.onaudioprocess = (ev) => {
+      const b = ev.outputBuffer;
+      const o = [0, 1, 2].map((c) => b.getChannelData(c));
+      if (e.still()) o.forEach((x) => x.fill(0));
+      else e.process(o, b.length);
+    };
+    this.send = (q) => e.set(q);
+    this.mode = 'page';
+    return node;
+  }
 
-    // firing pulses: sawtooth at the firing frequency + a sub-harmonic square
-    // (uneven pulses give the "growl"), shaped and low-passed
-    const fire = ctx.createOscillator();
-    fire.type = 'sawtooth';
-    const sub = ctx.createOscillator();
-    sub.type = 'square';
-    const subGain = ctx.createGain();
-    subGain.gain.value = 0.35;
+  async build(ctx) {
+    const gain = (v = 0) => {
+      const g = ctx.createGain();
+      g.gain.value = v;
+      return g;
+    };
+    const filter = (type, f, q = 0.7) => {
+      const b = ctx.createBiquadFilter();
+      b.type = type;
+      b.frequency.value = f;
+      b.Q.value = q;
+      return b;
+    };
+    const node = await this.source(ctx);
+    const split = ctx.createChannelSplitter(3);
+    node.connect(split);
+    const master = gain(0);
+    const mix = ctx.createChannelMerger(2);
+    // every source reaches the two ears with its own loudness
+    this.ears = [0, 1, 2].map((c) => {
+      const tone = filter('lowpass', 18000);
+      split.connect(tone, c);
+      const [l, r] = [gain(), gain()];
+      tone.connect(l).connect(mix, 0, 0);
+      tone.connect(r).connect(mix, 0, 1);
+      return { tone, l, r };
+    });
+    // a microphone close to an engine is always a little overdriven
     const shaper = ctx.createWaveShaper();
-    shaper.curve = distortionCurve(14);
+    const curve = new Float32Array(2049);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / 1024 - 1) * 4) * 0.8) / 0.8 / 1.25;
+    shaper.curve = curve;
     shaper.oversample = '2x';
-    const body = ctx.createBiquadFilter();
-    body.type = 'lowpass';
-    body.Q.value = 4;
-    const bodyGain = ctx.createGain();
-    bodyGain.gain.value = 0.55;
-    fire.connect(shaper);
-    sub.connect(subGain).connect(shaper);
-    shaper.connect(body).connect(bodyGain).connect(master);
+    const pre = gain(0.25);
+    mix.connect(pre).connect(shaper).connect(master);
 
-    // induction/exhaust roar: band-passed noise that opens with throttle
-    const len = ctx.sampleRate * 2;
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -9;
+    comp.knee.value = 8;
+    comp.ratio.value = 8;
+    comp.attack.value = 0.002;
+    comp.release.value = 0.12;
+    const out = gain(0.82); // bangs slip past the compressor: leave them room
+    comp.connect(out).connect(ctx.destination);
+    master.connect(filterChain(filter('highpass', 28), comp));
+    // the studio, or the open air by the track
+    this.rooms = [echo(ctx, 0.55, 0.006, 0.5, 0.45), echo(ctx, 1.5, 0.022, 0.02, 0.25)].map((buffer) => {
+      const c = ctx.createConvolver();
+      c.buffer = buffer;
+      const g = gain();
+      master.connect(c).connect(g).connect(comp);
+      return g;
+    });
+
+    // wind and tyres: noise, different in each ear
+    const len = ctx.sampleRate * 3;
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    }
     const noise = ctx.createBufferSource();
     noise.buffer = buf;
     noise.loop = true;
-    const roar = ctx.createBiquadFilter();
-    roar.type = 'bandpass';
-    roar.Q.value = 1.4;
-    const roarGain = ctx.createGain();
-    roarGain.gain.value = 0;
-    noise.connect(roar).connect(roarGain).connect(master);
-
-    // starter motor whine
-    const starter = ctx.createOscillator();
-    starter.type = 'square';
-    starter.frequency.value = 180;
-    const starterGain = ctx.createGain();
-    starterGain.gain.value = 0;
-    const starterLP = ctx.createBiquadFilter();
-    starterLP.type = 'lowpass';
-    starterLP.frequency.value = 900;
-    starter.connect(starterLP).connect(starterGain).connect(master);
-
-    // wind over the helmet, from the same noise
-    const wind = ctx.createBiquadFilter();
-    wind.type = 'lowpass';
-    wind.frequency.value = 300;
-    const windGain = ctx.createGain();
-    windGain.gain.value = 0;
-    noise.connect(wind).connect(windGain).connect(comp);
-
-    fire.start();
-    sub.start();
+    this.wind = filter('lowpass', 300, 0.4);
+    this.windGain = gain();
+    noise.connect(this.wind).connect(this.windGain).connect(comp);
+    this.tyre = filter('bandpass', 700, 0.8);
+    this.tyreGain = gain();
+    noise.connect(this.tyre).connect(this.tyreGain).connect(comp);
     noise.start();
-    starter.start();
-    // unburnt fuel going off in an open pipe: short thumps of noise
-    const pop = ctx.createBiquadFilter();
-    pop.type = 'lowpass';
-    pop.frequency.value = 620;
-    pop.Q.value = 3;
-    const popGain = ctx.createGain();
-    popGain.gain.value = 0;
-    noise.connect(pop).connect(popGain).connect(comp);
-    Object.assign(this, { master, fire, sub, subGain, body, bodyGain, roar, roarGain, starterGain, starter, wind, windGain, popGain });
+    this.master = master;
+    this.place();
+  }
+
+  // Where the listener stands. Each of exhaust, intake and machine:
+  // { d: metres away, pan: -1 left .. 1 right, tone: low-pass in Hz }.
+  place(ex = { d: 2.6, pan: -0.25 }, into = { d: 2.6, pan: 0.2 }, mech = { d: 2.4, pan: 0 }, { outdoor = false, helmet = false } = {}) {
+    if (!this.ears) return;
+    const t = this.ctx.currentTime;
+    this.helmet = helmet;
+    // the intake is the quieter one but the rider sits right above it
+    const base = [1, 2.4, 1.5];
+    [ex, into, mech].forEach((s, i) => {
+      const g = base[i] * Math.min(1.9, (2.4 / Math.max(0.5, s.d)) ** 0.75);
+      const a = ((Math.max(-1, Math.min(1, s.pan)) * 0.7 + 1) * Math.PI) / 4;
+      const e = this.ears[i];
+      e.l.gain.setTargetAtTime(g * Math.cos(a), t, 0.06);
+      e.r.gain.setTargetAtTime(g * Math.sin(a), t, 0.06);
+      e.tone.frequency.setTargetAtTime(Math.min(s.tone || 18000, this.ctx.sampleRate * 0.45), t, 0.06);
+    });
+    this.rooms[0].gain.setTargetAtTime(outdoor ? 0 : 0.5, t, 0.1);
+    this.rooms[1].gain.setTargetAtTime(outdoor && !helmet ? 1.3 : 0, t, 0.1);
   }
 
   // Advance the simulation; returns the current rpm.
   update(dt) {
-    if (!this.ctx) return 0;
-    const t = this.ctx.currentTime;
-    if (this.running) {
-      if (this.cranking > 0) {
-        this.cranking -= dt;
-        this.rpm = 250 + 120 * Math.sin(t * 40);
-        if (this.cranking <= 0) this.rpm = IDLE_RPM + 900; // catch and flare
-      } else if (this.drive) {
-        this.rpm = this.drive.rpm;
-        this.throttle = this.drive.load;
-      } else {
-        const target = IDLE_RPM + this.throttle * (REDLINE_RPM - 600 - IDLE_RPM);
-        const rate = target > this.rpm ? 9.5 : 3.2; // revs rise faster than they fall
-        this.rpm += (target - this.rpm) * Math.min(1, rate * dt);
-        // limiter bounce at the redline
-        if (this.rpm > REDLINE_RPM - 700) this.rpm -= Math.random() * 900;
-      }
+    const q = this.q;
+    if (this.drive && this.running && this.revs.state === 'run') {
+      const d = this.drive;
+      q.rpm = Math.max(d.rpm, 600);
+      q.throttle = d.load;
+      q.spark = d.cut ? 0 : 1;
+      q.fuel = d.load < 0.015 && d.rpm > 6500 ? 0 : 1;
+      q.starter = 0;
+      q.speed = d.speed;
+      this.revs.rpm = d.rpm;
     } else {
-      this.rpm += (0 - this.rpm) * Math.min(1, 2.2 * dt);
-      if (this.rpm < 60) this.rpm = 0;
+      Object.assign(q, this.revs.update(dt, this.throttle));
+      q.speed = this.drive ? this.drive.speed : 0;
     }
-    const rpm = Math.max(0, this.rpm);
-    const firing = (rpm / 60) * 2;
-    const k = rpm / REDLINE_RPM;
-    const crank = this.running && this.cranking > 0;
-    const audible = this.running || rpm > 100;
-    const cut = this.drive && this.drive.cut ? 0.25 : 1;
-    const vol = !audible || this.muted ? 0 : crank ? 0.25 : (0.32 + 0.4 * k + 0.25 * this.throttle) * cut;
-    const air = this.drive && !this.muted ? Math.min(1, this.drive.speed / 70) : 0;
-    this.windGain.gain.setTargetAtTime(0.5 * air * air, t, 0.1);
-    this.wind.frequency.setTargetAtTime(260 + 900 * air, t, 0.1);
-    this.fire.frequency.setTargetAtTime(Math.max(20, firing), t, 0.015);
-    this.sub.frequency.setTargetAtTime(Math.max(10, firing / 2), t, 0.015);
-    this.body.frequency.setTargetAtTime(220 + rpm * 0.22 + this.throttle * 900, t, 0.03);
-    this.roar.frequency.setTargetAtTime(400 + rpm * 0.35, t, 0.05);
-    this.roarGain.gain.setTargetAtTime(audible ? (0.04 + 0.22 * this.throttle * (0.3 + k)) * (this.open ? 1.7 : 1) : 0, t, 0.05);
-    const open = this.open ? 1 : 0;
-    this.subGain.gain.setTargetAtTime(0.35 + 0.4 * open, t, 0.05);
-    this.bodyGain.gain.setTargetAtTime(0.55 + 0.2 * open, t, 0.05);
-    this.body.Q.setTargetAtTime(4 - 1.6 * open, t, 0.05);
-    // shutting the throttle at high revs sets off a run of pops
-    if (this.wasOpen > 0.5 && this.throttle < 0.12 && rpm > 6000) this.pops = 0.9;
-    this.wasOpen = this.throttle;
-    this.pops = this.throttle < 0.12 ? Math.max(0, this.pops - dt) : 0;
-    if (open && this.pops > 0 && audible && !this.muted && Math.random() < dt * 16) {
-      const g = this.popGain.gain;
-      g.cancelScheduledValues(t);
-      g.setValueAtTime(0.35 + 0.5 * Math.random(), t);
-      g.exponentialRampToValueAtTime(0.001, t + 0.05 + 0.05 * Math.random());
-      g.setValueAtTime(0, t + 0.11);
-    }
-    this.starterGain.gain.setTargetAtTime(crank ? 0.18 : 0, t, 0.02);
-    this.starter.frequency.setTargetAtTime(crank ? 160 + 40 * Math.sin(t * 30) : 120, t, 0.02);
-    this.master.gain.setTargetAtTime(vol * 0.5, t, this.drive ? 0.015 : 0.04);
-    return rpm;
+    q.open = this.open ? 1 : 0;
+    this.rpm = q.rpm;
+    if (!this.master) return this.rpm;
+    const t = this.ctx.currentTime;
+    this.send({ ...q });
+    const air = this.drive && !this.muted ? Math.min(1, this.drive.speed / 72) : 0;
+    const gust = 1 + 0.22 * Math.sin(t * 1.7) * Math.sin(t * 0.61 + 1) + 0.12 * Math.sin(t * 5.3);
+    this.windGain.gain.setTargetAtTime((this.helmet ? 0.85 : 0.4) * air ** 1.7 * gust, t, 0.12);
+    this.wind.frequency.setTargetAtTime((this.helmet ? 180 : 320) + 1100 * air * gust, t, 0.12);
+    this.tyreGain.gain.setTargetAtTime(0.09 * air, t, 0.1);
+    this.tyre.frequency.setTargetAtTime(450 + 700 * air, t, 0.1);
+    this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, t, 0.03);
+    return this.rpm;
   }
 }
+
+const filterChain = (a, b) => {
+  a.connect(b);
+  return a;
+};
