@@ -1,0 +1,63 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		A00000000000000000000001 = {isa = PBXBuildFile; fileRef = A00000000000000000000002; };
+		A00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = folder; path = page; sourceTree = "<group>"; };
+		A00000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZX6R.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = ZX6R; sourceTree = "<group>"; };
+		A00000000000000000000005 = {isa = PBXGroup; children = (A00000000000000000000004, A00000000000000000000002, A00000000000000000000006); sourceTree = "<group>"; };
+		A00000000000000000000006 = {isa = PBXGroup; children = (A00000000000000000000003); name = Products; sourceTree = "<group>"; };
+		A00000000000000000000007 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000008 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000009 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A00000000000000000000001); runOnlyForDeploymentPostprocessing = 0; };
+		A0000000000000000000000A = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A0000000000000000000000C;
+			buildPhases = (A00000000000000000000007, A00000000000000000000008, A00000000000000000000009);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A00000000000000000000004);
+			name = ZX6R;
+			productName = ZX6R;
+			productReference = A00000000000000000000003;
+			productType = "com.apple.product-type.application";
+		};
+		A0000000000000000000000B = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; };
+			buildConfigurationList = A0000000000000000000000D;
+			developmentRegion = th;
+			hasScannedForEncodings = 0;
+			knownRegions = (th, Base);
+			mainGroup = A00000000000000000000005;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A00000000000000000000006;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A0000000000000000000000A);
+		};
+		A0000000000000000000000C = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000E, A0000000000000000000000F); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A0000000000000000000000D = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000010, A00000000000000000000011); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A0000000000000000000000E = {isa = XCBuildConfiguration; buildSettings = {}; name = Debug; };
+		A0000000000000000000000F = {isa = XCBuildConfiguration; buildSettings = {}; name = Release; };
+		A00000000000000000000010 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = A00000000000000000000004;
+			baseConfigurationReferenceRelativePath = Shared.xcconfig;
+			buildSettings = {ONLY_ACTIVE_ARCH = YES; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; };
+			name = Debug;
+		};
+		A00000000000000000000011 = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = A00000000000000000000004;
+			baseConfigurationReferenceRelativePath = Shared.xcconfig;
+			buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; };
+			name = Release;
+		};
+	};
+	rootObject = A0000000000000000000000B;
+}

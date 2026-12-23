@@ -1,0 +1,40 @@
+// The page as the phone apps carry it: one folder with everything it needs,
+// asking nothing of the network. Used by build-apk.mjs, and for iOS:
+//   node tools/app-page.mjs app/ios/page
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export async function buildPage(page) {
+  fs.rmSync(page, { recursive: true, force: true });
+  fs.mkdirSync(path.join(page, 'assets/fonts'), { recursive: true });
+  await build({ entryPoints: [path.join(root, 'src/viewer.js')], bundle: true, format: 'iife', minify: true, target: 'es2020', legalComments: 'none', outfile: path.join(page, 'viewer.js'), alias: { 'three/addons': path.join(root, 'node_modules/three/examples/jsm') } });
+  let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const cut = (re, to = '') => {
+    if (!re.test(html)) throw new Error('index.html has changed: ' + re);
+    html = html.replace(re, to);
+  };
+  cut(/<link rel="manifest"[^>]*>\n/);
+  cut(/(<link rel="(icon|apple-touch-icon)"[^>]*>\n)+/);
+  cut(/(<link rel="preconnect"[^>]*>\n)+/);
+  cut(/<link rel="stylesheet" href="https:\/\/fonts\.googleapis[^>]*>/, '<link rel="stylesheet" href="fonts/ui.css">');
+  cut(/<script type="importmap">[\s\S]*?<\/script>\n/);
+  cut(/<script type="module" src="\.\/src\/viewer\.js"><\/script>/, '<script src="viewer.js"></script>');
+  cut(/(<meta name="viewport" content="[^"]*)"/, '$1, maximum-scale=1, user-scalable=no"');
+  // holding the throttle is not selecting text
+  cut(/<\/head>/, '<style>html { touch-action: manipulation; } * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }</style>\n</head>');
+  if (/(src|href)="https?:\/\/(?!github\.com)/.test(html)) throw new Error('the page still loads something from outside');
+  fs.writeFileSync(path.join(page, 'index.html'), html);
+  fs.copyFileSync(path.join(root, 'assets/studio_small_08_1k.hdr'), path.join(page, 'assets/studio_small_08_1k.hdr'));
+  for (const f of fs.readdirSync(path.join(root, 'assets/fonts'))) if (f.endsWith('.woff2')) fs.copyFileSync(path.join(root, 'assets/fonts', f), path.join(page, 'assets/fonts', f));
+  fs.cpSync(path.join(root, 'app/fonts'), path.join(page, 'fonts'), { recursive: true });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const to = path.resolve(process.argv[2] || path.join(root, 'app/ios/page'));
+  await buildPage(to);
+  console.log('wrote', to);
+}

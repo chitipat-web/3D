@@ -19,7 +19,7 @@ import { Pace, ladder } from './ride-pace.js';
 import { Rider } from './rider.js';
 import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
-import { setUpApp, canFill, fill, filled, stayAwake } from './app.js';
+import { setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -835,6 +835,11 @@ let canSave = true;
 })();
 
 async function offer(filename, blob) {
+  if (phoneApp) {
+    const where = await keepFile(filename, blob);
+    if (where !== 'share') say(where ? `บันทึกแล้วที่ ${where}/${filename}` : 'บันทึกไฟล์ไม่ได้ พื้นที่ในเครื่องอาจเต็ม');
+    return;
+  }
   if (downloads) {
     try {
       await downloads.save({ filename, data: blob });
@@ -872,20 +877,33 @@ $('#save-png').addEventListener('click', () => {
 (async () => {
   const link = $('#ar-link');
   if (!link || location.protocol === 'file:') return;
+  if (phoneApp?.ar) { // the iOS app has its own way
+    link.removeAttribute('rel');
+    link.hidden = false;
+    link.addEventListener('click', async (e) => {
+      e.preventDefault();
+      say('กำลังโหลดโมเดล AR (38 MB)…');
+      if (!(await phoneApp.ar())) say('โหลดโมเดล AR ไม่ได้ ต้องต่อเน็ตก่อน');
+    });
+    return;
+  }
   const a = document.createElement('a');
   const quickLook = !!(a.relList && a.relList.supports && a.relList.supports('ar'));
   const android = /Android/i.test(navigator.userAgent);
   if (!quickLook && !android) return;
   const file = quickLook ? 'models/kawasaki-zx6r-2019.usdz' : 'models/kawasaki-zx6r-2019.glb';
-  try {
-    const res = await fetch(file, { method: 'HEAD' });
-    if (!res.ok) return;
-  } catch {
-    return;
+  const site = phoneApp ? 'https://chitipat-web.github.io/3D/' : location.href; // the AR viewer fetches the model itself
+  if (!phoneApp) {
+    try {
+      const res = await fetch(file, { method: 'HEAD' });
+      if (!res.ok) return;
+    } catch {
+      return;
+    }
   }
   if (android) {
-    const abs = new URL(file, location.href).href;
-    const fallback = encodeURIComponent(location.href);
+    const abs = new URL(file, site).href;
+    const fallback = encodeURIComponent(site);
     link.removeAttribute('rel');
     link.href =
       'intent://arvr.google.com/scene-viewer/1.0?file=' + encodeURIComponent(abs) + '&mode=ar_preferred&title=' +
@@ -898,7 +916,7 @@ $('#save-png').addEventListener('click', () => {
 
 // self-contained copy of this page (three.js inlined) to open from disk
 const offlineBtn = $('#save-offline');
-if (location.protocol === 'file:') {
+if (location.protocol === 'file:' || phoneApp) {
   offlineBtn.hidden = true;
   $('#hint-offline').hidden = true;
 }
@@ -1180,5 +1198,21 @@ setLights(true);
 setRotate(!reducedMotion);
 document.documentElement.classList.add('ready');
 setUpApp({ say, busy: () => ride.active || ride.loading });
+// the phone's back button: true when there was something here to close
+if (phoneApp) {
+  window.zx6rBack = () => {
+    if (ride.loading) return true;
+    if (ride.active) {
+      ride.exit();
+      return true;
+    }
+    const card = $('#hot-close');
+    if (card?.offsetParent) {
+      card.click();
+      return true;
+    }
+    return false;
+  };
+}
 window.__bike = bike;
 window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, setRider, kit, fitKit, get pace() { return pace; } };

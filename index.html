@@ -121,6 +121,10 @@ h1 .yr { font-style: normal; font-weight: 500; color: var(--muted); font-size: 0
 #install-help h2 { margin: 0 0 8px; font: 700 19px/1.3 var(--font-body); }
 #install-help ol { margin: 0; padding-left: 1.4em; }
 #install-help li { margin: 6px 0; }
+#install-file { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#install-file[hidden] { display: none; }
+#install-file a, #install-file button { padding: 12px 15px; border-radius: 999px; font: 600 14px/1 var(--font-body); }
+#install-file a { background: var(--accent); color: var(--accent-ink); text-decoration: none; }
 #install-help p { margin: 12px 0 16px; color: var(--muted); font-size: 14px; }
 /* cover while the circuit is made ready */
 #ride-load {
@@ -558,8 +562,12 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 <dialog id="install-help" aria-labelledby="install-title">
   <h2 id="install-title">ติดตั้งเป็นแอป</h2>
   <ol id="install-steps"></ol>
+  <div id="install-file" hidden>
+    <a href="app/zx6r-2019.apk" download>ดาวน์โหลดแอป (.apk)</a>
+    <button type="button" id="install-browser">ติดตั้งผ่านเบราว์เซอร์แทน</button>
+  </div>
   <p>เปิดเต็มจอจากไอคอนของตัวเอง และเล่นได้แม้ไม่มีเน็ต</p>
-  <form method="dialog"><button type="submit">ตกลง</button></form>
+  <form method="dialog"><button type="submit">ปิด</button></form>
 </dialog>
 
 <div id="ride-load" role="status" hidden><span>กำลังเตรียมสนาม</span><i></i><small>เตรียมภาพให้ครบก่อนออกตัว จะได้ไม่สะดุดกลางทาง</small></div>
