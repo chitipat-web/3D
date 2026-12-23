@@ -13,7 +13,7 @@ const FILES = {
  "manifest.webmanifest": "0ee2fca794edebee6c0a",
  "src/accessories.js": "e992f5a2003afea4d64e",
  "src/accessory-parts.js": "21e9360733ebf827fb85",
- "src/app.js": "8cda47a266544bf1e64e",
+ "src/app.js": "8d64e07a51174ab0a307",
  "src/body.js": "d6a813ea6c3c23e617cd",
  "src/brakes.js": "2123720b62bbe6c93fc4",
  "src/cage.js": "ae6ab7783a948836da76",
@@ -61,7 +61,7 @@ const FILES = {
  "src/tuning.js": "8a690d3f4d72083778fe",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "da57d14122035adcca95",
+ "src/viewer.js": "b6939e9dd64784585c27",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [
