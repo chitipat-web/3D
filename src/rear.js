@@ -164,6 +164,17 @@ export function buildSeats(M) {
     const seam = [p.c2, p.a2, p.a1].map((q) => add(q, [0.004, 0.0015, 0.001]));
     const line = [];
     const pts = new THREE.CatmullRomCurve3([...seam.slice().reverse().map((q) => V([q[0], q[1], -q[2]])), ...seam.slice(1).map(V)]).getPoints(40);
+    // laid onto the cover from in front and above
+    const pad = grp.getObjectByName('PillionSeat');
+    const ray = new THREE.Raycaster();
+    for (const q of pts) {
+      const n = V([0.62, 0.7, 0.36 * THREE.MathUtils.clamp(q.z / 0.07, -1, 1)]).normalize();
+      ray.set(q.clone().addScaledVector(n, 0.05), n.clone().negate());
+      const h = ray.intersectObject(pad)[0];
+      if (h && h.distance < 0.075) q.copy(h.point);
+      else q.x = NaN;
+    }
+    for (let i = pts.length - 1; i >= 0; i--) if (Number.isNaN(pts[i].x)) pts.splice(i, 1);
     for (let i = 0; i < pts.length - 1; i++) line.push(rod(pts[i], pts[i + 1], 0.0012, 5));
     grp.add(mesh(merge(line), M.seatStitch, 'PillionSeam'));
   }
@@ -247,6 +258,8 @@ export function buildTailEnd(M) {
   // red reflector behind the lens: flat facets, lit by two LED strips
   const inn = {};
   for (const k of Object.keys(L)) inn[k] = [L[k][0] + 0.007, L[k][1] + 0.009, L[k][2] * 0.94];
+  // its upper edge stays below the tray that meets the lens there
+  for (const k of ['l0', 'u1', 'u2', 'u3', 'c4']) inn[k] = [L[k][0] + 0.004, L[k][1] - 0.006, L[k][2] * 0.86];
   const inner = cage({ ...lensDef, pts: inn, levels: 2 }).toNonIndexed();
   {
     const p = inner.attributes.position;
@@ -261,9 +274,9 @@ export function buildTailEnd(M) {
   }
   grp.add(mesh(inner, M.tailInner, 'TailLightReflector'));
   const strip = [];
-  for (const [a, b] of [['w1', 'w3'], ['u1', 'u3']]) for (const s of [1, -1]) {
-    const f = (q) => V([q[0] + 0.004, q[1] + 0.006, s * q[2] * 0.72]);
-    strip.push(rod(f(L[a]), f(L[b]), 0.0028, 8));
+  for (const [a, b, dy, end] of [['w1', 'w3', 0.006, 1], ['u1', 'u3', -0.001, 0.84]]) for (const s of [1, -1]) {
+    const f = (q) => V([q[0] + 0.004, q[1] + dy, s * q[2] * 0.72]);
+    strip.push(rod(f(L[a]), f(mix(L[a], L[b], end)), 0.0028, 8));
   }
   strip.push(rod(V([-0.846, 0.963, -0.03]), V([-0.846, 0.963, 0.03]), 0.0028, 8));
   grp.add(mesh(merge(strip), M.ledRed, 'TailLightLED'));

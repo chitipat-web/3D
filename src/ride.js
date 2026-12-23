@@ -40,7 +40,7 @@ function splitGeometry(geometry, test) {
 const tmp = new THREE.Vector3();
 
 export class Ride {
-  // hooks: { onEnter, onExit, getRider }
+  // hooks: { onEnter, onExit, getRider, kit }
   constructor({ scene, camera, canvas, renderer, bike, materials, lights, floor, engine, small, reducedMotion, hooks }) {
     Object.assign(this, { scene, camera, canvas, renderer, bike, M: materials, lights, floor, engine, small, reducedMotion, hooks });
     this.active = false;
@@ -122,6 +122,8 @@ export class Ride {
       const sp = new THREE.Mesh(spokes, rim.material);
       sp.name = 'Spokes';
       sp.castShadow = sp.receiveShadow = true;
+      sp.visible = rim.visible; // off while forged wheels are fitted
+      sp.userData.off = rim.userData.off;
       w.add(sp);
       const ring = (r0, r1, zs, mat, alpha) => {
         const m = mat.clone();
@@ -244,6 +246,7 @@ export class Ride {
     for (const o of this.tiny) o.castShadow = true;
     for (const g of this.chain) g.visible = false;
     this.#setBlur(0);
+    this.hooks.kit.steer(0);
     this.world.visible = this.sky.visible = this.rig.visible = false;
     this.floor.visible = true;
     this.sunTarget.position.set(0, 0, 0);
@@ -457,6 +460,7 @@ export class Ride {
     this.sprung.position.y = Yr - ry * Math.cos(pitch) - rx * Math.sin(pitch);
     if (sim.rpm > 200 && !this.reducedMotion) this.sprung.position.y += Math.sin(performance.now() * 0.12) * 0.0004;
     this.steerHead.quaternion.setFromAxisAngle(SD, -sim.steerAngle);
+    this.hooks.kit.steer(-sim.steerAngle); // a steering damper follows
     this.parts.FrontWheel.rotation.z = -sim.spin.f;
     this.parts.RearWheel.rotation.z = -sim.spin.r;
     this.#setBlur(smoothstep(sim.v, 7, 14));
@@ -506,10 +510,11 @@ export class Ride {
 
   #setBlur(b) {
     for (const { sharp, ring } of this.blur) {
-      for (const o of sharp) o.visible = b < 0.6;
+      for (const o of sharp) o.visible = b < 0.6 && !o.userData.off;
       ring.g.visible = b > 0;
       ring.m.opacity = ring.alpha * (b < 0.6 ? b : 1);
     }
+    for (const o of this.hooks.kit.spokes()) o.visible = b < 0.6;
   }
 
   #look(dt) {

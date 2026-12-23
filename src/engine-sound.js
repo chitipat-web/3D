@@ -23,6 +23,8 @@ export class EngineSound {
     this.cranking = 0; // seconds of starter left
     this.drive = null; // while riding: { rpm, load, speed, cut } from the riding model
     this.muted = false;
+    this.open = false; // aftermarket exhaust: louder, rougher, pops when the throttle shuts
+    this.pops = 0;
   }
 
   // Must be called from a user gesture (browsers block audio otherwise).
@@ -109,7 +111,15 @@ export class EngineSound {
     sub.start();
     noise.start();
     starter.start();
-    Object.assign(this, { master, fire, sub, body, roar, roarGain, starterGain, starter, wind, windGain });
+    // unburnt fuel going off in an open pipe: short thumps of noise
+    const pop = ctx.createBiquadFilter();
+    pop.type = 'lowpass';
+    pop.frequency.value = 620;
+    pop.Q.value = 3;
+    const popGain = ctx.createGain();
+    popGain.gain.value = 0;
+    noise.connect(pop).connect(popGain).connect(comp);
+    Object.assign(this, { master, fire, sub, subGain, body, bodyGain, roar, roarGain, starterGain, starter, wind, windGain, popGain });
   }
 
   // Advance the simulation; returns the current rpm.
@@ -149,7 +159,22 @@ export class EngineSound {
     this.sub.frequency.setTargetAtTime(Math.max(10, firing / 2), t, 0.015);
     this.body.frequency.setTargetAtTime(220 + rpm * 0.22 + this.throttle * 900, t, 0.03);
     this.roar.frequency.setTargetAtTime(400 + rpm * 0.35, t, 0.05);
-    this.roarGain.gain.setTargetAtTime(audible ? 0.04 + 0.22 * this.throttle * (0.3 + k) : 0, t, 0.05);
+    this.roarGain.gain.setTargetAtTime(audible ? (0.04 + 0.22 * this.throttle * (0.3 + k)) * (this.open ? 1.7 : 1) : 0, t, 0.05);
+    const open = this.open ? 1 : 0;
+    this.subGain.gain.setTargetAtTime(0.35 + 0.4 * open, t, 0.05);
+    this.bodyGain.gain.setTargetAtTime(0.55 + 0.2 * open, t, 0.05);
+    this.body.Q.setTargetAtTime(4 - 1.6 * open, t, 0.05);
+    // shutting the throttle at high revs sets off a run of pops
+    if (this.wasOpen > 0.5 && this.throttle < 0.12 && rpm > 6000) this.pops = 0.9;
+    this.wasOpen = this.throttle;
+    this.pops = this.throttle < 0.12 ? Math.max(0, this.pops - dt) : 0;
+    if (open && this.pops > 0 && audible && !this.muted && Math.random() < dt * 16) {
+      const g = this.popGain.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(0.35 + 0.5 * Math.random(), t);
+      g.exponentialRampToValueAtTime(0.001, t + 0.05 + 0.05 * Math.random());
+      g.setValueAtTime(0, t + 0.11);
+    }
     this.starterGain.gain.setTargetAtTime(crank ? 0.18 : 0, t, 0.02);
     this.starter.frequency.setTargetAtTime(crank ? 160 + 40 * Math.sin(t * 30) : 120, t, 0.02);
     this.master.gain.setTargetAtTime(vol * 0.5, t, this.drive ? 0.015 : 0.04);

@@ -145,6 +145,16 @@ h1 .yr { font-style: normal; font-weight: 500; color: var(--muted); font-size: 0
 .panel .hint { flex-basis: 100%; text-align: center; margin: 2px 0 0; font-size: 12px; color: var(--muted); text-wrap: balance; }
 .panel .hint a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 2px; }
+.kit-items { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; flex-basis: 100%; }
+.kit-row { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: center; align-items: center; flex-basis: 100%; }
+.kit-sets { display: flex; gap: 6px; }
+.kit-sets button { border-style: dashed; }
+.dots { display: flex; gap: 2px; align-items: center; }
+.dots .lab { font-size: 12px; color: var(--muted); margin-right: 5px; white-space: nowrap; }
+.dots button { width: 25px; height: 28px; padding: 0; border: 0; background: none; border-radius: 50%; justify-content: center; }
+.dots button i { width: 17px; height: 17px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.28), inset 0 5px 6px -3px rgba(255, 255, 255, 0.5); }
+.dots button[aria-pressed="true"] { background: none; box-shadow: inset 0 0 0 2px var(--accent); }
+.dots button .none { background: linear-gradient(135deg, #17181a 0 46%, var(--muted) 46% 54%, #17181a 54%); }
 .rpm { font: 500 13px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); min-width: 92px; text-align: center; }
 #engine-start[aria-pressed="true"] { background: #c7302d; border-color: #c7302d; color: #fff; }
 #engine-rev { touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -329,6 +339,12 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .tabs [role="tab"] { font-size: 12px; padding: 10px 2px 9px; }
   .panel { padding: 9px 8px 10px; gap: 6px; }
   button { padding: 7px 9px; font-size: 12.5px; }
+  .tabs [role="tab"] { flex: 1 1 auto; }
+  .kit-items { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; margin: 0 -8px; padding: 2px 8px; flex-basis: calc(100% + 16px); -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px calc(100% - 26px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 10px calc(100% - 26px), transparent 100%); }
+  .kit-items::-webkit-scrollbar { display: none; }
+  .kit-items button { flex: none; white-space: nowrap; }
+  .kit-row { gap: 4px 12px; }
+  .dots button { width: 25px; height: 28px; }
   #panel-explore { gap: 4px; padding-left: 6px; padding-right: 6px; }
   #panel-explore button { padding-left: 6px; padding-right: 6px; }
   .card { left: 16px; right: 16px; width: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 124px); }
@@ -377,6 +393,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 <nav class="hud dock" aria-label="ตัวควบคุม">
   <div class="tabs" role="tablist" aria-label="หมวดตัวควบคุม">
     <button type="button" role="tab" id="tab-explore" aria-controls="panel-explore" aria-selected="true">สำรวจ</button>
+    <button type="button" role="tab" id="tab-kit" aria-controls="panel-kit" aria-selected="false" tabindex="-1">แต่งรถ</button>
     <button type="button" role="tab" id="tab-engine" aria-controls="panel-engine" aria-selected="false" tabindex="-1">เครื่องยนต์</button>
     <button type="button" role="tab" id="tab-view" aria-controls="panel-view" aria-selected="false" tabindex="-1">มุมมอง</button>
     <button type="button" role="tab" id="tab-color" aria-controls="panel-color" aria-selected="false" tabindex="-1">สี</button>
@@ -390,6 +407,15 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
     <button type="button" id="toggle-rider" aria-pressed="false">คนขี่</button>
     <button type="button" id="spec-toggle" aria-expanded="false" aria-controls="spec" aria-pressed="false">สเปก</button>
     <a id="ar-link" class="ar" rel="ar" href="models/kawasaki-zx6r-2019.usdz" hidden><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5 14 5v6l-6 3.5L2 11V5z M2 5l6 3.5L14 5 M8 8.5v6' fill='none' stroke='%230e1a05' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E" alt="" width="16" height="16">ดูขนาดจริงใน AR</a>
+  </div>
+  <div class="panel" role="tabpanel" id="panel-kit" aria-labelledby="tab-kit" hidden>
+    <div class="kit-items" id="kit-items" role="group" aria-label="ของแต่ง"></div>
+    <div class="kit-row">
+      <span class="kit-sets" role="group" aria-label="ชุดสำเร็จ"><button type="button" id="kit-track" data-set="track">ชุดสนาม</button><button type="button" id="kit-street" data-set="street">ชุดถนน</button><button type="button" id="kit-none" data-set="none">ถอดหมด</button></span>
+      <span class="dots" id="kit-anod" role="group" aria-label="สีชิ้นงานอะโนไดซ์"><span class="lab">สีชุดแต่ง</span></span>
+      <span class="dots" id="kit-wheel" role="group" aria-label="สีล้อ"><span class="lab">สีล้อ</span></span>
+    </div>
+    <p class="hint" id="kit-note">แตะเพื่อใส่หรือถอดทีละชิ้น ใส่แล้วขี่ได้เลย</p>
   </div>
   <div class="panel" role="tabpanel" id="panel-engine" aria-labelledby="tab-engine" hidden>
     <button type="button" id="engine-start" aria-pressed="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><path d="M4.4 3.8a5.2 5.2 0 1 0 7.2 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg><span>สตาร์ทเครื่อง</span></button>

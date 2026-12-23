@@ -16,6 +16,7 @@ import { LIVERY_FONTS } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
 import { Ride } from './ride.js';
 import { Rider } from './rider.js';
+import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -236,7 +237,7 @@ const exploders = [];
   bike.traverse((o) => {
     const off = EXPLODE[o.name];
     if (!off) return;
-    const entry = { obj: o, base: o.position.clone(), off: new THREE.Vector3(off[0], off[1], 0), kids: [] };
+    const entry = { obj: o, base: o.position.clone(), off: new THREE.Vector3(off[0], off[1], 0), off3: off[2], kids: [] };
     if (off[2]) {
       for (const k of o.children) {
         box.setFromObject(k);
@@ -558,6 +559,92 @@ $$('[data-livery]').forEach((b) =>
   })
 );
 $$('[data-view]').forEach((b) => b.addEventListener('click', () => goTo(b.dataset.view)));
+
+// ---------------------------------------------------------------- accessories
+const KIT = 'zx6r-kit'; // key of the saved choice
+const kit = new Kit(bike, {
+  // a new part travels with its group in the exploded view
+  onAdd(m, parent) {
+    const e = exploders.find((q) => q.obj === parent);
+    if (!e || !e.off3) return;
+    m.geometry.computeBoundingBox();
+    const z = m.geometry.boundingBox.getCenter(new THREE.Vector3()).z;
+    if (Math.abs(z) > 0.03) e.kids.push({ obj: m, base: m.position.clone(), dy: 0, dz: Math.sign(z) * e.off3 });
+  },
+});
+function showKit() {
+  $$('[data-kit]').forEach((b) => b.setAttribute('aria-pressed', String(kit.on.has(b.dataset.kit))));
+  $$('[data-anod]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.anod === kit.color)));
+  $$('[data-wheel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wheel === kit.wheel)));
+  engine.open = kit.on.has('exhaust');
+  if (explodeK) applyExplode(explodeK);
+}
+function fitKit(ids, colors, keep = true) {
+  kit.set(ids, colors);
+  showKit();
+  if (!keep) return;
+  try {
+    localStorage.setItem(KIT, JSON.stringify({ on: [...kit.on], color: kit.color, wheel: kit.wheel }));
+  } catch {} // storage can be blocked
+}
+// glide to a close view of a part
+function lookAt([d, t, dist]) {
+  if (explodeTarget || (ride && ride.active)) return;
+  setRotate(false);
+  currentView = null;
+  const dir = new THREE.Vector3(...d).normalize();
+  const t1 = new THREE.Vector3(...t);
+  const p1 = t1.clone().addScaledVector(dir, dist * (camera.aspect < 0.8 ? 1.15 : camera.aspect < 1.2 ? 1.05 : 1));
+  $$('[data-view]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+  tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1, t1, start: performance.now(), dur: reducedMotion ? 1 : 900 };
+}
+{
+  const note = $('#kit-note');
+  for (const item of ITEMS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'kit-' + item.id;
+    b.dataset.kit = item.id;
+    b.textContent = item.name;
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => {
+      const on = !kit.on.has(item.id);
+      fitKit(on ? [...kit.on, item.id] : [...kit.on].filter((q) => q !== item.id));
+      note.textContent = on ? `${item.name}: ${item.note}` : `ถอด${item.name}แล้ว`;
+      if (on) lookAt(item.see);
+    });
+    $('#kit-items').append(b);
+  }
+  $$('[data-set]').forEach((b) => b.addEventListener('click', () => {
+    const s = SETS[b.dataset.set];
+    if (s) fitKit(s.on, { color: s.color, wheel: s.wheel });
+    else fitKit([], { wheel: 'stock' });
+    note.textContent = s ? `ใส่${s.name}แล้ว ${s.on.length} ชิ้น` : 'กลับเป็นรถเดิมจากโรงงาน';
+    if (!currentView) goTo('front34');
+  }));
+  for (const [sel, list, key, field] of [['#kit-anod', ANOD, 'anod', 'color'], ['#kit-wheel', WHEELS, 'wheel', 'wheel']]) for (const [id, c] of Object.entries(list)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset[key] = id;
+    b.title = c.name;
+    b.setAttribute('aria-label', c.name);
+    const dot = document.createElement('i');
+    if (c.color) dot.style.background = c.color;
+    else dot.className = 'none';
+    b.append(dot);
+    b.addEventListener('click', () => {
+      fitKit([...kit.on], { [field]: id });
+      if (key === 'anod' && !['levers', 'sliders', 'damper', 'screen', 'chain'].some((q) => kit.on.has(q))) note.textContent = 'สีนี้ใช้กับก้านเบรก กันล้ม กันสะบัด น็อตชิลด์ และสเตอร์ ลองใส่ชิ้นเหล่านั้นดู';
+    });
+    $(sel).append(b);
+  }
+  // what was fitted last time
+  try {
+    const s = JSON.parse(localStorage.getItem(KIT));
+    if (s && Array.isArray(s.on)) fitKit(s.on, { color: s.color, wheel: s.wheel }, false);
+  } catch {}
+  showKit();
+}
 // dock tabs
 const tabs = [...$$('[role="tab"]')];
 function selectTab(tab) {
@@ -568,8 +655,16 @@ function selectTab(tab) {
     $('#' + t.getAttribute('aria-controls')).hidden = !on;
   });
   requestAnimationFrame(() => {
+    // a taller or shorter dock: step back or closer to keep the bike clear of it
+    const dir = camera.position.clone().sub(controls.target);
+    const dist = dir.length();
+    dir.normalize();
+    const before = fitDistance(dir, controls.target);
     measureFree();
     applyViewOffset();
+    const k = fitDistance(dir, controls.target) / before;
+    if (tween || !currentView || VIEWS[currentView].fixed || explodeTarget || (ride && ride.active) || Math.abs(k - 1) < 0.01) return;
+    tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: controls.target.clone().addScaledVector(dir, dist * k), t1: controls.target.clone(), start: performance.now(), dur: reducedMotion ? 1 : 350 };
   });
 }
 tabs.forEach((t, i) => {
@@ -808,6 +903,7 @@ $('#save-glb').addEventListener('click', () => {
     scene, camera, canvas: renderer.domElement, renderer, bike, materials: M, lights, floor, engine, small, reducedMotion,
     hooks: {
       getRider,
+      kit,
       onEnter() {
         before = { quality, ratio: renderer.getPixelRatio(), rotate: controls.autoRotate, lights: lightsOn };
         setHotspots(false);
@@ -954,4 +1050,4 @@ setLights(true);
 setRotate(!reducedMotion);
 document.documentElement.classList.add('ready');
 window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, setRider };
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, setRider, kit, fitKit };

@@ -22,11 +22,11 @@ const D = V(-0.36, -0.376, 0.855).normalize();
 const U = V(0, 1, 0).addScaledVector(D, -D.y).normalize();
 const B = new THREE.Vector3().crossVectors(D, U);
 const BAR = new THREE.Matrix4().makeBasis(D, U, B).setPosition(P0);
-const onBar = (t, u = 0, b = 0) => P0.clone().addScaledVector(D, t).addScaledVector(U, u).addScaledVector(B, b);
-const local = (g) => g.applyMatrix4(BAR);
+export const onBar = (t, u = 0, b = 0) => P0.clone().addScaledVector(D, t).addScaledVector(U, u).addScaledVector(B, b);
+export const local = (g) => g.applyMatrix4(BAR);
 
 // revolve [r, t] about the bar axis
-const turned = (prof, seg = 36) => local(new THREE.LatheGeometry(prof.map(([r, t]) => new THREE.Vector2(Math.max(r, 1e-4), t)), seg).rotateZ(-Math.PI / 2));
+export const turned = (prof, seg = 36) => local(new THREE.LatheGeometry(prof.map(([r, t]) => new THREE.Vector2(Math.max(r, 1e-4), t)), seg).rotateZ(-Math.PI / 2));
 
 // a part extruded along the bar: outline in (b, u), from t0 to t1
 const along = (pts, t0, t1, bevel = 0.003, holes = []) => {

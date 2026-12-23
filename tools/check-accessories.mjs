@@ -1,0 +1,88 @@
+// Checks the accessories: clean geometry, the stock bike comes back exactly
+// when they are taken off, they touch the bike, and nothing scrapes the road
+// in a corner.  node tools/check-accessories.mjs
+import * as THREE from 'three';
+import { buildZX6R } from '../src/zx6r.js';
+import { Kit, ITEMS, SETS } from '../src/accessories.js';
+
+let bad = 0;
+const fail = (m) => {
+  bad++;
+  console.log('FAIL', m);
+};
+const bike = buildZX6R({ livery: 'krt' });
+bike.updateMatrixWorld(true);
+const state = () => {
+  const out = [];
+  bike.traverse((o) => {
+    if (o.isMesh && !o.userData.kit) out.push([o.name, o.visible, o.material.color?.getHexString(), o.material.metalness, o.material.roughness].join());
+  });
+  return out.join('\n');
+};
+const stock = state();
+
+const added = [];
+const kit = new Kit(bike, { onAdd: (m) => { m.userData.kit = true; added.push(m); } });
+const [a, b, c, n, q] = Array.from({ length: 5 }, () => new THREE.Vector3());
+let triangles = 0;
+const points = (m) => {
+  const p = m.geometry.attributes.position;
+  return Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
+};
+for (const item of ITEMS) {
+  added.length = 0;
+  const t0 = performance.now();
+  kit.set([item.id]);
+  const ms = performance.now() - t0;
+  bike.updateMatrixWorld(true);
+  if (ms > 700) fail(`${item.id}: takes ${ms.toFixed(0)} ms to build`);
+  for (const h of item.hide) {
+    const m = bike.getObjectByName(h);
+    if (h !== 'Spokes' && !m) fail(`${item.id}: no stock part ${h}`);
+    if (m && m.visible && h !== 'Rim') fail(`${item.id}: stock part ${h} still shows`);
+  }
+  let low = 90;
+  for (const m of added) {
+    const g = m.geometry;
+    const p = g.attributes.position;
+    const ix = g.index?.array || Uint32Array.from({ length: p.count }, (_, i) => i);
+    triangles += ix.length / 3;
+    if (!ix.length) fail(`${m.name}: empty`);
+    for (const [k, at] of Object.entries(g.attributes)) if (!at.array.every(Number.isFinite)) fail(`${m.name}: bad number in ${k}`);
+    let wrong = 0;
+    for (let i = 0; i < ix.length; i += 3) {
+      a.fromBufferAttribute(p, ix[i]);
+      b.fromBufferAttribute(p, ix[i + 1]).sub(a);
+      c.fromBufferAttribute(p, ix[i + 2]).sub(a);
+      b.cross(c);
+      if (b.lengthSq() < 1e-18) continue;
+      n.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) n.add(q.fromBufferAttribute(g.attributes.normal, ix[i + k]));
+      if (b.normalize().dot(n.normalize()) < -0.3) wrong++;
+    }
+    if (wrong > (ix.length / 3) * 0.03) fail(`${m.name}: ${wrong} of ${ix.length / 3} triangles face inwards`);
+    // the lean at which a point would touch the road, turning about the edge of the tyres
+    for (const v of points(m)) {
+      if (v.y < -0.001) fail(`${m.name}: below the road`);
+      const z = Math.abs(v.z) - 0.03;
+      if (z > 0) low = Math.min(low, THREE.MathUtils.radToDeg(Math.atan2(v.y, z)));
+    }
+  }
+  if (low < 52) fail(`${item.id}: touches the road at ${low.toFixed(1)} degrees of lean`);
+  console.log(`${item.id.padEnd(9)} ${String(added.length).padStart(2)} meshes  ${ms.toFixed(0).padStart(4)} ms  clears a lean of ${low.toFixed(0)}`);
+  kit.set([]);
+  if (state() !== stock) fail(`${item.id}: the stock bike is not the same afterwards`);
+}
+for (const [id, s] of Object.entries(SETS)) {
+  kit.set(s.on, { color: s.color, wheel: s.wheel });
+  if (kit.on.size !== s.on.length) fail(`set ${id}: ${kit.on.size} parts of ${s.on.length}`);
+  kit.steer(0.4);
+  kit.steer(0);
+}
+kit.set([], { wheel: 'stock' });
+if (state() !== stock) fail('the stock bike is not the same after the sets');
+kit.set(['no-such-part', 'tail'], { color: 'no-such-colour' });
+if (kit.on.has('no-such-part')) fail('an unknown part is accepted');
+console.log(`${ITEMS.length} accessories, ${triangles.toFixed(0)} triangles`);
+console.log(bad ? `${bad} problems` : 'accessories OK');
+process.exit(bad ? 1 : 0);

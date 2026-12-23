@@ -69,6 +69,29 @@ function tyreBump(front, kind = 'bump') {
   return t;
 }
 
+// The rim's closed section and the hub (also used by the forged wheels in
+// src/accessory-parts.js).
+export function rimGeometry(front) {
+  const rw = front ? 0.0445 : 0.07;
+  const bead = 0.2165;
+  const fl = rw + 0.0055;
+  return latheZ([
+    [0.196, -fl + 0.002], [0.197, -fl], [0.226, -fl], [0.2305, -fl + 0.0025], [0.2305, -rw - 0.0005],
+    [0.2235, -rw + 0.001], [bead - 0.0005, -rw + 0.003], [bead - 0.0005, -rw * 0.55], [0.205, -rw * 0.3],
+    [0.205, rw * 0.3], [bead - 0.0005, rw * 0.55], [bead - 0.0005, rw - 0.003], [0.2235, rw - 0.001],
+    [0.2305, rw + 0.0005], [0.2305, fl - 0.0025], [0.226, fl], [0.197, fl], [0.196, fl - 0.002],
+    [0.191, rw * 0.6], [0.189, 0], [0.191, -rw * 0.6], [0.196, -fl + 0.002],
+  ], 120);
+}
+export function hubGeometry(front) {
+  const hw = front ? 0.072 : 0.082;
+  return latheZ([
+    [0.012, -hw], [0.03, -hw], [0.034, -hw + 0.006], [0.036, -hw + 0.012], [0.058, -hw + 0.014], [0.06, -hw + 0.03],
+    [0.045, -0.02], [0.045, 0.02], [0.06, hw - 0.03], [0.058, hw - 0.014], [0.036, hw - 0.012], [0.034, hw - 0.006],
+    [0.03, hw], [0.012, hw],
+  ], 48);
+}
+
 // ---------------------------------------------------------------------------
 // Wheel assembly (tyre, rim, spokes, hub, discs, sprocket). Built at origin,
 // axle along Z.
@@ -107,17 +130,9 @@ export function buildWheel(M, front) {
   }
   grp.add(mesh(tyreG, tyreMat, 'Tyre'));
 
-  // --- rim (closed section)
+  // --- rim and hub
   const fl = rw + 0.0055; // flange outer face
-  const rimProf = [
-    [0.196, -fl + 0.002], [0.197, -fl], [0.226, -fl], [0.2305, -fl + 0.0025], [0.2305, -rw - 0.0005],
-    [0.2235, -rw + 0.001], [bead - 0.0005, -rw + 0.003], [bead - 0.0005, -rw * 0.55], [0.205, -rw * 0.3],
-    [0.205, rw * 0.3], [bead - 0.0005, rw * 0.55], [bead - 0.0005, rw - 0.003], [0.2235, rw - 0.001],
-    [0.2305, rw + 0.0005], [0.2305, fl - 0.0025], [0.226, fl], [0.197, fl], [0.196, fl - 0.002],
-    [0.191, rw * 0.6], [0.189, 0], [0.191, -rw * 0.6], [0.196, -fl + 0.002],
-  ];
-  const rimG = latheZ(rimProf, 120);
-  const parts = [rimG];
+  const parts = [rimGeometry(front)];
 
   // --- spokes (6, gently tapered)
   for (let k = 0; k < 6; k++) {
@@ -136,14 +151,7 @@ export function buildWheel(M, front) {
     }, { steps: 16, up: new THREE.Vector3(0, 0, 1) });
     parts.push(g);
   }
-  // hub
-  const hw = front ? 0.072 : 0.082;
-  const hubProf = [
-    [0.012, -hw], [0.03, -hw], [0.034, -hw + 0.006], [0.036, -hw + 0.012], [0.058, -hw + 0.014], [0.06, -hw + 0.03],
-    [0.045, -0.02], [0.045, 0.02], [0.06, hw - 0.03], [0.058, hw - 0.014], [0.036, hw - 0.012], [0.034, hw - 0.006],
-    [0.03, hw], [0.012, hw],
-  ];
-  parts.push(latheZ(hubProf, 48));
+  parts.push(hubGeometry(front));
   grp.add(mesh(merge(parts), M.wheel, 'Rim'));
 
   // --- rim tape in the livery colour: two long arcs on each side that start

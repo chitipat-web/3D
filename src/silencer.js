@@ -14,7 +14,7 @@ const mesh = (g, m, name) => {
 };
 
 // closed section: corners [a (up), z, radius] rounded with short arcs
-function rounded(corners, seg = 5) {
+export function rounded(corners, seg = 5) {
   const out = [];
   const n = corners.length;
   corners.forEach(([a, z, r], i) => {
