@@ -94,7 +94,11 @@ for (let n = 1; n <= 16; n++) {
     if (px === '0,0,0,0') left++;
     say('start ' + n + ': pixel ' + px + (seen ? '; WAS EMPTY, asked ' + seen + ' times' : ''));
     if (seen) picture('was-empty-' + n);
-  } catch (e) { say('failed: ' + e.stack); }
+  } catch (e) {
+    say('failed at start ' + n + ': ' + e.message.slice(0, 200));
+    let there = ''; try { there = adb('devices'); } catch {}
+    if (!/emulator-\d+\s+device/.test(there)) { say('THE PHONE IS GONE at start ' + n); process.exit(2); }
+  }
 }
 say(blanks + ' were empty, ' + left + ' stayed so');
 process.exit(left ? 1 : 0);
