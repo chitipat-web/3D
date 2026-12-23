@@ -7,6 +7,7 @@ import { DEG, sweep, rrect, shape, extrude, rbox, cyl, rod, tube, place, merge, 
 import { buildPanel } from './panel.js';
 import { CRANK, CYL_DIR, CYL_FWD } from './layout.js';
 import { mesh } from './chassis.js';
+import { buildEngineLeft } from './engine-left.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const at = (d, f = 0, z = 0) => CRANK.clone().addScaledVector(CYL_DIR, d).addScaledVector(CYL_FWD, f).setZ(z);
@@ -84,14 +85,19 @@ export function buildEngine(M) {
   ];
   // (its lower edge is chamfered in, as on the real cases, so the lower
   // fairing's tucked-under skin clears it)
-  const caseG = extrude(shape(Y(caseProfile)), 0.31, 0.014, 3, 8);
-  const cp = caseG.attributes.position;
-  for (let i = 0; i < cp.count; i++) {
-    const t = clamp((cp.getY(i) - 0.21) / 0.08, 0, 1);
-    cp.setZ(i, cp.getZ(i) * lerp(0.82, 1, t * t * (3 - 2 * t)));
+  // The left half is lower and narrower: there the covers stand clear of the
+  // case and the round cover and throttle bodies show above it.
+  const leftProfile = [[0.225, 0.2], [0.247, 0.255], [0.248, 0.33], [0.232, 0.395], [0.2, 0.432], [0.12, 0.45], [0.0, 0.452], [-0.1, 0.446], [-0.113, 0.43], [-0.115, 0.37], [-0.105, 0.27], [-0.07, 0.205], [-0.02, 0.19], [0.18, 0.19]];
+  for (const [prof, w, z] of [[caseProfile, 0.225, 0.0425], [leftProfile, 0.12, -0.075]]) {
+    const caseG = extrude(shape(Y(prof)), w, 0.014, 3, 8).translate(0, 0, z);
+    const cp = caseG.attributes.position;
+    for (let i = 0; i < cp.count; i++) {
+      const t = clamp((cp.getY(i) - 0.21) / 0.08, 0, 1);
+      cp.setZ(i, cp.getZ(i) * lerp(0.82, 1, t * t * (3 - 2 * t)));
+    }
+    caseG.computeVertexNormals();
+    dark.push(caseG);
   }
-  caseG.computeVertexNormals();
-  dark.push(caseG);
   // sump
   dark.push(extrude(shape(Y([[0.19, 0.2], [0.19, 0.19], [0.165, 0.172], [0.01, 0.172], [-0.02, 0.19], [-0.02, 0.2]])), 0.2, 0.006, 2, 4));
   // cylinder block, head and cam cover, tilted forward 30 deg
@@ -115,8 +121,8 @@ export function buildEngine(M) {
 
   // Cast side covers, placed from the 2019 studio side photos: on the right
   // the big ribbed clutch cover with the oil filler and, above and ahead of
-  // it, the crank-end cover with two inspection plugs; on the left the
-  // alternator cover. Satin cast finish, machined rims, bolt circles.
+  // it, the crank-end cover with two inspection plugs; the left
+  // side is in engine-left.js. Satin cast finish, machined rims, bolt circles.
   const covers = [];
   const rims = [];
   // each bolt sits on a cast boss on the cover's rim, which gives the
@@ -152,7 +158,6 @@ export function buildEngine(M) {
   const crankZ = cover(0.106, 0.46, 0.155, 0.071, 0.02, 1, 0, 0, 0.3, 0, false);
   cover(0.092, 0.492, 0.155, 0.038, 0.042, 1, 8, 0.0395, 0.26, 1.18);
   bolts.push(place(cyl(0.0055, 0.0055, 0.006, 6), { r: [Math.PI / 2, 0, 0], p: [0.092, 0.492, 0.155 + 0.042 + 0.002] }));
-  cover(0.13, 0.43, -0.155, 0.07, 0.034, -1, 8, 0.0725, 0.3);
   // clutch cover: six short radial ribs following the dome
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2 + 0.35;
@@ -186,26 +191,8 @@ export function buildEngine(M) {
   // behind the crank-end casting to the radiator, ahead of the cylinders)
   engineHoses.push(tube([v3(0.15, 0.425, 0.115), v3(0.19, 0.452, 0.12), v3(0.225, 0.484, 0.12), v3(0.255, 0.52, 0.115), v3(0.285, 0.565, 0.108), v3(0.315, 0.6, 0.1)], 0.014, 40, 12));
   engineHoses.push(
-    tube([v3(0.24, 0.47, -0.15), v3(0.2, 0.53, -0.16), v3(0.12, 0.56, -0.162), v3(0.04, 0.55, -0.158)], 0.012, 28, 10),
     tube([v3(-0.1, 0.56, 0.12), v3(-0.06, 0.52, 0.16), v3(0.0, 0.505, 0.172), v3(0.05, 0.53, 0.168)], 0.005, 24, 8),
-    tube([v3(-0.11, 0.57, -0.12), v3(-0.05, 0.53, -0.17), v3(0.03, 0.52, -0.175)], 0.005, 20, 8),
   );
-  // sprocket cover (left)
-  // (cast like the crankcase: dark grey in the left photo, not black; a
-  // few cast ribs and its bolts break up the face)
-  dark.push(extrude(shape(Y([[-0.115, 0.44], [-0.02, 0.445], [0.01, 0.4], [-0.005, 0.33], [-0.06, 0.31], [-0.115, 0.33]])), 0.025, 0.006, 2, 4).translate(0, 0, -0.17));
-  for (const [x0, y0, x1, y1] of [[-0.1, 0.46, -0.03, 0.47], [-0.105, 0.425, -0.025, 0.43], [-0.1, 0.39, -0.035, 0.385]]) {
-    dark.push(rod(v3(x0, y0, -0.183), v3(x1, y1, -0.183), 0.0035, 6));
-  }
-  for (const [x, y] of [[-0.108, 0.47], [-0.03, 0.478], [0.0, 0.435], [-0.012, 0.375], [-0.062, 0.355], [-0.108, 0.375]]) {
-    bolts.push(place(cyl(0.0048, 0.0048, 0.006, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, -0.184] }));
-  }
-  // coolant hose down the left side over the sprocket cover, with bright
-  // clamps (left photo)
-  engineHoses.push(tube([v3(0.11, 0.565, -0.15), v3(0.04, 0.545, -0.168), v3(-0.02, 0.51, -0.188), v3(-0.045, 0.45, -0.192), v3(-0.048, 0.38, -0.19), v3(-0.035, 0.33, -0.175)], 0.0115, 40, 12));
-  for (const [x, y, z, ax] of [[0.062, 0.551, -0.163, 1.3], [0.025, 0.538, -0.173, 1.0], [-0.044, 0.43, -0.192, 0.05]]) {
-    bolts.push(place(new THREE.TorusGeometry(0.0125, 0.0022, 6, 18), { r: [Math.PI / 2, ax, 0], p: [x, y, z] }));
-  }
   // oil filter + water pump
   black.push(place(cyl(0.034, 0.034, 0.07, 24), { r: [0, 0, -1.1], p: [0.212, 0.235 + dy, 0.05] }));
   silver.push(place(cyl(0.04, 0.04, 0.03, 24), { r: [Math.PI / 2, 0, 0], p: [0.19, 0.25 + dy, -0.15] }));
@@ -214,7 +201,7 @@ export function buildEngine(M) {
   // dark engine internals behind the cylinders and under the air box
   // (throttle bodies, wiring, upper case): in both side photos this is
   // dark, not open to the background
-  black.push(place(rbox(0.25, 0.075, 0.2, 0.01), { p: [0.012, 0.565, 0] }));
+  black.push(place(rbox(0.25, 0.075, 0.16, 0.01), { p: [0.012, 0.565, 0.02] }));
   black.push(place(rbox(0.09, 0.065, 0.18, 0.01), { p: [0.135, 0.528, 0] }));
   // starter motor: bright cast body across the top of the upper case, just
   // under the frame casting (silver in both side photos)
@@ -232,7 +219,8 @@ export function buildEngine(M) {
   grp.add(mesh(merge(rims), M.engine, 'CoverRims'));
   grp.add(mesh(merge(black), M.engineBlack, 'EngineBlack'));
   grp.add(mesh(merge(bolts), M.bolt, 'EngineBolts'));
-  grp.add(mesh(merge(engineHoses), M.rubber, 'EngineHoses'));
+  grp.add(mesh(merge(engineHoses), M.hose, 'EngineHoses'));
+  grp.add(buildEngineLeft(M, mesh));
 
   // ---- radiator (v16: traced from the naked-chassis photo: it leans
   // forward at the top by 12 deg and its core bows forward in the middle,
@@ -287,7 +275,7 @@ export function buildEngine(M) {
     tube([top, v3(0.35, 0.69, 0.115), v3(0.29, 0.69, 0.1), v3(0.24, 0.655, 0.09)], 0.014, 20, 10),
     tube([bot, v3(0.29, 0.36, -0.165), v3(0.22, 0.31, -0.17)], 0.014, 16, 10),
   ];
-  rad.add(mesh(merge(hoses), M.rubber, 'CoolantHoses'));
+  rad.add(mesh(merge(hoses), M.hose, 'CoolantHoses'));
   grp.add(rad);
   return grp;
 }

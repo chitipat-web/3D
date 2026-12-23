@@ -358,8 +358,8 @@ function buildTankPocket(M) {
     const sg = new THREE.Group();
     sg.name = 'TankPocket' + side;
     sg.add(mesh(f(floor), M.ventDark, 'TankPocketFloor' + side));
-    sg.add(mesh(f(ring), M.plugRim, 'TankPocketPlug' + side));
-    sg.add(mesh(f(disc), side === 'Left' ? M.plugRim : M.ventDark, 'TankPocketPlugFace' + side));
+    sg.add(mesh(f(ring), side === 'Left' ? M.plugDark : M.plugRim, 'TankPocketPlug' + side));
+    sg.add(mesh(f(disc), side === 'Left' ? M.plugDark : M.ventDark, 'TankPocketPlugFace' + side));
     grp.add(sg);
   }
   return grp;

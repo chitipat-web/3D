@@ -9,10 +9,12 @@ export const STUDIO_HDR = 'assets/studio_small_08_1k.hdr';
 
 // Load the HDRI and turn it into a prefiltered environment map. `source` is a
 // URL, or an ArrayBuffer with the .hdr file contents. Resolves null on failure.
-// `overhead` adds a broad diffuser over the bike (radiance relative to the
-// white cyclorama, ~0.7): the HDRI's dark ceiling leaves up-facing gloss
-// black, while the official photos show a bright overhead light in it.
-export async function loadStudioHDR(renderer, source = STUDIO_HDR, { overhead = 0 } = {}) {
+// The rest matches the set of the official photos, whose light can be read
+// from the paint (radiances relative to the white cyclorama, ~0.7):
+//   overhead, depth: a large soft box over the bike, `depth` metres across
+//   ground:          the white floor, which lights the faces that lean down
+//   cap:             limit for the HDRI's own lamps, which would burn out
+export async function loadStudioHDR(renderer, source = STUDIO_HDR, { overhead = 2.6, depth = 7, ground = 1, cap = 4 } = {}) {
   try {
     const loader = new RGBELoader();
     let tex;
@@ -28,7 +30,7 @@ export async function loadStudioHDR(renderer, source = STUDIO_HDR, { overhead = 
     } else {
       tex = await loader.loadAsync(source);
     }
-    neutralise(tex);
+    neutralise(tex, { cap });
     tex.mapping = THREE.EquirectangularReflectionMapping;
     const pm = new THREE.PMREMGenerator(renderer);
     let env;
@@ -36,12 +38,13 @@ export async function loadStudioHDR(renderer, source = STUDIO_HDR, { overhead = 
       const s = new THREE.Scene();
       s.background = tex;
       const card = new THREE.Mesh(
-        new THREE.PlaneGeometry(16, 12),
+        new THREE.PlaneGeometry(16, depth),
         new THREE.MeshBasicMaterial({ color: new THREE.Color(overhead, overhead, overhead), side: THREE.DoubleSide })
       );
       card.position.set(0, 4, 0);
       card.rotation.x = Math.PI / 2;
       s.add(card);
+      if (ground > 0) s.add(groundCard(ground));
       env = pm.fromScene(s, 0, 0.1, 100).texture;
     } else {
       env = pm.fromEquirectangular(tex).texture;
@@ -58,7 +61,7 @@ export async function loadStudioHDR(renderer, source = STUDIO_HDR, { overhead = 
 // The HDRI's soft boxes are bluish; the press photos were balanced to neutral
 // white with warm blacks. Scale the channels to a warm-neutral mean and pull
 // the remaining colour towards grey.
-function neutralise(tex, keep = 0.3, white = [1.03, 1, 0.955]) {
+function neutralise(tex, { keep = 0.3, white = [1.03, 1, 0.955], cap = Infinity } = {}) {
   const d = tex.image && tex.image.data;
   if (!d) return;
   const half = tex.type === THREE.HalfFloatType;
@@ -71,10 +74,31 @@ function neutralise(tex, keep = 0.3, white = [1.03, 1, 0.955]) {
   const gain = mean.map((v, k) => (m / v) * white[k]);
   for (let i = 0; i < d.length; i += 4) {
     const c = [0, 1, 2].map((k) => get(d[i + k]) * gain[k]);
-    const y = 0.25 * c[0] + 0.6 * c[1] + 0.15 * c[2];
+    const y0 = 0.25 * c[0] + 0.6 * c[1] + 0.15 * c[2];
+    const y = Math.min(y0, cap);
+    if (y < y0) for (let k = 0; k < 3; k++) c[k] *= y / y0;
     for (let k = 0; k < 3; k++) d[i + k] = put(Math.min(65000, y * white[k] * (1 - keep) + c[k] * keep));
   }
   tex.needsUpdate = true;
+}
+
+// The white studio floor as the paint sees it: bright out to the horizon and
+// darker right under the bike, where its own shadow falls.
+function groundCard(radiance) {
+  const g = new THREE.RingGeometry(0.02, 12, 64, 24);
+  const p = g.attributes.position;
+  const c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const r = Math.hypot(p.getX(i), p.getY(i));
+    const t = Math.min(1, Math.max(0, (r - 0.2) / 0.55));
+    const v = radiance * (0.25 + 0.75 * t * t * (3 - 2 * t));
+    c.set([v, v * 0.985, v * 0.96], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = -1.1;
+  return m;
 }
 
 function gradientSphere(top, horizon, bottom) {

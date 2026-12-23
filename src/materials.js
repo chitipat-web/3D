@@ -187,6 +187,7 @@ export function createMaterials() {
     plastic: std({ color: '#1f1c1a', roughness: 0.6, metalness: 0.0, side: THREE.DoubleSide }),
     plasticGloss: phys({ color: '#12100f', roughness: 0.25, metalness: 0.1, clearcoat: 0.6, side: THREE.DoubleSide }),
     rubber: std({ color: '#1b1b1c', roughness: 0.75, metalness: 0 }),
+    hose: std({ color: '#322f2e', roughness: 0.55, metalness: 0 }),
     fluidCup: std({ color: '#dcdad4', roughness: 0.35, metalness: 0 }),
     brakeFluid: std({ color: '#b9a878', roughness: 0.35, metalness: 0 }),
     killSwitch: std({ color: '#a8261c', roughness: 0.5, metalness: 0 }),
@@ -208,7 +209,7 @@ export function createMaterials() {
     aluDark: std({ color: '#35312f', roughness: 0.42, metalness: 0.45 }),
     // cast aluminium frame and swingarm, black painted: reads dark grey in
     // the studio photos (matched to the side photos' brightness)
-    frame: phys({ color: '#3b3a3b', roughness: 0.45, metalness: 0.45, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
+    frame: phys({ color: '#464342', roughness: 0.45, metalness: 0.45, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
     forkOuter: std({ color: '#332f2d', roughness: 0.36, metalness: 0.4 }),
     forkInner: std({ color: '#d5d2cf', roughness: 0.07, metalness: 1 }),
     engine: std({ color: '#565250', roughness: 0.5, metalness: 0.6 }),
@@ -216,13 +217,13 @@ export function createMaterials() {
     // cast covers: satin silver with a warm cast (photos), domed so they
     // catch graded highlights
     engineCover: std({ color: '#948f88', roughness: 0.3, metalness: 0.85 }),
-    engineDark: std({ color: '#403e3d', roughness: 0.5, metalness: 0.5 }),
+    engineDark: std({ color: '#504d49', roughness: 0.5, metalness: 0.5 }),
     engineBlack: std({ color: '#2e2a28', roughness: 0.45, metalness: 0.35 }),
     caliper: std({ color: '#332f2c', roughness: 0.46, metalness: 0.35 }),
     brakePad: std({ color: '#5a3a24', roughness: 0.55, metalness: 0.4 }),
     // (v19: plain steel plates read light grey in the photos; the rollers
     // between them darker, so the links show instead of a dotted line)
-    chain: std({ color: '#8d9196', roughness: 0.42, metalness: 0.9 }),
+    chain: std({ color: '#7f7b77', roughness: 0.42, metalness: 0.9 }),
     chainPin: std({ color: '#45474b', roughness: 0.5, metalness: 0.8 }),
     sprocket: std({ color: '#c6cace', roughness: 0.32, metalness: 1 }),
     exhaust: phys({ color: '#181513', roughness: 0.28, metalness: 0.65, clearcoat: 0.6 }),
@@ -250,14 +251,16 @@ export function createMaterials() {
     hood: std({ color: '#524e50', roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide }),
     grille: std({ color: '#ffffff', map: grilleTexture(), roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }),
     lampCut: std({ color: '#f2f5fa', roughness: 0.12, metalness: 0.85, emissive: '#e6efff', emissiveIntensity: 0.3, vertexColors: true, side: THREE.DoubleSide }),
+    signalCut: std({ color: '#f2f5fa', roughness: 0.14, metalness: 0.85, vertexColors: true, side: THREE.DoubleSide }),
     lampWall: std({ color: '#5d6166', roughness: 0.18, metalness: 0.95, side: THREE.DoubleSide }),
     mirrorShell: std({ color: '#474241', roughness: 0.46, metalness: 0.12 }),
     gaugeFrame: std({ color: '#8f9294', roughness: 0.3, metalness: 0.85, side: THREE.DoubleSide }),
     plugRim: std({ color: '#8b8785', roughness: 0.45, metalness: 0.35 }),
+    plugDark: std({ color: '#262423', roughness: 0.6, metalness: 0.1 }),
     dashPanel: std({ color: '#2b2928', roughness: 0.55, metalness: 0.05 }),
     hexPad: std({ color: '#ffffff', map: hexTexture(), roughness: 0.72, metalness: 0 }),
     controlBlack: std({ color: '#2f2c2b', roughness: 0.46, metalness: 0.25 }),
-    yoke: std({ color: '#5d5a59', roughness: 0.42, metalness: 0.7 }),
+    yoke: std({ color: '#3a3736', roughness: 0.42, metalness: 0.6 }),
     lampFacets: std({ color: '#e9edf2', roughness: 0.08, metalness: 1, emissive: '#dfe9ff', emissiveIntensity: 0.08, side: THREE.DoubleSide }),
     lampBezel: phys({ color: '#26262a', roughness: 0.35, metalness: 0.3, clearcoat: 0.5, side: THREE.DoubleSide }),
     screenEdge: std({ color: '#6f8088', roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.7 }),
@@ -274,11 +277,10 @@ export function createMaterials() {
   // material.envMapIntensity, so reflections are tuned by clearcoat roughness
   // and by the environment rotation in the viewer instead.
   for (const k of ['body', 'accent']) M[k].clearcoatRoughness = 0.1;
-  // the dark side panels mirror the lights softly in the photos
-  for (const k of ['decalSide', 'decalSideL', 'plasticGloss']) M[k].clearcoatRoughness = 0.24;
+  for (const k of ['decalSide', 'decalSideL', 'plasticGloss']) M[k].clearcoatRoughness = 0.1;
   for (const k of ['primary', 'decalFront']) M[k].clearcoatRoughness = 0.08;
   M.wheel.clearcoatRoughness = 0.16;
-  for (const k of ['primary', 'body', 'accent', 'decalSide', 'decalSideL', 'decalLower', 'decalLowerL', 'decalFront', 'decalTank', 'decalTail']) bareBackFaces(M[k]);
+  for (const k of ['primary', 'body', 'accent', 'decalSide', 'decalSideL', 'decalLower', 'decalLowerL', 'decalFront', 'decalTank', 'decalTail', 'plasticGloss']) paintShader(M[k]);
   for (const [k, m] of Object.entries(M)) m.name = k;
   // the lamp's facets glow with their own brightness when the LEDs are on
   M.lampCut.onBeforeCompile = (sh) => {
@@ -289,11 +291,15 @@ export function createMaterials() {
 
 // Painted panels are double sided; their inner faces (seen through gaps in
 // the bodywork) show bare black plastic instead of the paint and artwork.
-function bareBackFaces(m) {
+// The directional key light only shades and casts shadows: the paint mirrors
+// the soft boxes of the studio, not a bare lamp. Faces that lean down see the
+// bike's own dark underside as much as the white floor.
+function paintShader(m) {
   const back = typeof globalThis !== 'undefined' && globalThis.__backDebug ? 'vec3( 1.0, 0.0, 1.0 )' : 'vec3( 0.012 )';
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <map_fragment>', `#include <map_fragment>\n\tif ( ! gl_FrontFacing ) diffuseColor.rgb = ${back};`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n\treflectedLight.directSpecular = vec3( 0.0 );\n\t#ifdef USE_CLEARCOAT\n\tclearcoatSpecularDirect = vec3( 0.0 );\n\t#endif\n\tfloat under = 1.0 - 0.75 * smoothstep( 0.1, 0.65, - inverseTransformDirection( normal, viewMatrix ).y );\n\treflectedLight.indirectSpecular *= under;\n\t#ifdef USE_CLEARCOAT\n\tclearcoatSpecularIndirect *= under;\n\t#endif')
       .replace(
         '#include <lights_physical_fragment>',
         '#include <lights_physical_fragment>\n\tif ( ! gl_FrontFacing ) {\n\t\tmaterial.roughness = 0.75;\n\t\t#ifdef USE_CLEARCOAT\n\t\tmaterial.clearcoat = 0.0;\n\t\t#endif\n\t}'

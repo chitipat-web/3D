@@ -7,6 +7,7 @@ import { cage } from './cage.js';
 import { loft, mirrorZ, merge, rod } from './geom.js';
 import { sideUV } from './livery.js';
 import { PT } from './points.js';
+import { signalParts } from './signal.js';
 
 const V = (a) => new THREE.Vector3(...a);
 const mix = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t);
@@ -78,7 +79,7 @@ const UPPER = {
   taper: 0.028,
   relax: 200,
   tension: 0.03,
-  pts: PT,
+  pts: { ...PT, la: mix(PT.lt, PT.le, 0.5), lc: mix(PT.le, PT.S0, 0.5) },
   levels: 4,
   thick: 0.009,
   round: 0.0013,
@@ -86,10 +87,11 @@ const UPPER = {
   out: [0.2, 0.3, 1],
   faces: [
     // ledge over the lamp, the sunk band under it, and the bevel beside the lens
-    ['bb', 'br', 'w1', 'lu1'], ['lu1', 'w1', 'w2', 'lu2'], ['br', 'b2', 'w1'], ['b2', 'b1', 'w2', 'w1'], ['lu2', 'w2', 'w3', 'lt'], ['b1', 'M1', 'w3', 'w2'],
-    ['b1', 'cl', 'de', 'M1'], ['M1', 'de', 'dm'], ['M1', 'dm', 'dc', 'kr'],
-    ['lt', 'w3', 'ow0'], ['w3', 'M1', 'kr', 'ow0'], ['lt', 'ow0', 'ow2', 'le'], ['ow0', 'kr', 'ow3', 'ow2'], ['le', 'ow2', 'ow3', 'ow4'], ['le', 'ow4', 'ow5', 'S0'],
-    ['kr', 'S2', 'S1', 'ow4', 'ow3'], ['S1', 'ow5', 'ow4'], ['kr', 'dc', 'dt'], ['kr', 'dt', 'S3', 'S2'],
+    ['bb', 'br', 'w1', 'lu1'], ['lu1', 'w1', 'w2', 'lu2'], ['br', 'b2', 'w1'], ['b2', 'b1', 'w2', 'w1'], ['lu2', 'w2', 'w3', 'lt'], ['b1', 'wx', 'w3', 'w2'], ['b1', 'M1', 'wx'],
+    ['b1', 'cl', 'de', 'M1'], ['M1', 'de', 'dm', 'M2'], ['wx', 'M1', 'ow0'], ['ow0', 'M1', 'M2', 'ow1'], ['M2', 'dm', 'dc', 'fa1'], ['M2', 'fa1', 'fa2'], ['ow1', 'M2', 'fa2', 'fa3'], ['ow1', 'fa3', 'ow3', 'ow2'],
+    ['lt', 'w3', 'wx', 'ow0'], ['lt', 'ow0', 'ow1'], ['lt', 'ow1', 'ow2', 'la'], ['la', 'ow2', 'ow3', 'le'], ['le', 'ow3', 'ow4', 'lc'], ['lc', 'ow4', 'ow5', 'S0'],
+    // lit face under the fold that runs from the lamp to the corner of the edge
+    ['ow3', 'fa3', 'S2', 'S1'], ['ow3', 'S1', 'ow4'], ['S1', 'ow5', 'ow4'], ['fa3', 'fa2', 'dt', 'S2'], ['fa2', 'fa1', 'dt'], ['fa1', 'dc', 'dt'], ['dt', 'S3', 'S2'],
     ['dc', 't1', 'c1', 'dt'], ['dt', 'c1', 'S4', 'S3'], ['c1', 'c2', 'S45', 'S4'], ['t1', 't2', 'c2', 'c1'], ['t2', 't3', 'c3', 'c2'], ['c2', 'c3', 'S5', 'S45'],
     ['t3', 't4', 'c4', 'c35', 'c3'], ['t4', 't5', 'c5', 'c4'], ['c4', 'c5', 'vl', 'vc2'], ['c5', 't5', 't6'], ['c5', 't6', 't7', 'vl'],
     ['vl', 't7', 't8', 'vm'], ['vm', 't8', 'vt'], ['vc2', 'vl', 've3', 've2', 'sc4', 'sb4', 'sa4'], ['vl', 'vm', 've4', 've3'], ['vm', 'vt', 've4'],
@@ -102,9 +104,9 @@ const UPPER = {
     ['sd0', 'sd1', 'sve', 'vf'], ['sd1', 'sd2', 've1', 'sve'], ['sc3', 'sc4', 've2', 've1', 'sd2'],
     ['sh', 'sa0', 'sb0', 'sc0', 'sd0', 'vf'],
   ],
-  crease: [[2.6, 'dc', 'dt', 'c1', 'c2', 'c3', 'c4', 'c5'], [2.6, 'br', 'w1', 'w2'], [1.2, 'w2', 'w3'], [2.6, 'ow2', 'ow3', 'ow4', 'ow5'], [1.3, 'ow0', 'ow2'], [2.4, 'vsp', 'vc1', 'svm', 'vc2'], [1.6, 'vc2', 'vl', 'vm', 'vt'], [1.6, 'sv0', 'sv1', 'sv2', 'c4']],
+  crease: [[2.6, 'dc', 'dt', 'c1', 'c2', 'c3', 'c4', 'c5'], [4, 'br', 'w1', 'w2', 'w3'], [2, 'w3', 'wx'], [4, 'ow0', 'ow1', 'ow2', 'ow3', 'ow4', 'ow5'], [4, 'dc', 'fa1', 'fa2', 'fa3', 'ow3'], [2.4, 'vsp', 'vc1', 'svm', 'vc2'], [1.6, 'vc2', 'vl', 'vm', 'vt'], [1.6, 'sv0', 'sv1', 'sv2', 'c4']],
   pin: ['c35', 'svm', 'sv0', 'sv1', 'sv2', 'vc1', 'sh', 'vsp', 'sa0', 'sa1', 'sa2', 'sa3', 'sa4', 'sb0', 'sb1', 'sb2', 'sb3', 'sb4', 'sc0', 'sc1', 'sc2', 'sc3', 'sc4', 'sd0', 'sd1', 'sd2', 'sve'],
-  corner: ['cl', 'de', 'dc', 'S0', 'S5', 'vf', 'vt', 't8', 'vsp', 'sh', 'sd0', 'sc0', 'sd2', 'lt', 'bb', 'br', 'ow5'],
+  corner: ['cl', 'de', 'dc', 'S0', 'S5', 'vf', 'vt', 't8', 'vsp', 'sh', 'sd0', 'sc0', 'sd2', 'lt', 'bb', 'br', 'ow5', 'ow0', 'wx'],
 };
 
 const LEG = {
@@ -158,11 +160,13 @@ const MID = {
   out: [0.2, 0, 1],
   faces: [
     ['S0m', 'lo', 'om1', 'om0'], ['lo', 'cu_', 'om1'], ['S1m', 'om0', 'om1', 'cu_'], ['S1m', 'cu_', 'cv_', 'S2m'], ['S2m', 'cv_', 'cr'], ['S2m', 'cr', 'r1', 'S3m'], ['S3m', 'r1', 'r2', 'S4m'], ['S4m', 'r2', 'q1'],
-    ['cr', 'cq', 'sT'], ['cr', 'sT', 'sU', 'r1'], ['r1', 'sU', 'x1', 'r2'], ['r2', 'x1', 'q2', 'q1'], ['sU', 'sW', 'x2', 'x1'], ['x1', 'x2', 'q3', 'q2'],
-    ['sW', 'sB', 'x3', 'x2'], ['x2', 'x3', 'q4', 'q3'], ['sB', 'f1', 'f2', 'x3'], ['cq', 'f0', 'sT'], ['sT', 'f0', 'f1', 'sB'],
+    // flat face round the turn signal, then the panel behind the fold
+    ['cr', 'cq', 'sT'], ['cr', 'sT', 'kA'], ['sT', 'sU', 'kB', 'kA'], ['kB', 'sU', 'kU'], ['kU', 'sU', 'kV'], ['kV', 'sU', 'sW', 'kW'], ['kW', 'sW', 'kX'], ['kX', 'sW', 'sB', 'kY'],
+    ['cr', 'kA', 'r1'], ['r1', 'kA', 'kB', 'kU'], ['r1', 'kU', 'kV', 'r2'], ['r2', 'kV', 'x1'], ['r2', 'x1', 'q2', 'q1'], ['kV', 'kW', 'x2', 'x1'], ['kW', 'kX', 'x2'], ['x1', 'x2', 'q3', 'q2'],
+    ['kX', 'kY', 'x3', 'x2'], ['kY', 'sB', 'x3'], ['x2', 'x3', 'q4', 'q3'], ['sB', 'f1', 'f2', 'x3'], ['cq', 'f0', 'sT'], ['sT', 'f0', 'f1', 'sB'],
     ['x3', 'f2', 'f3', 'x4'], ['x3', 'x4', 'q5', 'q4'], ['x4', 'f3', 'bm', 'q5'], ['q5', 'bm', 'q6'],
   ],
-  crease: [[1.3, 'cr', 'r1', 'r2', 'q1'], [2.6, 'om0', 'om1', 'cu_']],
+  crease: [[2.6, 'om0', 'om1', 'cu_'], [4, 'cr', 'kA', 'kB', 'kU'], [4, 'kU', 'kV', 'kW', 'kX', 'kY', 'sB']],
   corner: ['S0m', 'om0', 'cu_', 'lo', 'cr', 'cq', 'f3', 'q6', 'q1', 'S4m', 'sT', 'sU', 'sB', 'sW'],
 };
 // dark plate that closes the corner between the two cowls ahead of the fan
@@ -428,32 +432,13 @@ export function buildSideCowls(M, R, L) {
   };
   const lens = cage({ ...SIGNAL, pts: off(0.0015, 0.97), levels: 4, crease: [], out: [0.4, 0, 1] });
   pair(grp, lens, M.lens, M.lens, 'FrontSignalLens', (o) => { o.renderOrder = 3; o.castShadow = false; });
-  // fluted reflector: ribs running down the lamp, on the lens' own patch
-  const q4 = off(-0.012, 0.95);
-  const [qa, qb, qc, qd] = ['sT', 'sU', 'sW', 'sB'].map((k) => V(q4[k]));
-  const flutes = 26;
-  const nu = flutes * 6;
-  const rows = [];
-  for (let j = 0; j <= 6; j++) {
-    const row = [];
-    for (let i = 0; i <= nu; i++) {
-      const u = i / nu;
-      const v = j / 6;
-      const c = qa.clone().lerp(qd, u).lerp(qb.clone().lerp(qc, u), v);
-      const w = Math.abs(((i % 6) / 6) * 2 - 1);
-      c.addScaledVector(n, -0.0022 * w * w - 0.006 * (4 * (v - 0.5) * (v - 0.5) - 1) * -1);
-      row.push(c.toArray());
-    }
-    rows.push(row);
-  }
-  const refl = loft(rows, { su: 1, sv: 2 });
-  pair(grp, refl, M.lampFacets, M.lampFacets, 'FrontSignalReflector');
-  // dark housing behind it: hides the reflector's back from the rider's side
-  const mid = qa.clone().add(qb).add(qc).add(qd).multiplyScalar(0.25);
-  const wall = (k, d) => [qa, qb, qc, qd].map((q) => q.clone().sub(mid).multiplyScalar(k).add(mid).addScaledVector(n, d).toArray());
-  pair(grp, loft([wall(1.06, -0.001), wall(0.8, -0.016), wall(0.02, -0.018)], { closed: true, creaseRows: [1], su: 1, sv: 1 }), M.plastic, M.plastic, 'FrontSignalHousing');
-  const b = V(PT.sU).lerp(V(PT.sB), 0.42).addScaledVector(n, -0.012).add(new THREE.Vector3(0.012, 0, 0));
-  pair(grp, rod(b, b.clone().addScaledVector(n, 0.008), 0.009, 16, 0.007), M.amber, M.amber, 'FrontSignalBulb');
+  const sig = signalParts(SIGNAL.corner.map((k) => PT[k]));
+  pair(grp, sig.facets, M.signalCut, M.signalCut, 'FrontSignalReflector');
+  pair(grp, sig.cup, M.signalCut, M.signalCut, 'FrontSignalCup');
+  pair(grp, sig.steps, M.lampFacets, M.lampFacets, 'FrontSignalSteps');
+  pair(grp, sig.socket, M.lampWall, M.lampWall, 'FrontSignalSocket');
+  pair(grp, sig.bulb, M.amber, M.amber, 'FrontSignalBulb');
+  pair(grp, sig.housing, M.plastic, M.plastic, 'FrontSignalHousing');
   return grp;
 }
 

@@ -141,14 +141,25 @@ function relax(M, n, tension = 0) {
     fix.add(a).add(k - a * 1e6);
   }
   const N = nb.map((q) => [...q]);
+  // neighbours count by nearness, so that uneven cages do not leave dimples
+  const W = N.map((q, i) => {
+    const w = q.map((j) => 1 / Math.max(1e-4, len(sub(p[i], p[j]))));
+    const t = w.reduce((a, b) => a + b, 0);
+    return w.map((x) => x / t);
+  });
   const lap = (X) => X.map((q, i) => {
     const o = [0, 0, 0];
-    for (const j of N[i]) for (let k = 0; k < 3; k++) o[k] += X[j][k] / N[i].length;
+    N[i].forEach((j, h) => {
+      for (let k = 0; k < 3; k++) o[k] += X[j][k] * W[i][h];
+    });
     return sub(o, q);
   });
   let P = p;
   for (let it = 0; it < n; it++) {
+    // no bending is passed on across a feature line, so the faces on both
+    // sides of a fold stay calm right up to it
     const L = lap(P);
+    for (const i of fix) L[i] = [0, 0, 0];
     const B = lap(L);
     P = P.map((q, i) => (fix.has(i) ? q : q.map((v, k) => v - 0.3 * B[i][k] + tension * L[i][k])));
   }
@@ -212,10 +223,12 @@ export function cage(def) {
   // consistent winding, then face the outside
   orient(p, f, def.out);
   const run = (P) => {
-    let M = { p: P, f, s, c, m, t: new Set(s.keys()) };
+    let M = { p: P, f, s, c, m, t: new Set([...s].filter(([, v]) => v >= 1.5).map(([k]) => k)) };
     for (let i = 0; i < levels; i++) {
       M = step(M);
       if (i === 1 && def.relax) M = relax(M, def.relax, def.tension);
+      // once more on the finer mesh, for the ripples right beside the folds
+      if (i === 2 && def.relax && levels > 3) M = relax(M, def.relax, def.tension);
       // soft corners: straight edges up to them, then a small radius
       if (i === levels - 2 && softC.size) M.c = new Set([...M.c].filter((v) => !softC.has(v)));
     }

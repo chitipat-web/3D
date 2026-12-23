@@ -503,10 +503,11 @@ export function buildFootControls(M) {
     for (const [x, y] of [[-0.197, 0.452], [-0.185, 0.37]]) alu.push(place(cyl(0.0068, 0.0068, 0.006, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, hz + s * 0.008] }));
     // footpeg: swept back and up a little (3/4 photo), ribbed rubber, a
     // bright pivot pin
-    const pegA = v3(-0.29, 0.39, z + s * 0.005);
-    const pegB = v3(-0.322, 0.4, z + s * 0.082);
+    const low = s < 0 ? 0.02 : 0;
+    const pegA = v3(-0.29 + low * 0.5, 0.39 - low, z + s * 0.005);
+    const pegB = v3(-0.322 + low * 0.5, 0.4 - low, z + s * 0.082);
     const pegDir = pegB.clone().sub(pegA).normalize();
-    alu.push(rod(pegA, pegB, 0.0105, 14));
+    alu.push(rod(pegA, pegA.clone().lerp(pegB, 0.6), 0.0105, 14));
     rub.push(rod(pegA.clone().lerp(pegB, 0.35), pegB, 0.0122, 14));
     for (let i = 0; i < 5; i++) {
       const ring = new THREE.TorusGeometry(0.0122, 0.0016, 6, 16);
@@ -525,11 +526,19 @@ export function buildFootControls(M) {
       alu.push(place(rbox(0.032, 0.012, 0.042, 0.003), { p: [-0.197, 0.317, z + s * 0.042], r: [0, 0, -0.12] }));
       for (let k = 0; k < 5; k++) black.push(place(rbox(0.0024, 0.002, 0.036, 0.0008), { p: [-0.209 + 0.006 * k, 0.3245 - 0.0007 * k, z + s * 0.042], r: [0, 0, -0.12] }));
     } else {
-      // gear lever, forward and down to its rubber toe peg
-      const tip = v3(-0.176, 0.322, z + s * 0.03);
-      alu.push(sweep([v3(-0.29, 0.39, z + s * 0.012), v3(-0.24, 0.358, z + s * 0.018), tip], () => rrect(0.012, 0.01, 0.003, 2), { steps: 12, up: v3(0, 0, 1) }));
-      alu.push(rod(tip, tip.clone().add(v3(0, 0, s * 0.012)), 0.008, 10));
-      rub.push(rod(tip.clone().add(v3(0, 0, s * 0.012)), tip.clone().add(v3(0, 0, s * 0.048)), 0.0095, 12));
+      // gear lever: a flat polished bar forward to the rubber toe peg, and
+      // its short arm up to the bolt on the hanger
+      const piv = v3(-0.2694, 0.3399, -0.1764);
+      const front = v3(-0.172, 0.3222, -0.181);
+      const bar = () => rrect(0.006, 0.0125, 0.0022, 2);
+      alu.push(sweep([piv, front], bar, { steps: 2, up: v3(0, 0, 1), spline: false }));
+      alu.push(sweep([piv.clone().add(v3(-0.001, -0.004, 0)), v3(-0.2659, 0.3661, -0.1705)], () => rrect(0.007, 0.016, 0.003, 2), { steps: 2, up: v3(0, 0, 1), spline: false }));
+      for (const [x, y, z, r] of [[-0.2694, 0.3399, -0.179, 0.009], [-0.2659, 0.3661, -0.173, 0.0095], [-0.172, 0.3222, -0.181, 0.0085]]) alu.push(place(cyl(r, r, 0.011, 24), { r: [Math.PI / 2, 0, 0], p: [x, y, z] }));
+      alu.push(place(cyl(0.0055, 0.0055, 0.004, 6), { r: [Math.PI / 2, 0, 0], p: [-0.2659, 0.3661, -0.1805] }));
+      rub.push(rod(v3(-0.1715, 0.3218, -0.186), v3(-0.1695, 0.319, -0.219), 0.0088, 18));
+      alu.push(rod(v3(-0.1695, 0.319, -0.219), v3(-0.1687, 0.3188, -0.2225), 0.0062, 18));
+      // stay behind the lever
+      alu.push(place(cyl(0.0115, 0.0115, 0.008, 28), { r: [Math.PI / 2, 0, 0], p: [-0.2905, 0.34, -0.166] }));
     }
   }
   // rear brake fluid reservoir on the right (v17: right-side and 3/4
@@ -546,17 +555,17 @@ export function buildFootControls(M) {
   // gear-change linkage (v18, left and naked-chassis photos): a short rod
   // from the lever's front end, nearly level, forward to the shift arm on
   // the gearbox shaft just under the sprocket cover, with bright rod ends
-  const g0 = v3(-0.19, 0.327, -0.176);
-  const g1 = v3(-0.098, 0.333, -0.18);
+  const g0 = v3(-0.186, 0.318, -0.168);
+  const g1 = v3(-0.078, 0.321, -0.152);
   alu.push(rod(g0, g1, 0.0045, 8));
   for (const p of [g0, g1]) alu.push(place(new THREE.SphereGeometry(0.0075, 10, 8), { p: [p.x, p.y, p.z] }));
-  alu.push(rod(g1, v3(-0.082, 0.35, -0.178), 0.0055, 8));
-  black.push(place(cyl(0.009, 0.009, 0.012, 12), { r: [Math.PI / 2, 0, 0], p: [-0.082, 0.35, -0.172] }));
+  alu.push(rod(g1, v3(-0.058, 0.327, -0.15), 0.0055, 8));
   // side stand (left, folded): pivot bolt under the engine at x -0.14, the
   // leg tucked up level with the chain's lower run (left photo)
   black.push(sweep([v3(-0.143, 0.266, -0.15), v3(-0.27, 0.274, -0.165), v3(-0.385, 0.281, -0.17)], (t) => rrect(0.02, 0.016, 0.005, 2), { steps: 10, up: UP }));
   black.push(place(rbox(0.05, 0.012, 0.035, 0.004), { p: [-0.395, 0.279, -0.17] }));
   black.push(place(cyl(0.017, 0.017, 0.03, 16), { r: [Math.PI / 2, 0, 0], p: [-0.143, 0.268, -0.145] }));
+  alu.push(place(cyl(0.0095, 0.0095, 0.007, 6), { r: [Math.PI / 2, 0, 0], p: [-0.143, 0.268, -0.163] }));
   grp.add(mesh(merge(alu), M.alu, 'Rearsets'));
   grp.add(mesh(merge(rub), M.rubber, 'PegRubbers'));
   grp.add(mesh(merge(cup), M.fluidCup, 'RearReservoir'));

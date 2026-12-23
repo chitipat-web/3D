@@ -41,7 +41,7 @@ try {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(q.get('bg') || '#cfd2d4');
   const dark = q.get('dark') === '1';
-  const hdrEnv = q.get('hdr') === '0' || q.get('sky') ? null : await loadStudioHDR(renderer, '../assets/studio_small_08_1k.hdr', { overhead: +(q.get('over') ?? 0.7) });
+  const hdrEnv = q.get('hdr') === '0' || q.get('sky') ? null : await loadStudioHDR(renderer, '../assets/studio_small_08_1k.hdr', { overhead: +(q.get('over') ?? 2.6), cap: +(q.get('cap') || 4), ground: +(q.get('ground') ?? 1), depth: +(q.get('depth') || 7) });
   scene.environment = hdrEnv || createEnvironment(renderer, { dark });
   if (q.get('sky')) {
     // sky=1: open-air light (bright sky, pale walls, dark gravel) to compare
@@ -55,11 +55,11 @@ try {
     const pm = new THREE.PMREMGenerator(renderer);
     scene.environment = pm.fromScene(env, 0.02).texture;
   }
-  scene.environmentIntensity = +(q.get('env') || 1.15);
+  scene.environmentIntensity = +(q.get('env') || 0.9);
   scene.environmentRotation.set(0, (+(q.get('rot') ?? 135) * Math.PI) / 180, 0);
   const L = addStudioLights(scene, { dark });
   if (hdrEnv) {
-    L.key.intensity = +(q.get('key') || 1.7);
+    L.key.intensity = +(q.get('key') || 1.5);
     L.fill.intensity = 0.25;
     L.hemi.intensity = 0.0;
   }
@@ -107,13 +107,22 @@ try {
     const paint = new Set(keys.map((k) => Mt[k]).filter(Boolean));
     bike.traverse((o) => { if (o.isMesh && paint.has(o.material)) o.material = plain; });
   }
-  // dbg=Mesh1,Mesh2&dbgmode=noenv|nocc|nomap|normals: per-mesh material probes
+  // dbg=Mesh1,Mesh2&dbgmode=noenv|nocc|nomap|normals|zebra: per-mesh material probes
+  // (zebra: striped reflections, to judge how clean a curved surface is)
   if (q.get('dbg')) {
     const names = q.get('dbg').split(',');
     const mode = q.get('dbgmode') || 'noenv';
     bike.traverse((o) => {
       if (!o.isMesh || !names.includes(o.name)) return;
       if (mode === 'normals') { o.material = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }); return; }
+      if (mode === 'zebra') {
+        o.material = new THREE.ShaderMaterial({
+          side: THREE.DoubleSide,
+          vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+          fragmentShader: 'varying vec3 vN; varying vec3 vW; void main(){ vec3 r = reflect(normalize(vW - cameraPosition), normalize(vN)); float a = asin(clamp(r.y, -1.0, 1.0)) * 6.0; float f = abs(fract(a) - 0.5) * 2.0; float w = fwidth(a) * 2.0; gl_FragColor = vec4(vec3(smoothstep(0.5 - w, 0.5 + w, f)), 1.0); }',
+        });
+        return;
+      }
       o.material = o.material.clone();
       if (mode === 'noenv') o.material.envMapIntensity = 0;
       if (mode === 'nocc') o.material.clearcoat = 0;
