@@ -96,6 +96,8 @@ try {
   const files = await tryFor('the picture on the phone', () => /\d{5,} .*\.png/.exec(adb('shell', 'ls', '-l', '/sdcard/Pictures/ZX-6R/ /sdcard/Android/data/' + APP + '/files/ 2>/dev/null || true'))?.[0], 20);
   ok(true, 'the picture is on the phone: ' + files);
 
+  // the buttons next: few pixels now, or a key press waits behind the drawing
+  await run('window.__viewer.setQuality(0); window.__viewer.renderer.setPixelRatio(0.25)');
   await run(`document.querySelector('#ride-start').click()`);
   await tryFor('the circuit', () => run('window.__viewer.ride.active'), 120);
   adb('shell', 'input', 'keyevent', '4');
