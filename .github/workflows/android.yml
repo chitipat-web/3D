@@ -6,7 +6,7 @@ name: Android app
 on:
   workflow_dispatch:
   push:
-    paths: ['app/android/**', 'app/trial.js', '.github/workflows/android.yml']
+    paths: ['app/android/**', 'app/*.js', 'tools/app-page.mjs', 'tools/build-apk.mjs', '.github/workflows/android.yml']
 permissions:
   contents: read
 concurrency:
