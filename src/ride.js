@@ -12,6 +12,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 const CAMERAS = ['chase', 'side', 'front', 'rider'];
+const RIDER_LIFT = { chase: 0.5, side: 0.16, front: 0.16, rider: 0 };
 const CAMERA_NAMES = { chase: 'ตามหลัง', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่' };
 const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Controls'];
 const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
@@ -39,13 +40,15 @@ function splitGeometry(geometry, test) {
 const tmp = new THREE.Vector3();
 
 export class Ride {
-  // hooks: { onEnter, onExit, say, getEngine }
+  // hooks: { onEnter, onExit, getRider }
   constructor({ scene, camera, canvas, renderer, bike, materials, lights, floor, engine, small, reducedMotion, hooks }) {
     Object.assign(this, { scene, camera, canvas, renderer, bike, M: materials, lights, floor, engine, small, reducedMotion, hooks });
     this.active = false;
     this.track = new Track();
     this.sim = new RideSim(this.track);
     this.view = 'chase';
+    this.withRider = true;
+    this.body = { tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 };
     try {
       this.sim.best = +localStorage.getItem(BEST) || null;
     } catch {} // storage can be blocked
@@ -202,6 +205,9 @@ export class Ride {
     camera.clearViewOffset();
     scene.add(this.sunTarget);
     this.applyLook();
+    this.rider = this.hooks.getRider();
+    Object.assign(this.body, { tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 });
+    this.#setRider(this.withRider);
     this.sim.auto = false;
     this.sim.reset(this.track.n - 7, 0); // the middle grid box
     this.sim.lapOn = false;
@@ -355,6 +361,7 @@ export class Ride {
     button('#ride-exit', () => this.exit());
     button('#ride-cam', () => this.nextView());
     button('#ride-auto', () => this.#setAuto(!this.sim.auto));
+    button('#ride-rider', () => this.#setRider(!this.withRider));
     button('#ride-back', () => this.back());
     button('#ride-mute', () => {
       this.engine.muted = !this.engine.muted;
@@ -369,6 +376,12 @@ export class Ride {
   #setAuto(on) {
     this.sim.auto = on;
     $('#ride-auto').setAttribute('aria-pressed', String(on));
+  }
+
+  #setRider(on) {
+    this.withRider = on;
+    this.rider.group.visible = on;
+    $('#ride-rider').setAttribute('aria-pressed', String(on));
   }
 
   setView(v) {
@@ -409,6 +422,7 @@ export class Ride {
     }
     this.engine.drive = { rpm: sim.rpm, load: sim.thr, speed: sim.v, cut: sim.shiftT > 0 };
     this.#pose();
+    if (this.withRider) this.#ridePose(Math.min(dt, 0.1));
     this.#look(Math.min(dt, 0.1));
     this.#hud();
     this.frame++;
@@ -458,6 +472,38 @@ export class Ride {
     if (this.M.gauge && this.frame % (this.view === 'rider' ? 3 : 12) === 0) this.M.gauge.set({ rpm: sim.rpm, on: true, speed: Math.round(sim.v * 3.6), gear: sim.neutral ? 'N' : sim.gear });
   }
 
+  // The rider's body follows what the bike does: down behind the screen on
+  // the straights, up under braking, off the inside of the seat in corners,
+  // and a foot on the ground at a standstill.
+  #ridePose(dt) {
+    const { sim, body } = this;
+    const ease = (k, to, rate) => (body[k] += (to - body[k]) * (1 - Math.exp(-dt * rate)));
+    const straight = 1 - smoothstep(Math.abs(sim.lean), 0.12, 0.5);
+    const still = sim.v < 1.4 && sim.thr < 0.05;
+    ease('brake', sim.brk * smoothstep(sim.v, 6, 20), 6);
+    ease('tuck', sim.v < 5 ? 0 : 0.3 + 0.7 * smoothstep(sim.v, 26, 46) * straight * (sim.brk > 0.05 ? 0 : 1), sim.brk > 0.05 ? 5 : 2.4);
+    ease('foot', still ? 1 : 0, still ? 5 : 3.2);
+    const want = Math.sign(sim.lean) * smoothstep(Math.abs(sim.lean), 0.14, 0.76);
+    body.hang.v += (42 * (want - body.hang.x) - 11.5 * body.hang.v) * dt;
+    body.hang.x = clamp(body.hang.x + body.hang.v * dt, -1.05, 1.05);
+    ease('roll', -sim.lean * 0.5, 7);
+    ease('yaw', -clamp(sim.kappa * (6 + sim.v * 0.55), -0.6, 0.6), 7);
+    const t = performance.now() * 0.001;
+    const shake = this.reducedMotion ? 0 : clamp(sim.v / 70, 0, 1);
+    this.rider.pose({
+      tuck: body.tuck,
+      hang: body.hang.x,
+      lean: sim.lean,
+      brake: body.brake,
+      foot: body.foot,
+      steer: sim.steerAngle,
+      headYaw: body.yaw,
+      headRoll: body.roll + Math.sin(t * 23) * 0.006 * shake,
+      headPitch: Math.sin(t * 29 + 1) * 0.005 * shake - sim.rear.x * 0.4,
+      breathe: Math.sin(t * 2.1) + shake * Math.sin(t * 37) * 0.5,
+    });
+  }
+
   #setBlur(b) {
     for (const { sharp, ring } of this.blur) {
       for (const o of sharp) o.visible = b < 0.6;
@@ -471,6 +517,8 @@ export class Ride {
     const calm = this.reducedMotion;
     const speed = clamp(sim.v / 72, 0, 1);
     const tall = camera.aspect < 0.8;
+    const lift = this.withRider ? RIDER_LIFT[this.view] : 0; // room for the rider
+    this.rider.firstPerson(this.view === 'rider');
     orbit.idle += dt;
     if (orbit.idle > 2.5 && sim.v > 3) {
       const k = 1 - Math.exp(-dt * 1.8);
@@ -486,15 +534,24 @@ export class Ride {
     let target;
     let fov = 50;
     let rollBy = calm ? 0 : 0.2;
+    let near = 0.08;
     if (this.view === 'rider') {
       // eyes of a rider tucked over the tank; the head stays more upright
       const lean = sim.lean;
-      const eye = v3(-0.16, 1.24 - 0.07 * speed, 0).applyAxisAngle(v3(1, 0, 0), lean * 0.92);
+      const eye = v3(-0.16, 1.24 - 0.07 * speed, 0);
+      if (this.withRider) {
+        // from inside the helmet, a little high so that the clocks and hands are in view
+        eye.copy(this.rider.joints.head).add(v3(-0.27, 0.06, 0));
+        eye.y = Math.max(eye.y, 1.26);
+        eye.z *= 0.45; // keeps the bike in the picture when hanging off
+      }
+      eye.applyAxisAngle(v3(1, 0, 0), lean * 0.92);
       pos = at.clone().addScaledVector(fwd(sim.yaw), eye.x).addScaledVector(right(sim.yaw), eye.z).add(v3(0, eye.y, 0));
       const look = sim.yaw - clamp(sim.kappa * (6 + sim.v * 0.35), -0.35, 0.35) + orbit.yaw;
-      target = pos.clone().add(fwd(look)).add(v3(0, -0.17 - orbit.pitch * 0.5, 0));
-      fov = lerp(tall ? 84 : 66, tall ? 92 : 78, calm ? 0 : speed);
+      target = pos.clone().add(fwd(look)).add(v3(0, (this.withRider ? -0.25 : -0.17) - orbit.pitch * 0.5, 0));
+      fov = lerp(tall ? 84 : this.withRider ? 74 : 66, tall ? 92 : 80, calm ? 0 : speed);
       rollBy = calm ? 0.25 : 0.62;
+      if (this.withRider) near = 0.3; // starts in front of the rider's own shoulders
     } else {
       const far = (tall ? 1.42 : 1) * orbit.zoom;
       let a;
@@ -502,17 +559,17 @@ export class Ride {
       let d;
       if (this.view === 'side') {
         a = this.camYaw - Math.PI / 2 + 0.34;
-        [d, h] = [3.7 * far, 0.72];
-        target = at.clone().addScaledVector(fwd(sim.yaw), 0.05).add(v3(0, 0.56, 0));
+        [d, h] = [(3.7 + 2.4 * lift) * far, 0.72 + lift];
+        target = at.clone().addScaledVector(fwd(sim.yaw), 0.05).add(v3(0, 0.56 + lift, 0));
         fov = 40;
       } else if (this.view === 'front') {
         a = this.camYaw + Math.PI - 0.42;
-        [d, h] = [3.3 * far, 0.62];
-        target = at.clone().add(v3(0, 0.6, 0));
+        [d, h] = [(3.3 + 2.4 * lift) * far, 0.62 + lift];
+        target = at.clone().add(v3(0, 0.6 + lift, 0));
         fov = 44;
       } else {
         a = this.camYaw;
-        [d, h] = [(3.15 - 0.25 * speed) * far, 1.22];
+        [d, h] = [(3.15 + 0.9 * lift - 0.25 * speed) * far, 1.22 + lift];
         target = at.clone().addScaledVector(fwd(sim.yaw), 1.3 + 2.2 * speed).add(v3(0, tall ? 0.36 : 0.74, 0));
         fov = lerp(50, calm ? 50 : 68, speed);
       }
@@ -524,9 +581,9 @@ export class Ride {
       pos = c.addScaledVector(fwd(a), -d * Math.cos(p)).add(v3(0, d * Math.sin(p), 0));
       pos.y = Math.max(0.16, pos.y);
       // stay on this side of the barrier
-      const near = this.track.locate(pos.x, pos.z, sim.pos.i);
-      const over = Math.abs(near.off) - (WALL - 0.75);
-      if (over > 0) pos.addScaledVector(right(near.yaw), -Math.sign(near.off) * over);
+      const spot = this.track.locate(pos.x, pos.z, sim.pos.i);
+      const over = Math.abs(spot.off) - (WALL - 0.75);
+      if (over > 0) pos.addScaledVector(right(spot.yaw), -Math.sign(spot.off) * over);
       if (!calm && this.view === 'chase') {
         const t = performance.now() * 0.001;
         const s = speed * speed * 0.007 + (sim.off && sim.v > 4 ? 0.02 : 0) + sim.hit * 0.08;
@@ -538,6 +595,7 @@ export class Ride {
     const dir = target.sub(pos).normalize();
     // tilt the horizon into the corner
     camera.up.set(0, 1, 0).applyAxisAngle(dir, this.view === 'front' ? 0 : this.camLean * rollBy);
+    camera.near = near;
     camera.lookAt(pos.clone().add(dir));
     if (Math.abs(camera.fov - fov) > 0.02) camera.fov = fov;
     camera.updateProjectionMatrix();

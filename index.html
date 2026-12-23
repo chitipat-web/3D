@@ -329,6 +329,8 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .tabs [role="tab"] { font-size: 12px; padding: 10px 2px 9px; }
   .panel { padding: 9px 8px 10px; gap: 6px; }
   button { padding: 7px 9px; font-size: 12.5px; }
+  #panel-explore { gap: 4px; padding-left: 6px; padding-right: 6px; }
+  #panel-explore button { padding-left: 6px; padding-right: 6px; }
   .card { left: 16px; right: 16px; width: auto; bottom: calc(env(safe-area-inset-bottom, 0px) + 124px); }
   .sep { display: none; }
 }
@@ -385,6 +387,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
     <button type="button" id="toggle-hot" aria-pressed="false">จุดอธิบาย</button>
     <button type="button" id="toggle-dims" aria-pressed="false">ขนาด</button>
     <button type="button" id="toggle-lights" aria-pressed="true">ไฟ</button>
+    <button type="button" id="toggle-rider" aria-pressed="false">คนขี่</button>
     <button type="button" id="spec-toggle" aria-expanded="false" aria-controls="spec" aria-pressed="false">สเปก</button>
     <a id="ar-link" class="ar" rel="ar" href="models/kawasaki-zx6r-2019.usdz" hidden><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.5 14 5v6l-6 3.5L2 11V5z M2 5l6 3.5L14 5 M8 8.5v6' fill='none' stroke='%230e1a05' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E" alt="" width="16" height="16">ดูขนาดจริงใน AR</a>
   </div>
@@ -432,6 +435,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
     <button type="button" id="ride-exit">ออก</button>
     <button type="button" id="ride-cam">กล้อง: <span id="ride-cam-name">ตามหลัง</span></button>
     <button type="button" id="ride-auto" aria-pressed="false">วิ่งเอง</button>
+    <button type="button" id="ride-rider" aria-pressed="true">คนขี่</button>
     <button type="button" id="ride-back">กลับเข้าแทร็ก</button>
     <button type="button" id="ride-mute" aria-pressed="true">เสียง</button>
   </div>

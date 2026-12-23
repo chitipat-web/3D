@@ -15,6 +15,7 @@ import { EngineSound, IDLE_RPM } from './engine-sound.js';
 import { LIVERY_FONTS } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
 import { Ride } from './ride.js';
+import { Rider } from './rider.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -97,6 +98,8 @@ function setLights(on) {
 // ---------------------------------------------------------------- post-processing
 // quality 2: ambient occlusion + bloom, 1: bloom only, 0: plain render
 let quality = small ? 1 : 2;
+let rider = null; // built when first needed
+let riderOn = false; // sitting on the bike in the studio
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
 const renderPass = new RenderPass(scene, camera);
@@ -112,6 +115,12 @@ gtao.overrideVisibility = function () {
     cache.set(o, o.visible);
     if (o.isPoints || o.isLine || (o.material && !Array.isArray(o.material) && o.material.transparent)) o.visible = false;
   });
+  if (rider) rider.skipHidden(true);
+};
+const { restoreVisibility } = GTAOPass.prototype;
+gtao.restoreVisibility = function () {
+  restoreVisibility.call(this);
+  if (rider) rider.skipHidden(false);
 };
 // threshold sits above the lit floor/paint (HDR), so only LEDs and hot specular highlights glow
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.3, 4.5);
@@ -429,7 +438,7 @@ function fitDistance(dir, target) {
   const up = new THREE.Vector3().setFromMatrixColumn(tmp.matrixWorld, 1);
   let D = 0;
   const c = new THREE.Vector3();
-  for (const q of sil) {
+  for (const q of riderOn ? [...sil, ...RIDER_TOP] : sil) {
     c.copy(q).sub(target);
     const r = Math.abs(c.dot(right));
     const u = Math.abs(c.dot(up));
@@ -437,6 +446,26 @@ function fitDistance(dir, target) {
     D = Math.max(D, d + r / (th * 0.9), d + u / (tv * fy * 0.9));
   }
   return D;
+}
+// ---------------------------------------------------------------- rider
+const RIDER_TOP = [[0.17, 1.5, 0.12], [0.17, 1.5, -0.12], [0.05, 1.35, 0.3], [0.05, 1.35, -0.3], [-0.3, 1.25, 0]].map((p) => new THREE.Vector3(...p));
+function getRider() {
+  if (!rider) {
+    rider = new Rider({ livery: currentLivery, detail: small ? 1.35 : 1 });
+    rider.group.visible = false;
+    bike.add(rider.group);
+  }
+  return rider;
+}
+function setRider(on) {
+  if (!on && !rider) return;
+  riderOn = on;
+  if (on && explodeTarget) explodeBtn.click();
+  getRider().group.visible = on;
+  rider.firstPerson(false);
+  rider.pose({ tuck: 0.3 });
+  $('#toggle-rider').setAttribute('aria-pressed', String(on));
+  if (tween || !controls.autoRotate) goTo(currentView);
 }
 let tween = null;
 let currentView = 'front34';
@@ -446,6 +475,7 @@ function goTo(name, instant = false) {
   currentView = name;
   const dir = new THREE.Vector3(...v.d).normalize();
   const t1 = new THREE.Vector3(...v.t);
+  if (riderOn && !v.fixed) t1.y += 0.13;
   const p1 = t1.clone().addScaledVector(dir, v.fixed || fitDistance(dir, t1));
   $$('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === name)));
   if (instant || reducedMotion) {
@@ -522,6 +552,7 @@ $$('[data-livery]').forEach((b) =>
   b.addEventListener('click', () => {
     currentLivery = b.dataset.livery;
     const L = setLivery(bike, currentLivery);
+    if (rider) rider.setLivery(currentLivery);
     setPressed('[data-livery]', b);
     $('#livery-name').textContent = L.colors;
   })
@@ -562,10 +593,16 @@ $('#toggle-lights').addEventListener('click', () => setLights(!lightsOn));
 $('#toggle-dims').addEventListener('click', () => setDims(!dims.visible));
 $('#toggle-hot').addEventListener('click', () => setHotspots(!hotOn));
 const explodeBtn = $('#toggle-explode');
+$('#toggle-rider').addEventListener('click', () => {
+  if (rider) return setRider(!riderOn);
+  say('กำลังให้คนขี่ขึ้นรถ…');
+  setTimeout(() => setRider(true), 60);
+});
 explodeBtn.addEventListener('click', () => {
   explodeTarget = explodeTarget ? 0 : 1;
   explodeBtn.setAttribute('aria-pressed', String(!!explodeTarget));
   if (explodeTarget && dims.visible) setDims(false);
+  if (explodeTarget) setRider(false);
   sil = explodeTarget ? silExploded : silAssembled;
   if (currentView && !VIEWS[currentView].fixed) goTo(currentView);
 });
@@ -744,14 +781,19 @@ $('#save-glb').addEventListener('click', () => {
   const k = explodeK;
   applyExplode(0);
   bike.position.set(0, 0, 0);
+  if (rider) bike.remove(rider.group); // the file holds the bike alone
+  const done = () => {
+    applyExplode(k);
+    if (rider) bike.add(rider.group);
+  };
   new GLTFExporter().parse(
     bike,
     (glb) => {
-      applyExplode(k);
+      done();
       offer('kawasaki-zx6r-2019-glb.zip', zipStore([{ name: 'kawasaki-zx6r-2019.glb', data: new Uint8Array(glb) }]));
     },
     () => {
-      applyExplode(k);
+      done();
       say('ส่งออก GLB ไม่สำเร็จ');
     },
     { binary: true, onlyVisible: true }
@@ -765,6 +807,7 @@ $('#save-glb').addEventListener('click', () => {
   ride = new Ride({
     scene, camera, canvas: renderer.domElement, renderer, bike, materials: M, lights, floor, engine, small, reducedMotion,
     hooks: {
+      getRider,
       onEnter() {
         before = { quality, ratio: renderer.getPixelRatio(), rotate: controls.autoRotate, lights: lightsOn };
         setHotspots(false);
@@ -794,6 +837,9 @@ $('#save-glb').addEventListener('click', () => {
         if (M.gauge) M.gauge.set({ speed: 0, gear: 'N' });
         applyTheme();
         currentView = 'front34';
+        rider.group.visible = riderOn;
+        rider.firstPerson(false);
+        rider.pose({ tuck: 0.3 });
         resize();
         $('#ride-start').focus({ preventScroll: true });
       },
@@ -908,4 +954,4 @@ setLights(true);
 setRotate(!reducedMotion);
 document.documentElement.classList.add('ready');
 window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride };
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, setRider };
