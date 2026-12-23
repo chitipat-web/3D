@@ -19,6 +19,7 @@ if (await until('the bike', () => $('html.ready'))) {
   $('#ride-start').click();
   if (await until('the circuit', () => V.ride.active, 120000)) {
     ok($('#ride-full').hidden, 'no full-screen button');
+    ok($('#ride-gas').offsetHeight > 0 && $('#ride-steer').offsetHeight > 0, 'throttle and steering for the thumbs');
     await w(1500);
     console.log('STEP grid');
     await w(4000);

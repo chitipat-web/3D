@@ -16,6 +16,7 @@ const say = (t) => { console.log(t); log.write(t + '\n'); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 }).trim();
 const picture = (name) => { fs.writeFileSync(path.join(out, name + '.png'), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26, timeout: 60000 })); };
+process.on('exit', () => { fs.writeFileSync(path.join(out, 'logcat.txt'), execFileSync('adb', ['logcat', '-d'], { maxBuffer: 1 << 28 })); });
 let bad = 0;
 const ok = (good, what) => { if (!good) bad++; say((good ? 'ok   ' : 'BAD  ') + what); };
 
@@ -27,13 +28,15 @@ const tryFor = async (what, f, sec = 60) => {
   }
 };
 
-async function page() {
+const alive = () => { try { return adb('shell', 'pidof', APP); } catch { return ''; } };
+let run; // evaluates on the page
+async function connect() {
   const pid = await tryFor('the app', () => adb('shell', 'pidof', APP));
-  return tryFor('the page', async () => {
+  run = await tryFor('the page', async () => {
     adb('forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + pid);
     const list = await (await fetch('http://127.0.0.1:9333/json/list')).json();
     const ws = new WebSocket(list.find((p) => p.url.includes('index.html')).webSocketDebuggerUrl);
-    await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+    await new Promise((r, j) => { ws.onopen = r; ws.onerror = ws.onclose = j; });
     const waiting = {};
     let id = 0;
     ws.onmessage = (e) => {
@@ -49,6 +52,7 @@ async function page() {
     };
     ws.onclose = () => { for (const k in waiting) waiting[k]({ gone: true }); };
     const send = (method, params = {}) => new Promise((r, j) => {
+      if (ws.readyState !== WebSocket.OPEN) return j(new Error('the page went away'));
       const n = ++id;
       waiting[n] = (m) => { delete waiting[n]; m.gone ? j(new Error('the page went away')) : r(m); };
       ws.send(JSON.stringify({ id: n, method, params }));
@@ -67,8 +71,15 @@ try {
   say('Android ' + adb('shell', 'getprop', 'ro.build.version.release') + '; ' + (adb('shell', 'dumpsys', 'webviewupdate').match(/Current WebView package.*/)?.[0] ?? ''));
   adb('install', '-r', '-g', apk);
   adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
-  const run = await page();
-  await tryFor('the page to arrive', () => run(`location.href.endsWith('index.html') && document.readyState !== 'loading'`));
+  await connect();
+  await tryFor('the page to arrive', async () => {
+    try { return await run(`location.href.endsWith('index.html') && document.readyState !== 'loading'`); } catch (e) {
+      say('again: ' + e.message + '; ' + alive());
+      if (!alive()) adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
+      await connect();
+      return false;
+    }
+  });
   say(await run('navigator.userAgent'));
   await run(`window.__slow = ${slow}; (async () => { ${fs.readFileSync(path.join(here, '../trial.js'), 'utf8')} })()`);
 
@@ -82,16 +93,15 @@ try {
   ok(true, 'back leaves the ride');
   await wait(1500);
   adb('shell', 'input', 'keyevent', '4');
-  await wait(3000);
   const front = () => /topResumedActivity.*|mResumedActivity.*/.exec(adb('shell', 'dumpsys', 'activity', 'activities'))?.[0] ?? '';
-  ok(!front().includes(APP), 'back again leaves the app');
+  await tryFor('back out of the app', () => !front().includes(APP), 20);
+  ok(true, 'back again leaves the app');
   adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
-  await wait(3000);
-  ok(front().includes(APP) && (await run(`document.documentElement.classList.contains('ready')`)), 'and it is still there on return');
+  await tryFor('the app in front', () => front().includes(APP), 20);
+  ok((await run(`document.documentElement.classList.contains('ready')`)), 'and it is still there on return');
 } catch (e) {
   ok(false, e.stack);
   try { picture('failed'); } catch {}
 }
-fs.writeFileSync(path.join(out, 'logcat.txt'), execFileSync('adb', ['logcat', '-d'], { maxBuffer: 1 << 28 }));
 say(bad ? bad + ' BAD' : 'all good');
 log.end(() => process.exit(bad ? 1 : 0));

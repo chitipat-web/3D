@@ -19,7 +19,7 @@ import { Pace, ladder } from './ride-pace.js';
 import { Rider } from './rider.js';
 import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
-import { setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
+import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -31,7 +31,7 @@ const isDark = () => {
   return matchMedia('(prefers-color-scheme: dark)').matches;
 };
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const small = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
+const small = hasTouch || matchMedia('(max-width: 760px)').matches;
 
 // ---------------------------------------------------------------- renderer
 const stageEl = $('#stage');

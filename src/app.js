@@ -7,6 +7,30 @@ const standalone = () => ['standalone', 'fullscreen', 'minimal-ui'].some((m) => 
 
 export const phoneApp = window.ZX6RApp ?? null;
 const ua = navigator.userAgent;
+// Controls for a thumb. A phone that also reports a mouse or a pen can deny
+// having a coarse pointer, so a touchscreen in the app, and the first touch
+// anywhere, count as well.
+const COARSE = /\(pointer: ?coarse\)/;
+export const hasTouch = matchMedia('(pointer: coarse)').matches || (!!phoneApp && navigator.maxTouchPoints > 0);
+function touchLayout() {
+  for (const sheet of document.styleSheets) {
+    let rules = [];
+    try { rules = sheet.cssRules; } catch { /* the typefaces, from elsewhere */ }
+    for (const r of rules) if (r.media && COARSE.test(r.media.mediaText)) r.media.mediaText = r.media.mediaText.replace(COARSE, '(min-width: 1px)');
+  }
+}
+if (!matchMedia('(pointer: coarse)').matches) {
+  if (hasTouch) touchLayout();
+  else {
+    const first = (e) => {
+      if (e.pointerType !== 'touch') return;
+      window.removeEventListener('pointerdown', first, true);
+      touchLayout();
+    };
+    window.addEventListener('pointerdown', first, true);
+  }
+}
+
 const ios = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 const android = /Android/.test(ua);
 // where the browser has the command, when the page cannot ask for it itself
