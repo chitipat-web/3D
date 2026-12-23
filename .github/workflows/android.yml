@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['android-30;google_apis', 'android-34;google_apis', 'android-35;google_apis', 'android-36;google_apis']
+        # not 35: that emulator ends by itself as soon as an app draws in 3D here
+        image: ['android-30;google_apis', 'android-34;google_apis', 'android-36;google_apis']
     steps:
       - uses: actions/checkout@v4
         with:
