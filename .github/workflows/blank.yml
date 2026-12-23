@@ -23,10 +23,8 @@ jobs:
         image: ['android-34;google_apis']
         gpu: [swiftshader_indirect]
         size: ['1080x2340']
-        debugapp: ['', '1']
-        copy: [1, 2]
-        include:
-          - { image: 'android-36;google_apis', gpu: swiftshader_indirect, size: '1080x2340', debugapp: '', copy: 1 }
+        debugapp: ['']
+        copy: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:

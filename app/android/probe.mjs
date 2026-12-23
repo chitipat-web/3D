@@ -71,44 +71,49 @@ async function connect() {
 }
 
 
-const PROBE = `(async () => {
-  const V = window.__viewer, r = V.renderer, gl = r.getContext(), c = r.domElement;
-  const mean = (d) => { const m = [0, 0, 0, 0]; let mn = 255, mx = 0; for (let i = 0; i < d.length; i += 4) { for (let k = 0; k < 4; k++) m[k] += d[i + k]; mn = Math.min(mn, d[i + 1]); mx = Math.max(mx, d[i + 1]); } return m.map((x) => Math.round(x / d.length * 4)).join(',') + ' green ' + mn + '..' + mx; };
-  const read = () => { const w = c.width, h = c.height, d = new Uint8Array(4 * 256 * 256); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels((w - 256) >> 1, (h - 256) >> 1, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, d); return mean(d); };
-  const o = { ready: document.documentElement.className, lost: gl.isContextLost(), hidden: document.hidden, canvas: c.width + 'x' + c.height, frame: r.info.render.frame, programs: r.info.programs.length, memory: JSON.stringify(r.info.memory), err0: gl.getError(), storage: JSON.stringify({ ...sessionStorage }) };
-  o.badPrograms = r.info.programs.filter((p) => !gl.getProgramParameter(p.program, gl.LINK_STATUS)).map((p) => p.name + ': ' + gl.getProgramInfoLog(p.program) + ' | ' + gl.getShaderInfoLog(p.vertexShader) + ' | ' + gl.getShaderInfoLog(p.fragmentShader)).slice(0, 5);
-  o.gtao = V.gtao.enabled; o.bloom = V.bloom.enabled;
-  V.composer.render(); o.composer = read(); o.err1 = gl.getError();
-  const scene = window.__bike.parent; let top = window.__bike; while (top.parent) top = top.parent;
-  const pass = V.composer.passes.map((p) => p.constructor.name + (p.enabled ? '' : '-'));
-  o.passes = pass.join(' ');
-  o.calls = r.info.render.calls + ' ' + r.info.render.triangles;
-  const cam = V.composer.passes[0].camera; o.camera = cam.position.toArray().map((x) => +x.toFixed(2)) + ' aspect ' + cam.aspect + ' fov ' + cam.fov + ' pm ' + cam.projectionMatrix.elements.slice(0, 12).map((x) => +x.toFixed(3));
-  const rt = r.getRenderTarget(); r.setRenderTarget(null); r.render(top, cam); o.direct = read(); o.calls2 = r.info.render.calls + ' ' + r.info.render.triangles; o.err2 = gl.getError(); r.setRenderTarget(rt);
-  o.env = top.environment && (top.environment.image?.width || top.environment.constructor.name); o.children = top.children.map((x) => x.type + (x.visible ? '' : '-')).join(' ');
-  return JSON.stringify(o, null, 1);
-})()`;
-setTimeout(() => { say('time is up'); process.exit(1); }, 25 * 60000).unref();
+
+const READ = `const V = window.__viewer, r = V.renderer, gl = r.getContext(), c = r.domElement;
+  const read = () => { V.composer.render(); const d = new Uint8Array(4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(c.width >> 1, c.height >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); return [...d].join(','); };
+  const frame = () => new Promise((f) => requestAnimationFrame(() => setTimeout(f)));`;
+setTimeout(() => { say('time is up'); process.exit(1); }, 22 * 60000).unref();
 adb('install', '-r', '-g', apk);
 await tryFor('the home screen', () => /launcher/i.test(front()), 60);
-if (process.env.DEBUGAPP) adb('shell', 'am', 'set-debug-app', APP);
-for (let n = 1; n <= 7; n++) {
+let blanks = 0;
+for (let n = 1; n <= 14; n++) {
   try {
     say('---- start ' + n);
     adb('shell', 'am', 'force-stop', APP);
     if (n % 2) adb('shell', 'pm', 'clear', APP);
     adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
-    let size = 0;
-    const t = Date.now();
-    while (Date.now() - t < 100000) { await wait(12000); picture('start' + n); size = fs.statSync(path.join(out, 'start' + n + '.png')).size; if (size > 200000) break; }
-    say((size > 200000 ? 'drawn' : 'BLANK') + ' after ' + Math.round((Date.now() - t) / 1000) + ' s, ' + size);
     await connect();
-    say(await run(PROBE));
-    if (size <= 200000) {
-      await wait(6000); picture('start' + n + '-after'); say('after the probe ' + fs.statSync(path.join(out, 'start' + n + '-after.png')).size);
-      const url = await run(`(() => { const V = window.__viewer; V.composer.render(); return V.renderer.domElement.toDataURL('image/png'); })()`);
-      fs.writeFileSync(path.join(out, 'start' + n + '-canvas.png'), Buffer.from(url.split(',')[1], 'base64'));
+    const t = Date.now();
+    await tryFor('ready', () => run(`document.documentElement.classList.contains('ready') && window.__viewer.renderer.info.render.frame > 30`), 60);
+    const px = await run(`(() => { ${READ} return read(); })()`);
+    say('ready after ' + Math.round((Date.now() - t) / 1000) + ' s; pixel ' + px);
+    if (!px.endsWith(',0')) continue;
+    blanks++;
+    say('BLANK ' + blanks + ': ' + await run(`(async () => { ${READ}
+      const o = [];
+      const w = c.width, h = c.height;
+      o.push('attrs ' + JSON.stringify(gl.getContextAttributes()) + ' status ' + gl.checkFramebufferStatus(gl.FRAMEBUFFER));
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); const d = new Uint8Array(4); gl.readPixels(5, 5, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); o.push('red clear ' + [...d] + ' err ' + gl.getError());
+      await frame(); o.push('next frame ' + read());
+      c.width = w + 1; c.height = h; r.state.reset(); await frame(); o.push('one pixel wider ' + read());
+      c.width = w; await frame(); o.push('back ' + read());
+      c.width = w >> 1; c.height = h >> 1; await frame(); o.push('half ' + read());
+      c.width = w; c.height = h; await frame(); o.push('back ' + read());
+      const c2 = document.createElement('canvas'); c2.width = 200; c2.height = 200; const g2 = c2.getContext('webgl2', { antialias: true, alpha: false }); g2.clearColor(1, 0, 0, 1); g2.clear(g2.COLOR_BUFFER_BIT); g2.readPixels(5, 5, 1, 1, g2.RGBA, g2.UNSIGNED_BYTE, d); o.push('another canvas ' + [...d]);
+      const c3 = document.createElement('canvas'); c3.width = 200; c3.height = 200; const g3 = c3.getContext('webgl2', { antialias: false, alpha: false }); g3.clearColor(1, 0, 0, 1); g3.clear(g3.COLOR_BUFFER_BIT); g3.readPixels(5, 5, 1, 1, g3.RGBA, g3.UNSIGNED_BYTE, d); o.push('another, not smoothed ' + [...d]);
+      return o.join('\\n      ');
+    })()`));
+    for (let k = 1; k <= 3; k++) {
+      await run('void setTimeout(() => location.reload(), 300)');
+      await wait(3000);
+      const again = await tryFor('ready again', async () => { try { return await run(`(() => { if (!(document.documentElement.classList.contains('ready') && window.__viewer?.renderer.info.render.frame > 30)) return ''; ${READ} return read(); })()`); } catch (e) { if (/gone|went away/.test(e.message)) throw e; return ''; } }, 60);
+      say('     reload ' + k + ': ' + again);
+      if (!again.endsWith(',0')) break;
     }
   } catch (e) { say('failed: ' + e.stack); }
 }
+say(blanks + ' blank');
 process.exit(0);
