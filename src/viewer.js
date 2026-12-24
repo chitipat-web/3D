@@ -72,7 +72,7 @@ labelRenderer.domElement.className = 'labels';
 stageEl.appendChild(labelRenderer.domElement);
 
 let ride = null; // ride mode, set up below
-let online = null; // playing with friends, where there is a server for it
+let online = null; // races: against computer riders, and with friends where there is a server for it
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
 const controls = new OrbitControls(camera, view);
@@ -1417,11 +1417,9 @@ const WARM = 29; // a layer for what is being made ready
     });
   };
   $('#ride-start').addEventListener('click', () => start());
-  if (Online.on) {
-    online = new Online({ ride, start, open: openPage, look: () => ride.hooks.look(), sound: () => engine.unlock() });
-    root.dataset.net = 'on';
-    if (online.invited) openPage('online');
-  }
+  online = new Online({ ride, start, open: openPage, look: () => ride.hooks.look(), sound: () => engine.unlock() });
+  if (Online.on) root.dataset.net = 'on';
+  if (online.invited) openPage('online');
   const button = $('#ride-full');
   button.hidden = !canFill();
   button.addEventListener('click', () => {

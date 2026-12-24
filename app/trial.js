@@ -184,17 +184,32 @@ if (await until('the bike', () => $('html.ready'))) {
     ok(far > 0.4 && face.material.map.version - version < 8, 'revs in the garage to ' + Math.round(top) + ' rpm: ' + pictures + ' pictures, dials painted ' + (face.material.map.version - version) + ' times, needle turned ' + Math.round(far * 57.3) + ' degrees');
     $('#engine-start').click();
   }
-  // the other circuit takes the place of the first
+  // the other circuit takes the place of the first, with two computer riders on it
   if (part !== 'make') {
     $('#go-home').click();
     const { geometries, textures } = V.renderer.info.memory;
-    $('#pick-course').click();
-    $('#ride-start').click();
-    if (await until('the other circuit', () => V.ride.active, 120000)) {
-      await w(2000 * slow);
-      ok(V.ride.world.userData.track.course.id === 'hills' && V.renderer.info.memory.textures <= textures + 6, 'and it is the one with the hills: ' + geometries + ' meshes and ' + textures + ' pictures before, ' + V.renderer.info.memory.geometries + ' and ' + V.renderer.info.memory.textures + ' now');
+    $('#menu-net').click();
+    $('#net-tab-solo').click();
+    for (const [q, text] of [['#solo-course', 'เนินเขา'], ['#solo-laps', '1 รอบ'], ['#solo-bots', '2 คัน']]) for (let i = 0; i < 6 && $(q + ' b').textContent !== text; i++) $(q).click();
+    await w(1500);
+    console.log('STEP solo');
+    await w(3000 * slow);
+    $('#solo-go').click();
+    if (await until('the race', () => V.ride.active, 150000)) {
+      const { race } = V.ride;
+      ok(V.ride.world.userData.track.course.id === 'hills' && V.renderer.info.memory.textures <= textures + 16, 'the circuit with the hills: ' + geometries + ' meshes and ' + textures + ' pictures before, ' + V.renderer.info.memory.geometries + ' and ' + V.renderer.info.memory.textures + ' now');
+      await until('the lights', () => race.t > 0, 60000);
+      V.ride.coast();
+      await w(9000 * slow);
+      console.log('STEP race');
+      const { voices } = V.engine.crowd || {};
+      ok(race.rivals.length === 2 && race.rivals.every((r) => r.s > 20 && r.bike.group.visible), 'computer riders ' + race.rivals.map((r) => r.s.toFixed(0)).join(' and ') + ' m on, place ' + $('#race-place').textContent + ', ' + (voices ? voices.filter((v) => v.id !== null).length + ' of them heard' : 'no sound'));
+      await w(4000 * slow);
+      $('#ride-exit').click();
       $('#ride-exit').click();
       await w(1500);
+      ok(!V.ride.active && !$('#net-solo').hidden && $('#online').offsetHeight > 0, 'back on the race page');
+      $('#net-home').click();
     }
     $('#tab-files').click();
   }

@@ -17,7 +17,7 @@ const FINAL = 43 / 15;
 const GEARS = [37 / 13, 33 / 15, 37 / 20, 32 / 20, 27 / 19, 26 / 20];
 const TYRE_R = 0.312; // rolling radius of the rear tyre
 const IDLE = 1300;
-const LIMIT = 16000;
+export const LIMIT = 16000;
 const WHEELBASE = CG.L;
 export const RIDER = 85; // 75 kg in leathers, boots and helmet
 const EFFICIENCY = 0.88; // crank to road: 118 PS measured at the wheel
@@ -57,6 +57,10 @@ const ram = (v) => 1 + 0.046 * Math.min(1, (v / 72) ** 2);
 
 // ---------------------------------------------------------------- track
 export const ROAD_HALF = 6; // half the road's width
+// How much less air there is to push away right behind another bike. Nobody has
+// published it for two motorcycles; a bicycle close behind one saves up to 48 %
+// (Blocken 2020), and a motorcycle is far larger than that.
+const TOW = 0.3;
 
 // Closed circuit, one of COURSES.
 export class Track {
@@ -222,6 +226,9 @@ export function keySteer(now, dir, dt) {
   return now + clamp(dir - now, -rate * dt, rate * dt);
 }
 
+// the engine's speed at v in a gear, with the clutch in
+export const rpmAt = (v, gear) => (v / TYRE_R / (2 * Math.PI)) * 60 * PRIMARY * FINAL * GEARS[gear - 1];
+
 // ---------------------------------------------------------------- motorcycle
 const spring = (s, target, w, z, dt) => {
   s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * dt;
@@ -243,6 +250,13 @@ export class RideSim {
     this.setSpec(spec);
     this.input = { throttle: 0, brake: 0, steer: 0 }; // 0..1, 0..1, -1..1 (right +)
     this.auto = false;
+    // for the autopilot among other bikes (bots.js): metres off the racing line,
+    // how soon it is there, share of the usual speed, and no faster than
+    this.lane = 0;
+    this.quick = 1.8;
+    this.haste = 1;
+    this.cap = Infinity;
+    this.tow = 0; // in another bike's slipstream, 0..1
     this.best = null;
     this.reset(0);
     this.lap = 0;
@@ -283,7 +297,7 @@ export class RideSim {
   }
 
   drag(v) {
-    return (0.5 * 1.2 * this.spec.cda * v * v) / this.spec.mass + 0.15;
+    return (0.5 * 1.2 * this.spec.cda * (1 - TOW * this.tow) * v * v) / this.spec.mass + 0.15;
   }
 
   // left over for driving or braking at sample i of the racing line
@@ -377,14 +391,14 @@ export class RideSim {
     const v = this.v;
     // taking over away from the racing line, it moves across without hurry
     this.aside ??= pos.off - t.lineOff[pos.i];
-    this.aside *= Math.exp(-dt / 1.8);
+    this.aside = this.lane + (this.aside - this.lane) * Math.exp(-dt / this.quick);
     const ahead = this.real ? 7 + v * 0.75 : 7 + v * 0.42; // it takes time to lean
     const j = t.at(Math.round((pos.s + ahead) / t.step));
     const dx = t.lineX[j] + Math.sin(t.yaw[j]) * this.aside - this.x;
     const dz = t.lineZ[j] + Math.cos(t.yaw[j]) * this.aside - this.z;
     const a = wrap(this.yaw - Math.atan2(-dz, dx)); // + when the target is to the right
     const kWant = (2 * Math.sin(a)) / Math.max(3, Math.hypot(dx, dz));
-    const vWant = this.lineV[t.at(Math.round((pos.s + v * 0.12) / t.step))];
+    const vWant = Math.min(this.cap, this.haste * this.lineV[t.at(Math.round((pos.s + v * 0.12) / t.step))]);
     const e = vWant - v;
     return {
       steer: clamp(kWant / this.kLimit(Math.sign(kWant)), -1, 1),

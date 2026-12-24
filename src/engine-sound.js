@@ -1,6 +1,7 @@
 // Plays the engine model (engine-dsp.js) in the page: on the browser's audio
 // thread where allowed, otherwise on the page's own. No recordings.
 import { makeEngineDSP } from './engine-dsp.js';
+import { Crowd, loops } from './crowd.js';
 import { RevModel, IDLE_RPM, REDLINE_RPM } from './engine-rev.js';
 export { IDLE_RPM, REDLINE_RPM };
 
@@ -208,6 +209,25 @@ export class EngineSound {
     this.place();
   }
 
+  // before a race: everything to hear the other bikes with. wait(): a pause
+  // for the page between two pieces of work
+  async company(wait) {
+    if (!this.ctx) return;
+    this.loops = await loops(this.ctx.sampleRate, wait);
+  }
+
+  // The other bikes, see Crowd.hear; null when there are none any more.
+  others(bikes) {
+    if (!bikes) {
+      this.crowd?.stop();
+      this.crowd = null;
+      return;
+    }
+    if (!this.master || !this.loops) return;
+    this.crowd ??= new Crowd(this.ctx, this.master, this.loops, (knob, v, tau) => this.#aim(knob, v, tau));
+    this.crowd.hear(this.running ? bikes : [], this.helmet);
+  }
+
   get now() {
     return this.ctx.currentTime;
   }
@@ -291,6 +311,7 @@ export class SoundTake extends EngineSound {
     super();
     this.ctx = new OfflineAudioContext(2, Math.ceil(seconds * 48000), 48000);
     this.open = like.open;
+    this.loops = like.loops;
     this.running = true;
     this.revs.state = 'run';
     this.at = 0; // seconds worked out so far

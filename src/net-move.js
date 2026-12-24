@@ -106,6 +106,8 @@ export class Follow {
     if (!shown || abs(shown.s - fresh.s) > 12 || abs(shown.off - fresh.off) > 6 || falling(shown) !== falling(fresh)) return;
     for (const n of EASED) this.miss[n] = shown[n] - fresh[n];
     this.since = t;
+    // after a silence it can be metres: those take longer, or it would dart across
+    this.ease = 7 / (1 + max(0, max(abs(this.miss.off), abs(this.miss.s) / 3) - 0.25) * 1.4);
   }
 
   #guess(t) {
@@ -117,7 +119,7 @@ export class Follow {
     const { last } = this;
     if (!last || t - last.t > GONE) return (this.now = null);
     const q = this.#guess(t);
-    const left = exp(-(t - this.since) * 7);
+    const left = exp(-(t - this.since) * this.ease);
     if (this.miss.s !== undefined) for (const n of EASED) q[n] += this.miss[n] * left;
     q.v = max(0, q.v);
     return (this.now = q);
@@ -146,6 +148,20 @@ export class Follow {
     q.off = bow(a.off, b.off, -a.v * sin(a.e), -b.v * sin(b.e));
     return q;
   }
+}
+
+// How deep q is in the slipstream of the others, 0..1. length: of the lap.
+export function draft(q, others, length) {
+  let most = 0;
+  for (const o of others) {
+    if (o === q) continue;
+    const ds = o.s - q.s;
+    const d = ds - round(ds / length) * length - 2; // from its tail to this nose
+    if (d < -0.5 || d > 45) continue;
+    const wide = 0.75 + 0.018 * max(0, d); // the wake spreads, and fades
+    most = max(most, exp(-max(0, d) / 15) * exp(-(((o.off - q.off) / wide) ** 2)) * min(1, o.v / 25));
+  }
+  return most;
 }
 
 // Metres since the line, laps and all, from the place on the lap alone.

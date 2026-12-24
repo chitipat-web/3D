@@ -6,7 +6,7 @@
 //   POST /laps                     a lap of yours: { key, name, look, course, real, ms, len, s, o, lead }
 //   POST /forget                   takes everything of yours off the board: { key }
 import { DurableObject } from 'cloudflare:workers';
-import { LETTERS, Room } from './room.js';
+import { LETTERS, Room, SEATS } from './room.js';
 import { PLACE, judge } from './board.js';
 
 const OPEN = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-max-age': '86400' };
@@ -109,8 +109,13 @@ export class RoomServer extends DurableObject {
     this.pace.set(id, [second, s === second ? n + 1 : 1]);
     if (s === second && n > FAST) return ws.close(1008, 'fast');
     // where a bike is: straight on to the others, with whose it is in front
+    // behind it, from one of the phones, the computer riders: |6.…|7.…
     if (text[0] === '.') {
-      if (text.length < 200) this.#pass(id + text, id);
+      const [own, ...crew] = text.split('|');
+      this.room.alive(id, now);
+      if (own.length < 200) this.#pass(id + own, id);
+      if (!crew.length || id !== this.room.pilot) return;
+      for (const w of crew.slice(0, SEATS)) if (w[1] === '.' && w.length < 200 && this.room.rider(parseInt(w[0], 36))?.bot) this.#pass(w, id);
       return;
     }
     let m;

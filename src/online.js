@@ -1,7 +1,9 @@
-// The pages for playing with friends: a room to meet in before a race, and the
+// The pages for a race: against computer riders, in a room with friends, and the
 // board of the fastest laps. The line to the server is in net.js, the race
-// itself in race.js.
+// itself in race.js, a race without a network in solo.js.
 import { COURSES } from './ride-courses.js';
+import { Solo } from './solo.js';
+import { skillOf } from './bots.js';
 import { Line, board, cleanCode, newCode, server } from './net.js';
 import { COLORS, Race, time } from './race.js';
 import { phoneApp } from './app.js';
@@ -10,7 +12,10 @@ const $ = (sel) => document.querySelector(sel);
 const HOME = 'https://chitipat-web.github.io/3D/'; // where a friend can open the game
 const NAME = 'zx6r-name';
 const SEND = 'zx6r-send'; // may laps go to the board?
+const ALONE = 'zx6r-solo'; // the last race against computer riders
 const LAPS = [1, 2, 3, 5, 8];
+const LEVELS = { own: 'พอดีมือคุณ', easy: 'เบามือ', mid: 'กลาง', hard: 'เก่ง' };
+const crew = (n) => (n ? `${n} คัน` : 'ไม่มี');
 const WHY = {
   none: 'ไม่มีห้องนี้ ลองดูรหัสอีกที',
   full: 'ห้องเต็มแล้ว (6 คน)',
@@ -40,14 +45,22 @@ export class Online {
     Object.assign(this, { ride, open, start, look, sound });
     this.room = null;
     this.race = null;
-    this.tab = 'room';
+    this.tab = 'solo';
     this.at = { course: ride.track.course.id, real: ride.sim.real }; // what the board shows
-    this.pick = { course: ride.track.course.id, real: ride.sim.real, laps: 2 }; // for a new room
+    this.pick = { course: ride.track.course.id, real: ride.sim.real, laps: 2, bots: 0, level: 'own' }; // for a new room
+    this.duel = { ...this.pick, bots: 5 }; // against computer riders
+    try {
+      const o = JSON.parse(saved(ALONE) || '{}');
+      if (LAPS.includes(o.laps)) this.duel.laps = o.laps;
+      if (o.bots >= 1 && o.bots <= 5) this.duel.bots = Math.round(o.bots);
+      if (LEVELS[o.level]) this.duel.level = o.level;
+    } catch {}
     this.#wire();
     const code = cleanCode(new URLSearchParams(location.search).get('room'));
     if (code.length === 4) {
       $('#net-code').value = code;
-      this.invited = true;
+      this.invited = Online.on;
+      if (Online.on) this.tab = 'room';
     }
   }
 
@@ -74,7 +87,7 @@ export class Online {
     });
     click('#menu-net', () => this.open('online'));
     click('#net-home', () => this.open('home'));
-    for (const t of ['room', 'board']) click(`#net-tab-${t}`, () => this.show(t));
+    for (const t of ['solo', 'room', 'board']) click(`#net-tab-${t}`, () => this.show(t));
     click('#net-make', () => this.enter(newCode(), true));
     $('#net-enter').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -93,10 +106,26 @@ export class Online {
     });
     const all = Object.keys(COURSES);
     const next = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+    const levels = Object.keys(LEVELS);
     const set = (o) => {
       Object.assign(this.pick, o);
-      this.line?.send({ t: 'set', ...o });
+      this.line?.send({ t: 'set', ...o, skill: this.#skill({ ...this.room.race, ...o }) });
     };
+    // against computer riders: circuit and mode as on the first page
+    const { duel } = this;
+    const want = (o) => {
+      Object.assign(duel, o);
+      saved(ALONE, JSON.stringify({ laps: duel.laps, bots: duel.bots, level: duel.level }));
+      this.#lineup();
+    };
+    click('#solo-course', () => want({ course: next(all, duel.course) }));
+    click('#solo-mode', () => want({ real: !duel.real }));
+    click('#solo-laps', () => want({ laps: next(LAPS, duel.laps) }));
+    click('#solo-bots', () => want({ bots: (duel.bots % 5) + 1 }));
+    click('#solo-level', () => want({ level: next(levels, duel.level) }));
+    click('#solo-go', () => this.alone());
+    click('#net-bots', () => set({ bots: ((this.room.race.bots || 0) + 1) % 6 }));
+    click('#net-level', () => set({ level: next(levels, this.room.race.level || 'own') }));
     click('#net-course', () => set({ course: next(all, this.room.race.course) }));
     click('#net-mode', () => set({ real: !this.room.race.real }));
     click('#net-laps', () => set({ laps: next(LAPS, this.room.race.laps) }));
@@ -116,14 +145,59 @@ export class Online {
     return nameOf($('#net-name').value) || 'นักบิด';
   }
 
+  // how fast the computer riders have to be, as a share of what the bike can do
+  #skill({ level = 'own', course, real }) {
+    return skillOf(level, course, real, this.ride.fastest(course, real)?.t);
+  }
+
   show(tab = this.tab) {
+    if (!Online.on) tab = 'solo';
+    if (tab === 'solo' && this.tab !== 'solo' && !this.last) Object.assign(this.duel, { course: this.ride.track.course.id, real: this.ride.sim.real });
     this.tab = tab;
-    for (const t of ['room', 'board']) $(`#net-tab-${t}`).setAttribute('aria-selected', String(t === tab));
+    $('#net-solo').hidden = tab !== 'solo';
+    if (tab === 'solo') this.#lineup();
+    for (const t of ['solo', 'room', 'board']) $(`#net-tab-${t}`).setAttribute('aria-selected', String(t === tab));
     $('#net-board').hidden = tab !== 'board';
-    $('#net-door').hidden = tab !== 'room' || !!this.room;
-    $('#net-room').hidden = tab !== 'room' || !this.room;
+    const room = this.room && !this.solo;
+    $('#net-door').hidden = tab !== 'room' || room;
+    $('#net-room').hidden = tab !== 'room' || !room;
     if (tab === 'board') this.#list();
     else this.#draw();
+  }
+
+  // ---------------------------------------------------------------- against computer riders
+  #lineup() {
+    const { duel, last } = this;
+    const put = (id, text) => ($(`${id} b`).textContent = text);
+    put('#solo-course', COURSES[duel.course].name);
+    put('#solo-mode', duel.real ? 'สมจริง' : 'ขี่ง่าย');
+    put('#solo-laps', `${duel.laps} รอบ`);
+    put('#solo-bots', crew(duel.bots));
+    put('#solo-level', LEVELS[duel.level]);
+    const best = this.ride.fastest(duel.course, duel.real)?.t;
+    const busy = !!this.line && !this.solo;
+    $('#solo-go').disabled = busy;
+    $('#solo-note').textContent = busy ? 'คุณอยู่ในห้องออนไลน์ ออกจากห้องก่อนถึงจะแข่งกับคอมได้'
+      : duel.level !== 'own' ? 'เลือก “พอดีมือคุณ” ให้คู่แข่งเร็วตามเวลาของคุณเอง'
+      : best ? `คู่แข่งวิ่งใกล้เคียงเวลาที่ดีที่สุดของคุณ ${time(best * 1000)}` : 'คุณยังไม่มีเวลาในสนามนี้ รอบแรกคู่แข่งจะวิ่งเบามือก่อน';
+    $('#solo-last').hidden = !last;
+    if (last) $('#solo-list').replaceChildren(...last.map((r, i) => {
+      const li = el('li', { className: r.you ? 'you' : 'bot' });
+      li.style.setProperty('--c', COLORS[r.id]);
+      li.append(el('b', { textContent: r.name }), el('span', { textContent: r.ms ? (i ? `+${((r.ms - last[0].ms) / 1000).toFixed(2)}` : time(r.ms)) : 'ไม่จบ' }));
+      return li;
+    }));
+  }
+
+  // without the server: the room is in here
+  alone() {
+    if (this.line) return;
+    this.sound();
+    this.solo = true;
+    this.run = 0;
+    const race = { ...this.duel, skill: this.#skill(this.duel) };
+    this.line = new Solo({ name: this.name, look: this.look(), race }, { room: (view) => this.#told(view) });
+    this.line.send({ t: 'go' });
   }
 
   // ---------------------------------------------------------------- the room
@@ -138,7 +212,7 @@ export class Online {
     this.#why('');
     this.#busy(true);
     this.run = 0; // the last race this phone went to
-    this.line = new Line(code, () => ({ name: this.name, look: this.look(), make, race: this.pick }), {
+    this.line = new Line(code, () => ({ name: this.name, look: this.look(), make, race: { ...this.pick, skill: this.#skill(this.pick) } }), {
       room: (view) => this.#told(view),
       where: (id, word) => this.race?.hear(id, word),
       line: () => {
@@ -185,7 +259,7 @@ export class Online {
   #told(view) {
     const first = !this.room;
     this.room = view;
-    if (first) {
+    if (first && !this.solo) {
       this.#busy(false);
       this.show('room');
     }
@@ -207,7 +281,7 @@ export class Online {
     while (ride.loading) await new Promise((r) => setTimeout(r, 100));
     if (ride.active) ride.exit(); // still at the one before
     if (!this.room || this.run !== view.run) return;
-    const race = (this.race = new Race({ line: this.line, room: this.room }));
+    const race = (this.race = new Race({ line: this.line, room: this.room, alone: this.solo }));
     this.was ??= { course: ride.track.course.id, real: ride.sim.real };
     ride.setCourse(view.race.course, false);
     ride.sim.real = view.race.real;
@@ -223,8 +297,15 @@ export class Online {
   left() {
     const { race, was, ride } = this;
     if (!race) return null;
-    if (!race.over) this.line?.send({ t: 'out', run: race.run });
+    this.line?.send({ t: race.over ? 'back' : 'out', run: race.run });
     this.race = null;
+    // the next race may be on its way already
+    if (this.solo && this.room.phase !== 'load') {
+      if (race.over) this.last = race.order().map((r) => ({ id: r.id, name: r.name, ms: r.ms, you: r.id === race.you }));
+      this.line.close();
+      this.line = this.room = null;
+      this.solo = false;
+    }
     if (was) {
       this.was = null;
       ride.setCourse(was.course, false);
@@ -235,20 +316,21 @@ export class Online {
 
   #draw() {
     const { room } = this;
-    if (!room || $('#net-room').hidden) return;
+    if (!room || this.solo || $('#net-room').hidden) return;
     const { race, riders, you, phase } = room;
     const host = room.host === you;
     const busy = phase === 'load' || phase === 'race';
     $('#net-letters').textContent = this.line?.code || '';
     const past = !busy && riders.some((r) => r.ms);
+    const people = riders.filter((r) => !r.bot).length;
     const order = past || busy ? [...riders].sort((a, b) => (a.ms || 1e12) - (b.ms || 1e12) || a.id - b.id) : riders;
     $('#net-riders').replaceChildren(...order.map((r, i) => {
-      const li = el('li', { className: `${r.id === you ? 'you' : ''}${r.away ? ' away' : ''}` });
+      const li = el('li', { className: `${r.id === you ? 'you' : r.bot ? 'bot' : ''}${r.away ? ' away' : ''}` });
       li.style.setProperty('--c', COLORS[r.id]);
-      const what = r.away ? 'หลุดจากห้อง' : r.ms ? `${past ? `อันดับ ${i + 1} · ` : ''}${time(r.ms)}` : busy && r.in && !r.out ? 'กำลังแข่ง' : r.id === room.host ? 'หัวหน้าห้อง' : 'พร้อม';
+      const what = r.bot && !r.ms ? (busy ? 'กำลังแข่ง' : 'พร้อม') : r.away ? 'หลุดจากห้อง' : r.ms ? `${past ? `อันดับ ${i + 1} · ` : ''}${time(r.ms)}` : busy && r.in && !r.out ? 'กำลังแข่ง' : r.id === room.host ? 'หัวหน้าห้อง' : 'พร้อม';
       li.append(el('b', { textContent: r.name }), el('span', { textContent: what }));
       return li;
-    }), ...(riders.length < 6 ? [el('li', { className: 'free' }, el('b', { textContent: `ว่างอีก ${6 - riders.length} ที่` }))] : []));
+    }), ...(people < 6 ? [el('li', { className: 'free' }, el('b', { textContent: `ว่างอีก ${6 - people} ที่${race.bots && !riders.some((r) => r.bot) ? ` · คอมช่วยเติม ${Math.min(race.bots, 6 - people)} คัน` : ''}` }))] : []));
     const put = (id, text, note) => {
       $(`${id} b`).textContent = text;
       if (note !== undefined) $(`${id} small`).textContent = note;
@@ -258,13 +340,15 @@ export class Online {
     put('#net-course', c.name);
     put('#net-mode', race.real ? 'สมจริง' : 'ขี่ง่าย');
     put('#net-laps', `${race.laps} รอบ`);
+    put('#net-bots', crew(race.bots));
+    put('#net-level', LEVELS[race.level] || LEVELS.own);
     const go = $('#net-go');
     go.disabled = !host || busy || !this.line?.open;
-    const alone = riders.filter((r) => !r.away).length < 2;
+    const alone = riders.filter((r) => !r.away && !r.bot).length < 2;
     go.querySelector('b').textContent = host ? 'เริ่มแข่ง' : busy ? 'กำลังแข่งอยู่' : 'รอเริ่มแข่ง';
     $('#net-note').textContent = !this.line?.open ? 'หลุดจากเน็ต กำลังต่อใหม่…'
       : busy ? 'จบรอบนี้แล้วได้ลงแข่งด้วยกัน'
-      : host ? (alone ? 'ยังมีคุณคนเดียว ส่งรหัสให้เพื่อนก่อน หรือเริ่มซ้อมเลยก็ได้' : 'ทุกคนพร้อมแล้ว กดเริ่มได้เลย')
+      : host ? (alone ? `ยังมีคุณคนเดียว ส่งรหัสให้เพื่อนก่อน หรือ${race.bots ? 'แข่งกับคอม' : 'เริ่มซ้อม'}เลยก็ได้` : 'ทุกคนพร้อมแล้ว กดเริ่มได้เลย')
       : `${riders.find((r) => r.id === room.host)?.name || 'หัวหน้าห้อง'}เลือกสนามและกดเริ่ม`;
   }
 

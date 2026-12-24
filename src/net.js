@@ -90,7 +90,7 @@ export class Line {
 
   #connect() {
     this.#drop();
-    const hello = JSON.stringify({ key: key(), ...this.hello() });
+    const hello = JSON.stringify({ key: key(), can: 1, ...this.hello() });
     let ws;
     try {
       ws = new WebSocket(`${server().replace(/^http/, 'ws')}/room/${this.code}?hello=${encodeURIComponent(hello)}`);
@@ -116,7 +116,7 @@ export class Line {
       this.heard = performance.now();
       if (typeof data !== 'string') return;
       if (data[1] === '.') {
-        this.on.where(+data[0], data.slice(1));
+        this.on.where(parseInt(data[0], 36), data.slice(1));
         return;
       }
       let m;

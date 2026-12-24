@@ -1,16 +1,17 @@
-// A race against friends: their bikes on the circuit, the lights, who is
-// where, and the times. The ride itself (src/ride.js) stays as it is; the room
+// A race against friends or computer riders: their bikes on the circuit, the
+// lights, who is where, and the times. The ride itself (src/ride.js) stays as it is; the room
 // on the server (server/) keeps the clock that everybody shares.
 import * as THREE from 'three';
-import { GONE, EVERY, Follow, Mileage, pack, smoothS, standing, stateOf, unpack } from './net-move.js';
+import { GONE, EVERY, Follow, Mileage, draft, pack, smoothS, standing, stateOf, unpack } from './net-move.js';
 import { Rival, Shadows, apart, drop, modelOf } from './rival.js';
+import { Bots } from './bots.js';
+import { box } from './grid.js';
+import { Revs, heardFrom } from './crowd.js';
 
 const $ = (sel) => document.querySelector(sel);
 const { clamp } = THREE.MathUtils;
-export const COLORS = ['#ffd12e', '#4cc3ff', '#ff6b5e', '#c58bff', '#ff9f3a', '#5fe8c0']; // by seat
+export const COLORS = ['#ffd12e', '#4cc3ff', '#ff6b5e', '#c58bff', '#ff9f3a', '#5fe8c0', '#e8edf2', '#8fb4ff', '#ffb3c7', '#c9e265', '#d9b48a']; // by seat, then the computer riders
 export const time = (ms) => (ms > 0 ? `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, '0')}` : '–:––.––');
-// where the bikes stand: in the painted boxes (ride-trackside.js), k: 0 is in front
-export const box = (k) => ({ back: 8.2 + 4.5 * k, off: [-3.4, 0, 3.4][k % 3] });
 
 const text = (el, v) => {
   if (el.textContent !== v) el.textContent = v;
@@ -29,10 +30,11 @@ function whenAt(log, s) {
 }
 
 export class Race {
-  // line: { now(), send(o), open }; room: how things are, see Room.view in
-  // server/src/room.js; on: { end() }, called when there is nothing left to ride
-  constructor({ line, room }) {
-    Object.assign(this, { line, room });
+  // line: { now(), send(o), open }, see net.js and solo.js; room: how things
+  // are, see Room.view in server/src/room.js
+  // alone: nobody but computer riders
+  constructor({ line, room, alone = false }) {
+    Object.assign(this, { line, room, alone });
     this.run = room.run;
     this.laps = room.race.laps;
     this.you = room.you;
@@ -55,6 +57,10 @@ export class Race {
   get held() {
     const { t } = this;
     return t === null || t < 0;
+  }
+  // is anybody else to be told where the bikes are?
+  get friends() {
+    return this.room.riders.some((r) => !r.bot && !r.away && r.id !== this.you);
   }
   // through the last lap; over: that, or the room has stopped waiting
   get home() {
@@ -99,7 +105,7 @@ export class Race {
     this.rivals = others.map((r) => {
       const bike = new Rival(track, models.get(JSON.stringify(r.look)), { id: r.id, name: r.name, color: COLORS[r.id] });
       scene.add(bike.group);
-      return { id: r.id, bike, follow: new Follow(track), s: -1e9, box: box(r.grid) };
+      return { id: r.id, bot: !!r.bot, bike, revs: new Revs(), d: null, follow: new Follow(track), s: -1e9, box: box(r.grid) };
     });
     this.shadows = new Shadows(renderer, this.rivals.length);
     scene.add(this.shadows.group);
@@ -117,6 +123,7 @@ export class Race {
     };
     this.#lamps();
     this.#panel();
+    if (others.length) await ride.engine.company(wait).catch(() => {}); // without sound it is a race too
   }
 
   // the lights over the line
@@ -145,6 +152,20 @@ export class Race {
     this.way = new Mileage(track.length);
     this.way.start(smoothS(track, sim.pos));
     this.s = this.way.s;
+    this.#crew();
+  }
+
+  // The computer riders are ridden by one of the phones. Another one takes over
+  // when that has gone.
+  #crew() {
+    const { room, bots, ride } = this;
+    const mine = room.pilot === this.you && room.run === this.run;
+    if (!mine) this.bots = null;
+    else if (!bots && this.rivals.some((r) => r.bot)) {
+      const { t } = this;
+      const riders = room.riders.filter((r) => r.bot && r.in);
+      this.bots = new Bots(ride.track, riders, { ...room.race, run: room.run }, box, (r) => (t > 0 && this.rivals.find((o) => o.id === r.id)?.follow.at(t)) || null);
+    }
   }
 
   // ---------------------------------------------------------------- the line
@@ -159,6 +180,13 @@ export class Race {
   // how things are in the room now
   told(room) {
     this.room = room;
+    if (this.ride?.active) this.#crew();
+    // nobody waits for the computer riders: when they would be home is worked out
+    const { bots, t } = this;
+    if (bots && t > 0 && room.run === this.run && room.phase === 'race') {
+      const all = room.riders.filter((r) => r.in && !r.bot);
+      if (all.some((r) => r.ms) && all.every((r) => r.ms || r.out || r.away)) bots.rest(t);
+    }
     this.#report();
     this.dirty = true;
     if (room.run === this.run && room.phase === 'end' && !this.over && this.ride?.active) {
@@ -171,8 +199,10 @@ export class Race {
 
   // Laps the room does not know of yet: also those ridden while the line was down.
   #report() {
-    const { me, room } = this;
+    const { me, room, bots } = this;
     if (room.run !== this.run || room.phase !== 'race' || !me?.in) return;
+    const laps = bots ? bots.news(room.riders) : [];
+    if (laps.length) this.line.send({ t: 'crew', run: this.run, laps });
     for (let n = me.lap + 1; n <= this.done; n++) this.line.send({ t: 'lap', run: this.run, n, ms: this.times[n - 1], best: this.best });
   }
 
@@ -183,6 +213,7 @@ export class Race {
     const { held, t } = this;
     if (sim.held && !held) this.went = t;
     sim.held = held;
+    sim.tow = held ? 0 : draft({ s: this.s, off: sim.pos.off }, this.rivals.filter((r) => r.q).map((r) => r.q), this.ride.track.length);
   }
 
   after(dt) {
@@ -201,16 +232,28 @@ export class Race {
     }
     if (t !== null) {
       if (!this.held && (!this.trail.length || t - this.trail.at(-1).t >= EVERY)) this.trail.push({ t, s: this.s });
+      const { bots } = this;
+      if (bots) {
+        const laps = bots.laps;
+        bots.update(t, [{ s: this.s, off: sim.pos.off, v: sim.v }, ...this.rivals.filter((r) => !r.bot && r.q).map(({ q }) => ({ s: q.s, off: q.off, v: q.v }))]);
+        if (bots.laps !== laps) this.#report();
+      }
       const now = performance.now();
       if (now - this.sent >= EVERY * 1000 - 4) {
         this.sent = now;
-        this.line.send(pack(stateOf(sim, t, this.s, { rider: ride.withRider, done: this.home })));
+        const words = [pack(stateOf(sim, t, this.s, { rider: ride.withRider, done: this.home }))];
+        if (bots) for (const r of this.rivals) if (r.bot) {
+          const q = bots.state(r.id, t);
+          r.follow.hear(q, t); // for the replay and the gaps
+          words.push(r.id.toString(36) + pack(q));
+        }
+        if (this.friends) this.line.send(words.join('|'));
       }
       const { film } = ride;
       const d = t - film.t;
       if (!this.shifts.length || Math.abs(d - this.shifts.at(-1)[1]) > 0.03) this.shifts.push([film.t, d]);
     }
-    this.#place((r) => (t === null ? null : r.follow.at(t)) || (this.held || t < 1 ? this.#waiting(r) : null), dt);
+    this.#place((r) => (r.bot && this.bots?.state(r.id, t || 0)) || (t === null ? null : r.follow.at(t)) || (this.held || t < 1 ? this.#waiting(r) : null), dt);
     if (this.wait > 0 && !(this.wait = Math.max(0, this.wait - dt))) this.open();
     this.#hud(t);
   }
@@ -235,7 +278,7 @@ export class Race {
     // all details only on the two that are nearest
     [...this.rivals].sort((a, b) => (a.bike.far ?? 1e9) - (b.bike.far ?? 1e9)).forEach((r, i) => (r.bike.fine = i < 2));
     for (const r of this.rivals) {
-      const q = where(r);
+      const q = (r.q = where(r));
       if (q) r.s = q.s;
       r.bike.update(q, sim, camera, dt, world);
       const { dot } = r;
@@ -249,7 +292,36 @@ export class Race {
     }
     const bikes = this.rivals.map((r) => r.bike);
     apart(bikes, camera, dt);
+    this.#hear(dt);
     this.shadows.update(bikes, (x, z) => ride.casts.at(x, z), world.ground);
+  }
+
+  // the engines of the others, from where the camera is
+  #hear(dt) {
+    const { ride } = this;
+    const { camera, show, engine } = ride;
+    const pace = show ? show.pace : 1; // slowed down in a replay, or standing still
+    const right = camera.matrixWorld.elements.slice(0, 3);
+    const from = camera.position;
+    const list = [];
+    for (const r of this.rivals) {
+      const { q, bike } = r;
+      if (!q) {
+        r.d = null;
+        continue;
+      }
+      const p = bike.group.position;
+      const to = [p.x - from.x, p.y + 0.5 - from.y, p.z - from.z];
+      const h = heardFrom(to, right, r.d, dt);
+      r.d = h.d;
+      r.shift = (r.shift ?? 1) + (h.shift - (r.shift ?? 1)) * Math.min(1, dt * 12);
+      if (dt > 0) r.revs.update(q, dt);
+      const yaw = bike.group.rotation.y;
+      // its tail points at the camera when it goes away from there
+      const tail = (Math.cos(yaw) * to[0] - Math.sin(yaw) * to[2]) / Math.max(0.5, h.d);
+      list.push({ id: r.id, d: h.d, pan: h.pan, shift: r.shift * pace, rpm: r.revs.rpm, load: Math.max(0.15, q.thr), cut: r.revs.cut > 0, behind: 0.5 + 0.5 * tail });
+    }
+    engine.others(pace ? list : []);
   }
 
   // over the line for the last time: the bike rolls on by itself
@@ -265,7 +337,7 @@ export class Race {
   order() {
     return standing(this.room.riders.filter((r) => r.in).map((r) => {
       const mine = r.id === this.you;
-      const ms = r.ms || (mine && this.home ? this.times.at(-1) : 0);
+      const ms = r.ms || (mine && this.home ? this.times.at(-1) : (r.bot && this.bots?.get(r.id)?.ms) || 0);
       return { ...r, ms, best: mine && this.best ? this.best : r.best, s: mine ? this.s : this.rivals.find((q) => q.id === r.id)?.s ?? -1e9 };
     }));
   }
@@ -283,6 +355,7 @@ export class Race {
       r.dot = c;
     }
     $('#ride').dataset.race = 'on';
+    text($('#race-back'), this.alone ? 'กลับหน้าแข่ง' : 'กลับห้อง');
     this.#show(false);
     this.lit = -1;
     this.dirty = true;
@@ -307,8 +380,8 @@ export class Race {
       if (gone) ride.tell('ไป!', 'ahead', 1.2);
     }
     if (waiting) {
-      const on = room.riders.filter((r) => r.in && !r.away);
-      text($('#race-lights p'), t === null ? `รอเพื่อนเข้าสนาม ${on.filter((r) => r.here).length}/${on.length}` : 'เตรียมตัว');
+      const on = room.riders.filter((r) => r.in && !r.away && !r.bot);
+      text($('#race-lights p'), t === null && on.length > 1 ? `รอเพื่อนเข้าสนาม ${on.filter((r) => r.here).length}/${on.length}` : 'เตรียมตัว');
     } else if (this.held) text($('#race-lights p'), '');
     if (ride.frame % 6 && !this.dirty) return;
     const order = this.order();
@@ -316,6 +389,8 @@ export class Race {
     if (at < 0) return;
     text($('#race-place'), `${at + 1}/${order.length}`);
     text($('#race-lap'), `${clamp(this.done + 1, 1, laps)}/${laps}`);
+    const tow = !this.over && this.ride.sim.tow > (this.towed ? 0.25 : 0.4);
+    if (tow !== this.towed) text($('#ride-near'), (this.towed = tow) ? 'ดูดลมคันหน้า' : '');
     text($('#race-time'), time(this.home ? this.times.at(-1) : Math.max(0, t || 0) * 1000 || 0));
     this.#gap($('#race-ahead'), order[at - 1], at > 0 && !this.over && !this.held, true);
     this.#gap($('#race-behind'), order[at + 1], !this.over && !this.held, false);
@@ -358,7 +433,7 @@ export class Race {
       list.replaceChildren(...rows.map(([id, name, how, best, mine]) => {
         const li = document.createElement('li');
         li.style.setProperty('--c', COLORS[id]);
-        if (mine) li.className = 'you';
+        li.className = mine ? 'you' : id >= 6 ? 'bot' : '';
         for (const [tag, v] of [['b', name], ['span', how], ['small', best && `ดีสุด ${best}`]]) li.append(Object.assign(document.createElement(tag), { textContent: v }));
         return li;
       }));
@@ -391,12 +466,15 @@ export class Race {
       r.dot?.remove();
     }
     this.rivals = [];
+    ride?.engine.others(null);
     this.shadows?.group.removeFromParent();
     this.shadows?.dispose();
     this.glow?.removeFromParent();
     this.glow?.material.dispose();
     if (ride) {
       ride.sim.held = false;
+      ride.sim.tow = 0;
+      text($('#ride-near'), '');
       delete $('#ride').dataset.race;
     }
     $('#race-lights').hidden = true;

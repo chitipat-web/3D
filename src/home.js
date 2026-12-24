@@ -174,8 +174,10 @@ export class Home {
   leave(race) {
     this.#map();
     const c = this.ride.choices();
-    const others = race ? race.room.riders.filter((r) => r.in).length - 1 : 0;
-    const who = race ? (others ? `แข่งกับเพื่อน ${others} คน` : 'ซ้อมคนเดียว') : c.ghost.name === 'ไม่มี' ? 'ขี่คนเดียว' : `แข่งกับ${c.ghost.name}`;
+    const on = race ? race.room.riders.filter((r) => r.in) : [];
+    const bots = on.filter((r) => r.bot).length;
+    const others = [on.length - bots > 1 && `เพื่อน ${on.length - bots - 1} คน`, bots && `คอม ${bots} คัน`].filter(Boolean).join('และ');
+    const who = race ? (others ? `แข่งกับ${others}` : 'ซ้อมคนเดียว') : c.ghost.name === 'ไม่มี' ? 'ขี่คนเดียว' : `แข่งกับ${c.ghost.name}`;
     $('#load-about').textContent = `${c.course.name} · ${c.mode.name} · แสง${c.light.name} · ${who}`;
     const tips = TIPS.filter(([when]) => when !== (c.real ? 'easy' : 'real'));
     this.tip = ((this.tip ?? Math.floor(Math.random() * tips.length)) + 1) % tips.length;

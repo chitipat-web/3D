@@ -41,7 +41,7 @@ ok((await fetch(`${BASE}/nothing`)).status === 404, 'nothing else there');
 
 const lost = new Phone(1);
 ok(await lost.until((p) => p.got.some((m) => m.t === 'no' && m.why === 'none')), 'a room that nobody made says so');
-const a = new Phone(0, { make: true, race: { course: 'straight', real: true, laps: 1 } });
+const a = new Phone(0, { make: true, can: 1, race: { course: 'straight', real: true, laps: 1, bots: 2 } });
 ok(await a.until((p) => p.room), 'a room is made');
 const b = new Phone(1);
 const inside = await b.until((p) => p.room); // over a real network two at once come in either order
@@ -59,6 +59,7 @@ ok((await b.until((p) => p.got.some((m) => m.t === 'pong' && m.c === 42 && Math.
 // a race of one lap
 a.send({ t: 'go' });
 ok((await Promise.all([a, b, c].map((q) => q.until((p) => p.room.phase === 'load')))).every(Boolean), 'everybody loads');
+ok(c.room.riders.filter((r) => r.bot).map((r) => r.id).join() === '6,7' && c.room.pilot === 0, 'two computer riders come too, ridden by the first phone');
 const { run } = a.room;
 for (const p of [a, b, c]) p.send({ t: 'here', run });
 ok(await c.until((p) => p.room.phase === 'race' && p.room.at > Date.now() + 4000), 'the lights are on');
@@ -67,7 +68,7 @@ const from = performance.now();
 const sent = [0, 0, 0];
 while (performance.now() - from < 3000) {
   [a, b, c].forEach((p, i) => {
-    p.send(`.${Math.round(performance.now())},${i}`);
+    p.send(`.${Math.round(performance.now())},${i}${['|6.p|7.q|0.no', '|6.no', ''][i]}`);
     sent[i]++;
   });
   await wait(50);
@@ -75,6 +76,7 @@ while (performance.now() - from < 3000) {
 await wait(200);
 const count = (p, i) => p.raw.filter(([, d]) => d.startsWith(`${i}.`)).length;
 ok(count(a, 1) === sent[1] && count(a, 2) === sent[2] && count(a, 0) === 0, `positions go round, but not back: ${count(a, 1)} of ${sent[1]}, ${count(a, 2)} of ${sent[2]}`);
+ok(count(b, 6) === sent[0] && count(c, 7) === sent[0] && ![...a.raw, ...b.raw, ...c.raw].some(([, d]) => d.includes('no')), 'the computer riders’ too, from that phone only');
 const late = a.raw.map(([t, d]) => t - +d.split(/[.,]/)[1]).sort((x, y) => x - y);
 console.log(`     through the server in ${late[late.length >> 1].toFixed(1)} ms, at most ${late.at(-1).toFixed(1)}`);
 
@@ -90,14 +92,15 @@ await wait(200);
 ok(!a.room.riders[1].away, 'and the rider is still there');
 await wait(Math.max(0, a.room.at - Date.now()) + 300);
 a.send({ t: 'lap', run, n: 1, ms: 200, best: 200 });
+a.send({ t: 'crew', run, laps: [[6, 1, 250, 250], [7, 1, 9000, 9000]] });
 b3.send({ t: 'out', run: run - 1 }); // of a race before: does not count
 await wait(100);
 ok(!a.room.riders[1].out, 'leaving an earlier race says nothing about this one');
 b3.send({ t: 'out', run });
 c.send({ t: 'out', run });
-ok(await a.until((p) => p.room.phase === 'end' && p.room.riders[0].ms > 0 && p.room.riders[1].out), 'the result');
+ok(await a.until((p) => p.room.phase === 'end' && p.room.riders[0].ms > 0 && p.room.riders[1].out && p.room.riders.find((r) => r.id === 7).ms === 9000), 'the result');
 c.send({ t: 'bye' });
-ok((await c.until((p) => p.closed)) && (await a.until((p) => p.room.riders.length === 2)), 'one leaves');
+ok((await c.until((p) => p.closed)) && (await a.until((p) => p.room.riders.filter((r) => !r.bot).length === 2)), 'one leaves');
 // too much
 for (let i = 0; i < 120; i++) b3.send('.x');
 ok(await b3.until((p) => p.closed === 1008), 'a phone that sends far too much is cut off');
