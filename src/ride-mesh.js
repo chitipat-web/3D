@@ -96,14 +96,35 @@ export const indoors = (m) => edit(m, 'indoors', (h) => {
 export const upright = (m) => edit(m, 'upright', (h) => {
   h.fragmentShader = h.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
 });
+// Grass, gravel and the like do not mirror the sky: leaves that sum out, which
+// is a good part of the work for half the picture.
+export const matte = (m) => edit(m, 'matte', (h) => {
+  h.fragmentShader = h.fragmentShader.replace('#include <lights_fragment_maps>', `
+    #if defined( USE_ENVMAP ) && defined( ENVMAP_TYPE_CUBE_UV )
+      iblIrradiance += getIBLIrradiance( geometryNormal );
+    #endif`);
+});
+// the colour of a picture as a whole, as the shader sees it
+function average(image) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(image, 0, 0, 32, 32);
+  const d = g.getImageData(0, 0, 32, 32).data;
+  const sum = new THREE.Color(0, 0, 0);
+  const one = new THREE.Color();
+  for (let i = 0; i < d.length; i += 4) sum.add(one.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, THREE.SRGBColorSpace));
+  return sum.multiplyScalar(4 / d.length);
+}
 // The texture at two more sizes on top of itself, so that it neither repeats in
 // the distance nor goes flat under the wheels.
 export const layered = (m, near = 3.7, far = 0.083) => edit(m, 'layered' + near + far, (h) => {
-  h.fragmentShader = h.fragmentShader.replace('#include <map_fragment>', `
+  h.uniforms.mean = { value: (m.userData.mean ??= average(m.map.image)) };
+  h.fragmentShader = h.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 mean;').replace('#include <map_fragment>', `
     vec4 c0 = texture2D( map, vMapUv );
     vec3 c1 = texture2D( map, vMapUv.yx * ${near.toFixed(3)} + 0.37 ).rgb;
     vec3 c2 = texture2D( map, mat2( 0.83, 0.56, -0.56, 0.83 ) * vMapUv * ${far.toFixed(3)} + 0.11 ).rgb;
-    vec3 mean = textureLod( map, vec2( 0.5 ), 12.0 ).rgb;
     float away = length( vViewPosition );
     float close = exp( - away * 0.06 );
     diffuseColor.rgb *= mix( mean, c0.rgb, exp( - away * 0.007 ) ) * mix( vec3( 1.0 ), c1 / mean, 0.25 + 0.6 * close ) * mix( vec3( 1.0 ), c2 / mean, 0.75 );`);

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { ROAD_HALF } from './ride-physics.js';
 import { mergeGeometries } from './geom.js';
 import { REACH, bedEnd, bedStart, country, noise2, opened, runs, shoulder } from './ride-ground.js';
-import { cut, glowing, layered, mirrored, offset, ribbon, std, stony, upright } from './ride-mesh.js';
+import { cut, glowing, layered, matte, mirrored, offset, ribbon, std, stony, upright } from './ride-mesh.js';
 import { asphalt, grass, gravel, kerb, paintedStrip, reseed, rnd, rubber, smooth, span, tuft } from './ride-textures.js';
 import { buildTrackside } from './ride-trackside.js';
 import { createHills, grounded } from './ride-air.js';
@@ -27,7 +27,7 @@ export function createWorld(track, { small = false } = {}) {
   // ---- grass: a shoulder along both sides of the road, as it was built, and
   // the country beyond it on a grid, which dips out of sight under the shoulder
   {
-    const mat = glowing(layered(offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24)));
+    const mat = matte(glowing(layered(offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24))));
     const tone = (x, z, mown = 0) => {
       const v = (0.86 + noise2(x * 0.0021 + 11, z * 0.0021 + 4) * 0.28) * (1 + mown);
       // drier on the higher ground, greener where it was mown
@@ -167,7 +167,7 @@ export function createWorld(track, { small = false } = {}) {
     }
   }
   add(mergeGeometries(kerbs), offset(std({ map: kerb(), roughness: 0.85 }), -1, -4), 'Kerbs', { receive: true });
-  add(mergeGeometries(strips), offset(std({ map: paintedStrip(), roughness: 0.92 }), -1, -10), 'KerbStrips', { receive: true });
+  add(mergeGeometries(strips), matte(offset(std({ map: paintedStrip(), roughness: 0.92 }), -1, -10)), 'KerbStrips', { receive: true });
 
   // ---- run-off outside the corners: gravel, or tarmac with painted bands
   {
@@ -195,7 +195,7 @@ export function createWorld(track, { small = false } = {}) {
         }
       }
     }
-    add(mergeGeometries(beds), offset(std({ map: gravel(TS), roughness: 1, vertexColors: true }), -1, -8), 'Gravel', { receive: true });
+    add(mergeGeometries(beds), matte(offset(std({ map: gravel(TS), roughness: 1, vertexColors: true }), -1, -8)), 'Gravel', { receive: true });
     add(mergeGeometries(paved), stony(offset(std({ ...tar.plain, color: '#fbfbfb', roughness: 0.84, vertexColors: true }), -1, -6), 1.25), 'RunOff', { receive: true });
     add(mergeGeometries(bands), offset(std({ vertexColors: true, roughness: 0.75 }), -2, -12), 'RunOffPaint', { receive: true });
   }
@@ -228,7 +228,7 @@ export function createWorld(track, { small = false } = {}) {
     const card = mergeGeometries([0, 1].map((a) => new THREE.PlaneGeometry(1.5, 1).translate(0, 0.48, 0).rotateY(a * 1.5)));
     // lit from above, whichever way the card faces
     for (let k = 0; k < card.attributes.normal.count; k++) card.attributes.normal.setXYZ(k, 0, 1, 0);
-    const im = new THREE.InstancedMesh(card, glowing(upright(grounded(std({ map: tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8), list.length);
+    const im = new THREE.InstancedMesh(card, matte(glowing(upright(grounded(std({ map: tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8)), list.length);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const Y = new THREE.Vector3(0, 1, 0);
