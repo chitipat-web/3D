@@ -6,9 +6,6 @@ import { PIT, country, shoulder } from './ride-ground.js';
 import { box, offset, pillow, ribbon, std, tinted } from './ride-mesh.js';
 import { banner, canvas, concrete, crowd, garage, rnd, smooth, span, texture, tyres, wire } from './ride-textures.js';
 
-export const SUN = new THREE.Vector3(-0.4, 0.68, 0.62).normalize();
-// where the shadow of something 1 m high falls
-const CAST = [-SUN.x / SUN.y, -SUN.z / SUN.y];
 const { atan, atan2, cos, floor, hypot, max, min, PI, round, sin } = Math;
 
 const GREEN = '#54b31a';
@@ -114,14 +111,6 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     add(mergeGeometries(RUNS.map(([s, a, b]) => ribbon(track, (i) => beam.map(([d, y], j) => [s * (rail(i, s) + d), y, j / 13]), { from: a, to: b, tile: 4, every, ground: lie }))), std({ color: '#b4babf', roughness: 0.44, metalness: 0.75, side: THREE.DoubleSide, envMapIntensity: 1 }), 'Rails', { receive: true });
     const posts = RUNS.flatMap(([s, a, b]) => along((i) => s * (rail(i, s) + 0.11), a, b, small ? 6 : 4));
     instances(new THREE.BoxGeometry(0.1, 1.05, 0.14).translate(0, 0.46, 0), std({ color: '#7d8286', roughness: 0.6, metalness: 0.5 }), posts, 'RailPosts');
-    // its shadow on the grass
-    add(mergeGeometries(RUNS.map(([s, a, b]) => ribbon(track, (i) => {
-      const j = track.at(i);
-      const c = CAST[0] * sin(track.yaw[j]) + CAST[1] * cos(track.yaw[j]);
-      const d = s * rail(i, s);
-      const r = [[d, 0.014, 0, [1, 1, 1, 1]], [d + c * 0.8, 0.014, 0, [1, 1, 1, 1]], [d + c * 1.02 + Math.sign(c) * 0.06, 0.014, 0, [1, 1, 1, 0]]];
-      return c > 0 ? r : r.reverse();
-    }, { from: a, to: b, every, ground: lie }))), offset(new THREE.MeshBasicMaterial({ color: '#0b0f0a', vertexColors: true, transparent: true, opacity: 0.46, depthWrite: false }), -2, -14), 'BarrierShadows');
   }
 
   // ---- tyre walls, with a cap where they begin and end
@@ -261,9 +250,6 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     add(mergeGeometries(parts), paint, 'Bridge', { to: g });
     const len = min(W - 6, 34);
     add(mergeGeometries([-1, 1].map((e) => plane(len, 2.02, e * 1.53, (lo + hi) / 2 + 0.05, mid, (e * PI) / 2))), std({ map: banner('Kawasaki   NINJA ZX-6R', GREEN, '#ffffff', 2048, 120), roughness: 0.6 }), 'BridgeBoards', { to: g });
-    const ahead = ((CAST[0] * cos(track.yaw[i]) - CAST[1] * sin(track.yaw[i])) * 6.6) / step;
-    const f = round(i + ahead);
-    add(ribbon(track, () => Array.from({ length: 11 }, (_, k) => [-13 + k * 2.6, 0.004, 0]), { from: f - 1, to: f + 1, ground: lie }), offset(new THREE.MeshBasicMaterial({ color: '#0c0f14', transparent: true, opacity: 0.5, depthWrite: false }), -2, -16), 'BridgeShadow');
   }
 
   // ---- stands of people. Local axes: x along the rows, z away from the road.
@@ -380,8 +366,6 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     for (let k = 0; k < 5; k++) for (const y of [4.26, 4.64]) lamps.push(new THREE.CircleGeometry(0.15, 14).rotateY(-PI / 2).translate(-0.385, y, -1.32 + k * 0.66));
     put(mergeGeometries(lamps), std({ color: '#5a0f0c', roughness: 0.3, emissive: '#3a0402' }), 'StartLights');
 
-    const shade = offset(new THREE.MeshBasicMaterial({ color: '#0c0f14', transparent: true, opacity: 0.5, depthWrite: false }), -2, -18);
-    put(mergeGeometries([flat(0.9, 19.4, 3.5, -4.3, 0.006), flat(194, 7.9, 15, 19.6, 0.02), flat(174, 1, 9.6, 9.75, 0.02)]), shade, 'BuildingShadows');
   }
 
   // ---- grandstand on the left

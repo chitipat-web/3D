@@ -1,0 +1,184 @@
+// Woods, single trees and bushes. Each is one picture, grown and lit by
+// tools/bake/trees.mjs, on a card that turns to the camera. The picture knows
+// how much sun reaches every leaf from the front, the left, the right and from
+// behind; which of these count depends on where the sun stands as you look.
+import * as THREE from 'three';
+import { AIR, SUN, air } from './ride-air.js';
+import { unpack } from './ride-baked.js';
+import { country, noise2, shoulder } from './ride-ground.js';
+import { offset } from './ride-mesh.js';
+import { rnd, span } from './ride-textures.js';
+
+// where in the picture, how many metres it is high, and how much of its width counts
+const KIND = { oak: [0, 12.6], lime: [1, 10.1], poplar: [2, 13.7], spruce: [3, 12.1], pine: [4, 11.7], birch: [5, 10.5], bush: [6, 4.6], hedge: [7, 5] };
+const WIDE = 0.75; // of its height
+
+let pictures = null;
+export async function loadTrees() {
+  if (pictures) return;
+  const { default: b } = await import('./baked/trees.js');
+  pictures = [await unpack(b.size, [b.cover], { colour: b.colour }), await unpack(b.size, [b.front, b.left, b.right, b.back])];
+  for (const t of pictures) t.anisotropy = 2;
+}
+
+// clear: circles [x, z, radius] with nothing in them
+export function plant(track, clear, { small = false } = {}) {
+  const list = []; // x, y, z, height of its card, which, mirrored, red, green, blue
+  const free = (x, z) => !clear.some(([a, b, q]) => (a - x) ** 2 + (b - z) ** 2 < q * q);
+  const add = (x, y, z, kind, size, tone = 1) => {
+    const v = tone * span(0.82, 1.14);
+    const warm = span(-0.08, 0.1);
+    list.push([x, y - 0.12 * size, z, KIND[kind][1] * size, KIND[kind][0], rnd() < 0.5 ? -1 : 1, v * (1 + warm), v, v * (1 - warm)]);
+  };
+  const want = small ? 1500 : 3400;
+  for (let tries = 0; list.length < want && tries < want * 9; tries++) {
+    // most of them where one can see them from the road
+    const wide = rnd() < 0.42;
+    const x = wide ? span(-1000, 1040) : span(-500, 520);
+    const z = wide ? span(-640, 1230) : span(-110, 710);
+    const wood = noise2(x * 0.0088 + 2, z * 0.0088 + 6) * 0.68 + noise2(x * 0.031, z * 0.031 + 3) * 0.32;
+    if (wood < 0.5 && rnd() > 0.035) continue;
+    const { y, d, wall } = country(track, x, z);
+    if (d < wall + 8 || (d < wall + 17 && rnd() < 0.5) || !free(x, z)) continue;
+    const cold = noise2(x * 0.0061 + 40, z * 0.0061 + 11) + span(-0.07, 0.07);
+    const r = rnd();
+    const kind = cold < 0.4 ? (r < 0.72 ? 'spruce' : r < 0.93 ? 'pine' : 'birch') : cold > 0.72 && r < 0.3 ? 'poplar' : r < 0.42 ? 'oak' : r < 0.8 ? 'lime' : r < 0.95 ? 'birch' : 'pine';
+    // smaller at the edge of a wood
+    add(x, y, z, kind, span(0.72, 1.22) * (0.84 + 0.4 * Math.min(1, Math.max(0, (wood - 0.5) * 5))));
+    if (rnd() < 0.32) {
+      const [bx, bz] = [x + span(-5, 5), z + span(-5, 5)];
+      const q = country(track, bx, bz);
+      if (q.d > q.wall + 5 && free(bx, bz)) add(bx, q.y, bz, rnd() < 0.6 ? 'bush' : 'hedge', span(0.7, 1.5), 0.92);
+    }
+  }
+  // bushes behind the barriers
+  const low = list.length + (small ? 300 : 700);
+  for (let tries = 0; list.length < low && tries < 9000; tries++) {
+    const i = Math.floor(rnd() * track.n);
+    const side = rnd() < 0.5 ? -1 : 1;
+    if (noise2(i * 0.045, side * 3 + 5) < 0.5) continue;
+    const d = side * (track.wall(i, side) + span(4.6, 12));
+    if (track.k[i] * d > 0.8) continue;
+    const [x, z] = track.point(i, d);
+    if (!free(x, z)) continue;
+    add(x, shoulder(track, i, d), z, rnd() < 0.45 ? 'bush' : 'hedge', span(0.5, 1.15));
+  }
+
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0], 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.setAttribute('place', new THREE.InstancedBufferAttribute(Float32Array.from(list.flatMap((q) => q.slice(0, 4))), 4));
+  g.setAttribute('look', new THREE.InstancedBufferAttribute(Float32Array.from(list.flatMap((q) => [q[4], q[5]])), 2));
+  g.setAttribute('tone', new THREE.InstancedBufferAttribute(Float32Array.from(list.flatMap((q) => q.slice(6))), 3));
+  g.instanceCount = list.length;
+  const [leaves, light] = pictures;
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...air, leaves: { value: leaves }, light: { value: light } },
+    alphaToCoverage: true,
+    // the picture itself stays opaque: the page must not show through the leaves
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.ZeroFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      attribute vec4 place; attribute vec2 look; attribute vec3 tone;
+      uniform vec3 airSun;
+      varying vec2 vUv; varying vec3 vTone, vRay; varying vec4 vFrom;
+      void main() {
+        vec2 to = normalize( cameraPosition.xz - place.xz );
+        vec3 side = vec3( to.y, 0.0, - to.x );
+        vec3 p = place.xyz + side * position.x * place.w * ${WIDE} + vec3( 0.0, position.y * place.w, 0.0 );
+        // a hair inside its square, so that no neighbour shows
+        vec2 q = vec2( 0.5 + position.x * look.y * 0.985, 1.0 - position.y * 0.992 );
+        vUv = ( vec2( mod( look.x, 4.0 ), floor( look.x / 4.0 ) ) + q ) * vec2( 0.25, 0.5 );
+        vec2 s = normalize( airSun.xz );
+        float ahead = dot( to, s );
+        float right = dot( side.xz, s ) * look.y;
+        vFrom = vec4( ahead * max( ahead, 0.0 ), right * min( right, 0.0 ), right * max( right, 0.0 ), ahead * min( ahead, 0.0 ) );
+        vTone = tone;
+        vRay = p - cameraPosition;
+        gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 );
+      }`,
+    fragmentShader: `
+      ${AIR}
+      uniform sampler2D leaves, light; uniform vec3 airKey, airSky;
+      varying vec2 vUv; varying vec3 vTone, vRay; varying vec4 vFrom;
+      void main() {
+        vec4 c = texture2D( leaves, vUv );
+        // smaller pictures would lose their thin parts
+        vec2 dx = dFdx( vUv ) * vec2( 1536.0, 1024.0 ), dy = dFdy( vUv ) * vec2( 1536.0, 1024.0 );
+        float level = max( 0.0, 0.5 * log2( max( dot( dx, dx ), dot( dy, dy ) ) ) );
+        float a = c.a * ( 1.0 + level * 0.22 );
+        a = ( a - 0.45 ) / max( fwidth( a ), 0.08 ) + 0.5;
+        if ( a <= 0.02 ) discard;
+        vec4 k = texture2D( light, vUv );
+        float all = dot( k, vec4( 0.25 ) );
+        // leaves with the light behind them glow yellow
+        vec3 sun = airKey * dot( k, vFrom ) * mix( vec3( 1.0 ), vec3( 1.05, 1.02, 0.62 ), vFrom.w );
+        vec3 col = c.rgb * c.rgb * vTone * ( sun * vec3( 0.52, 0.56, 0.56 ) + airSky * ( 0.12 + 1.6 * all ) );
+        gl_FragColor = vec4( airThrough( col, vRay, length( vRay ) ), min( a, 1.0 ) );
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.name = 'Trees';
+  mesh.frustumCulled = false;
+
+  // Their shadows, on the slopes they fall on: those that count for the road go
+  // into the map, the others are drawn as they are.
+  const far = new THREE.Mesh(new THREE.BufferGeometry(), offset(new THREE.ShaderMaterial({
+    uniforms: { ...air, leaves: { value: leaves } },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: 'varying vec2 vUv; varying float vFar; void main(){ vUv = uv; vec4 p = viewMatrix * vec4( position, 1.0 ); vFar = length( p.xyz ); gl_Position = projectionMatrix * p; }',
+    fragmentShader: `${AIR} uniform sampler2D leaves; varying vec2 vUv; varying float vFar;
+      void main(){ gl_FragColor = vec4( 0.0, 0.0, 0.0, smoothstep( 0.15, 0.7, texture2D( leaves, vUv ).a ) * 0.62 * exp( - vFar * airThin * 1.6 ) ); }`,
+  }), -2, -8));
+  far.name = 'TreeShadows';
+  far.frustumCulled = false;
+  far.renderOrder = -3;
+  const cast = (shade) => {
+    const parts = [0, 1].map(() => ({ pos: [], uv: [], idx: [] }));
+    const [lx, lz] = [-SUN.x / SUN.y, -SUN.z / SUN.y];
+    const l = Math.hypot(lx, lz);
+    const [sx, sz] = [-lz / l, lx / l]; // across the shadow
+    for (const [x, y, z, h, which, turned] of list) {
+      const inside = shade.has(x, z) || shade.has(x + lx * h, z + lz * h);
+      const p = parts[inside ? 0 : 1];
+      const first = p.pos.length / 3;
+      const steps = inside ? 3 : 2;
+      const half = (h * WIDE) / 2;
+      for (let k = 0; k <= steps; k++) {
+        const up = (k / steps) * h;
+        let [px, pz, gy] = [x + lx * up, z + lz * up, y];
+        for (let q = 0; q < 2 && k; q++) {
+          gy = country(track, px, pz).y;
+          const f = Math.max(0, y + up - gy);
+          [px, pz] = [px + (x + lx * f - px) * 0.8, pz + (z + lz * f - pz) * 0.8];
+        }
+        for (const e of [-1, 1]) {
+          p.pos.push(px + sx * half * e, gy + 0.12, pz + sz * half * e);
+          p.uv.push(((which % 4) + 0.5 + 0.49 * e * turned) / 4, (Math.floor(which / 4) + 1 - (k / steps) * 0.99) / 2);
+        }
+        if (k) {
+          const i = first + k * 2;
+          p.idx.push(i - 2, i - 1, i, i - 1, i + 1, i);
+        }
+      }
+    }
+    const [near, away] = parts.map(({ pos, uv, idx }) => {
+      const q = new THREE.BufferGeometry();
+      q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      q.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      q.setIndex(idx);
+      return q;
+    });
+    far.geometry.dispose();
+    far.geometry = away;
+    return near;
+  };
+  return { mesh, far, cast, leaves };
+}

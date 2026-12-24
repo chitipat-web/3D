@@ -81,8 +81,8 @@ export function asphalt(size, tone = 100) {
   const grain = Float32Array.from({ length: size * size }, rnd);
   const [c, g] = paint(size, (i) => {
     // pale and dark stones in the binder
-    const stone = grain[i] > 0.93 ? 26 : grain[i] < 0.1 ? -20 : 0;
-    const v = tone + (n[i] - 0.5) * 16 + (fine[i] - 0.5) * 36 + (grain[i] - 0.5) * 22 + stone;
+    const stone = grain[i] > 0.95 ? 9 : grain[i] < 0.07 ? -8 : 0;
+    const v = tone + (n[i] - 0.5) * 22 + (fine[i] - 0.5) * 13 + (grain[i] - 0.5) * 7 + stone;
     return [v, v * 0.995, v * 0.985];
   });
   const px = size / 12;
@@ -104,13 +104,51 @@ export function asphalt(size, tone = 100) {
       for (let k = 0; k < 420; k++) g.fillRect(size / 2 + s * 5.72 * px + span(-0.075, 0.06) * px, rnd() * size, span(0.6, 2), span(1, 5));
     }
   }
-  const [bc] = paint(size, (i) => {
-    const v = 128 + (grain[i] - 0.5) * 120 + (fine[i] - 0.5) * 150;
-    return [v, v, v];
-  });
-  const bump = texture(bc, { aniso: 8 });
-  bump.colorSpace = THREE.NoColorSpace;
-  return { road: { map: texture(c, { aniso: 16 }), bumpMap: bump }, plain: { map: texture(pc), bumpMap: bump } };
+  return { road: { map: texture(c, { aniso: 16 }) }, plain: { map: texture(pc) } };
+}
+
+// Crushed stone in its binder, from close by: which way each stone faces (red
+// and green), how pale it is (blue), and how rough (alpha). Repeats.
+export function grit(S = 512) {
+  const high = new Float32Array(S * S);
+  const pale = new Float32Array(S * S).fill(0.3);
+  const rough = new Float32Array(S * S).fill(0.9);
+  for (let k = 0; k < 15000; k++) {
+    const r = 2.1 + 5.4 * rnd() ** 2.2;
+    const [cx, cy] = [rnd() * S, rnd() * S];
+    const [q, turn] = [span(0.6, 1), rnd() * 3.1];
+    const [ca, sa] = [Math.cos(turn), Math.sin(turn)];
+    const top = span(0.45, 1);
+    const tone = span(0.3, 0.72) + (rnd() < 0.05 ? 0.25 : 0);
+    const gloss = span(0.25, 0.9);
+    const [tx, ty] = [span(-0.35, 0.35), span(-0.35, 0.35)]; // its face is not level
+    for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) {
+      const [dx, dy] = [x - cx, y - cy];
+      const d = Math.hypot(dx * ca + dy * sa, (dy * ca - dx * sa) / q) / r;
+      if (d > 1) continue;
+      const i = ((y + S) % S) * S + ((x + S) % S);
+      const h = top * (1 - d ** 5) + (dx * tx + dy * ty) / r * 0.3;
+      if (h < high[i]) continue;
+      high[i] = h;
+      pale[i] = tone * (1 - 0.45 * d ** 6);
+      rough[i] = gloss;
+    }
+  }
+  const data = new Uint8Array(S * S * 4);
+  for (let y = 0, i = 0; y < S; y++) for (let x = 0; x < S; x++, i++) {
+    const nx = high[y * S + ((x + S - 1) % S)] - high[y * S + ((x + 1) % S)];
+    const ny = high[((y + S - 1) % S) * S + x] - high[((y + 1) % S) * S + x];
+    const byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
+    data.set([byte(0.5 + nx * 0.42), byte(0.5 + ny * 0.42), byte(pale[i]), byte(rough[i])], i * 4);
+  }
+  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
 }
 
 // Rubber laid down on the racing line: streaks that thin out to both sides.
@@ -135,23 +173,29 @@ export function rubber() {
   return t;
 }
 
+// short mown grass, blade by blade: dark between them, pale ones on top
 export function grass(size) {
-  const n = noiseTile(size, 6, 6, 0.62);
-  const m = noiseTile(size, 4, 3);
+  const n = noiseTile(size, 5, 6, 0.62);
+  const m = noiseTile(size, 3, 4);
   const [c, g] = paint(size, (i) => {
-    const v = 0.9 + (n[i] - 0.5) * 0.42 + (rnd() - 0.5) * 0.2;
-    const dry = Math.max(0, m[i] - 0.45) * 0.9;
-    return [(96 + dry * 60) * v, (122 + dry * 22) * v, (62 + dry * 22) * v];
+    const v = 0.76 + (n[i] - 0.5) * 0.42 + (rnd() - 0.5) * 0.16;
+    const dry = Math.max(0, m[i] - 0.5) * 0.8;
+    return [(84 + dry * 52) * v, (112 + dry * 14) * v, (50 + dry * 20) * v];
   });
-  for (let k = 0; k < size * 9; k++) {
+  g.lineCap = 'round';
+  const blades = size * 34;
+  for (let k = 0; k < blades; k++) {
     const x = rnd() * size;
     const y = rnd() * size;
-    const l = span(0.35, 1);
-    g.strokeStyle = `rgba(${Math.round(70 + 74 * l)},${Math.round(92 + 72 * l)},${Math.round(42 + 40 * l)},.4)`;
-    g.lineWidth = 1;
+    const i = Math.floor(y) * size + Math.floor(x);
+    const l = 0.52 + 0.62 * (k / blades) * span(0.75, 1.2) + (n[i] - 0.5) * 0.5;
+    const dry = rnd() < 0.05 + 0.5 * Math.max(0, m[i] - 0.5) ? 1 : 0;
+    g.strokeStyle = `rgba(${Math.round((92 + 54 * dry) * l)},${Math.round((124 + 10 * dry) * l)},${Math.round((54 + 26 * dry) * l)},.66)`;
+    g.lineWidth = span(0.7, 1.5) * (size / 1024);
+    const [a, q] = [rnd() * Math.PI * 2, span(4, 11) * (size / 1024)];
     g.beginPath();
     g.moveTo(x, y);
-    g.lineTo(x + span(-3, 3), y - span(2, 6));
+    g.quadraticCurveTo(x + Math.cos(a) * q * 0.6, y + Math.sin(a) * q * 0.6, x + Math.cos(a + 0.5) * q, y + Math.sin(a + 0.5) * q);
     g.stroke();
   }
   return texture(c);
@@ -391,77 +435,6 @@ export function garage() {
     g.fillRect(bx - 26, 204, 54, 22);
   });
   return texture(c);
-}
-
-// A tree painted leaf by leaf, dark ones behind and lit ones in front.
-// Returned as a data texture so the clear pixels can keep a green colour and
-// the mip levels get no dark fringe.
-// kind: 0 broad, 1 tall, 2 conifer, 3 bush
-export function tree(kind) {
-  const W = 384;
-  const H = 512;
-  const [c, g] = canvas(W, H);
-  g.strokeStyle = '#4a3d31';
-  g.lineCap = 'round';
-  const limb = (x, y, a, l, w) => {
-    const x2 = x + Math.cos(a) * l;
-    const y2 = y - Math.sin(a) * l;
-    g.lineWidth = w;
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x2, y2);
-    g.stroke();
-    if (w > 2.4) for (const s of [-1, 1]) limb(x2, y2, a + s * span(0.25, 0.65), l * span(0.6, 0.85), w * 0.62);
-  };
-  if (kind < 3) limb(W / 2, H, Math.PI / 2, H * 0.24, kind === 2 ? 9 : 13);
-  const tint = [[0.92, 0.93, 1.12], [1.05, 0.97, 1.02], [0.76, 0.86, 1.06], [0.98, 0.98, 0.98]][kind];
-  const blobs = [];
-  const count = kind === 2 ? 60 : 44;
-  for (let k = 0; k < count; k++) {
-    if (kind === 2) {
-      // conifer: tiers that narrow to the top
-      const t = k / count;
-      const half = (1 - t) ** 0.85 * W * 0.33 + 6;
-      blobs.push([W / 2 + span(-1, 1) * half, H * 0.86 - t * H * 0.82, 16 + (1 - t) * 26, 9 + (1 - t) * 10]);
-    } else {
-      const a = rnd() * Math.PI * 2;
-      const r = Math.sqrt(rnd());
-      const [rx, ry, cy] = [[0.38, 0.28, 0.35], [0.3, 0.33, 0.37], , [0.38, 0.36, 0.56]][kind];
-      blobs.push([W / 2 + Math.cos(a) * r * rx * W, H * cy + Math.sin(a) * r * ry * H, span(30, 52), span(24, 40)]);
-    }
-  }
-  for (let pass = 0; pass < 3; pass++) for (const [bx, by, rx, ry] of blobs) {
-    for (let k = 0; k < (kind === 2 ? 42 : 70); k++) {
-      const a = rnd() * Math.PI * 2;
-      const r = Math.sqrt(rnd()) * (1 - pass * 0.13);
-      const dx = Math.cos(a) * r;
-      const dy = Math.sin(a) * r;
-      // light from the upper left
-      const lit = 0.34 + pass * 0.2 + (-dy * 0.24 - dx * 0.13) + (0.55 - by / H) * 0.32 + span(-0.1, 0.1);
-      const v = Math.max(0.16, Math.min(1.15, lit));
-      g.fillStyle = `rgb(${Math.round(112 * v * tint[0])},${Math.round(142 * v * tint[1])},${Math.round(58 * v * tint[2])})`;
-      g.beginPath();
-      g.ellipse(bx + dx * rx, by + dy * ry, span(2, 5.4), span(1.4, 3.2), rnd() * 3, 0, 7);
-      g.fill();
-    }
-  }
-  const im = g.getImageData(0, 0, W, H).data;
-  const data = new Uint8Array(W * H * 4);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = (y * W + x) * 4;
-    const j = ((H - 1 - y) * W + x) * 4;
-    const a = im[i + 3];
-    if (a > 40) data.set([im[i], im[i + 1], im[i + 2], a], j);
-    else data.set([58 * tint[0], 74 * tint[1], 32 * tint[2], a], j);
-  }
-  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.generateMipmaps = true;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.magFilter = THREE.LinearFilter;
-  t.anisotropy = 4;
-  t.needsUpdate = true;
-  return t;
 }
 
 // a row of people sitting; now and then an empty seat

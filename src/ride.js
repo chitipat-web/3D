@@ -9,7 +9,10 @@ import { Ghost } from './ghost.js';
 import { LightBike, ready } from './ride-light.js';
 import { Effects } from './ride-effects.js';
 import { Tumble } from './rider-fall.js';
-import { createWorld, createSky, outdoorEnvironment, SUN, FOG } from './ride-world.js';
+import { createWorld } from './ride-world.js';
+import { LOOKS, SUN, air, createSky, loadSky, outdoorEnvironment, setLook } from './ride-air.js';
+import { Shade } from './ride-shade.js';
+import { loadTrees } from './ride-trees.js';
 import { chainLinks, CHAIN_RR } from './frame.js';
 import { Film, act, actor, fallCamera, onAir, placeCameras } from './replay.js';
 import { ReplayBar } from './replay-bar.js';
@@ -27,6 +30,7 @@ const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Con
 const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
 const LAPS = 'zx6r-ride-laps-4'; // best laps, one for each mode and set of accessories
 const MODE = 'zx6r-ride-mode'; // 'real' or 'easy'
+const LIGHT = 'zx6r-ride-light'; // one of LOOKS
 // Records from before the circuit was rebuilt, from before it had hills, and
 // from before the engine and brakes were fitted to road tests: only shown, not
 // raced against. Oldest first.
@@ -128,7 +132,10 @@ export class Ride {
     this.laps = {}; // 'mode|set-up' -> { t: seconds, s: times along the lap, o: line, lead }
     this.old = {}; // 'mode|set-up' or set-up -> seconds, on the bike and track of before
     this.sim.real = true;
+    this.look = 'evening';
     try {
+      const look = localStorage.getItem(LIGHT);
+      if (LOOKS[look]) this.look = look;
       const saved = JSON.parse(localStorage.getItem(LAPS));
       if (saved && typeof saved === 'object') for (const [k, v] of Object.entries(saved)) if (v && v.t > 0) this.laps[k] = { t: +v.t, s: Array.isArray(v.s) ? v.s : null, o: Array.isArray(v.o) ? v.o : null, lead: +v.lead || 0 };
       this.sim.real = localStorage.getItem(MODE) !== 'easy';
@@ -151,9 +158,11 @@ export class Ride {
     const { scene, bike } = this;
     this.ghost = new Ghost(bike, this.hooks.kit, { small: this.small });
     this.world = createWorld(this.track, { small: this.small });
+    this.casts = new Shade(this.renderer, this.track, this.world, { small: this.small });
     this.sky = createSky();
     this.sky.scale.setScalar(3400);
-    this.env = outdoorEnvironment(this.renderer);
+    this.envs = {};
+    this.#light();
     this.rig = new THREE.Group();
     this.rig.name = 'RideRig';
     this.tip = new THREE.Group(); // over one wheel
@@ -371,7 +380,7 @@ export class Ride {
     tell(0.04);
     cover.hidden = false;
     document.documentElement.classList.add('loading-ride');
-    await Promise.all([paint(), ready()]);
+    await Promise.all([paint(), ready(), loadSky(), loadTrees()]);
     this.hooks.onEnter();
     this.#build();
     tell(0.45);
@@ -435,6 +444,7 @@ export class Ride {
     this.sim.auto = false;
     this.#grid();
     this.setAids(this.sim.aids);
+    this.#put('#ride-light-name', LOOKS[this.look].name);
     this.orbit = { yaw: 0, pitch: 0, zoom: 1, idle: 9 };
     this.keys.clear();
     this.keyTurn = 0;
@@ -478,6 +488,10 @@ export class Ride {
     this.sunTarget.updateMatrixWorld();
     this.lights.key.position.copy(this.saved.shadow);
     this.lights.key.color.set(0xffffff);
+    this.lights.hemi.color.set(0xffffff);
+    this.lights.hemi.groundColor.set(0x404040);
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1;
     this.lights.fill.visible = true;
     camera.near = this.saved.near;
     camera.far = this.saved.far;
@@ -488,18 +502,44 @@ export class Ride {
     this.hooks.onExit();
   }
 
+  // Evening or midday: sky, reflections, and the shade of everything.
+  #light() {
+    setLook(LOOKS[this.look]);
+    this.envs[this.look] ??= outdoorEnvironment(this.renderer);
+    const { trees } = this.world.userData;
+    const casts = trees.cast(this.casts);
+    this.casts.draw(casts, trees.leaves);
+    casts.dispose();
+  }
+
+  setLight(look) {
+    if (!LOOKS[look] || look === this.look) return;
+    this.look = look;
+    this.#light();
+    this.applyLook();
+    this.#put('#ride-light-name', LOOKS[look].name);
+    try {
+      localStorage.setItem(LIGHT, look);
+    } catch {}
+  }
+
   // daylight instead of the studio (also after a theme change)
   applyLook() {
     const { scene, lights } = this;
     scene.background = null;
-    scene.fog = new THREE.Fog(FOG.color, FOG.near, FOG.far);
-    scene.environment = this.env;
+    const look = LOOKS[this.look];
+    scene.fog = new THREE.FogExp2(look.haze, look.thin * 0.7); // for the few things without the sun in their haze
+    scene.environment = this.envs[this.look];
     scene.environmentRotation.set(0, 0, 0);
-    scene.environmentIntensity = 1.05;
-    lights.key.intensity = 5.6;
-    lights.key.color.set('#fff1dc');
+    scene.environmentIntensity = look.env;
+    lights.key.intensity = look.power;
+    lights.key.color.copy(look.key);
     lights.fill.visible = false; // every lamp costs time in every pixel, also when dark
-    lights.hemi.intensity = 0.55;
+    lights.hemi.intensity = look.hemi;
+    lights.hemi.color.set(look.above);
+    lights.hemi.groundColor.set(look.below);
+    this.renderer.toneMapping = THREE.CustomToneMapping; // see ride-air.js
+    this.renderer.toneMappingExposure = look.exposure;
   }
 
   // ---------------------------------------------------------------- controls
@@ -625,6 +665,7 @@ export class Ride {
     button('#ride-back', () => this.back());
     button('#ride-mode', () => this.setMode(!this.sim.real));
     button('#ride-aids', () => this.setAids(!this.sim.aids));
+    button('#ride-light', () => { const all = Object.keys(LOOKS); this.setLight(all[(all.indexOf(this.look) + 1) % all.length]); });
     button('#ride-ghost', () => this.nextGhost());
     button('#ride-mute', () => {
       this.engine.muted = !this.engine.muted;
@@ -1012,6 +1053,13 @@ export class Ride {
     this.sunTarget.position.set(sim.x, sim.road.y + 0.5, sim.z);
     if (this.tumble) this.sunTarget.position.lerp(tmp.copy(this.tumble.pos).setY(this.#ground(this.tumble.pos.x, this.tumble.pos.z) + 0.5), 0.5);
     this.lights.key.position.copy(this.sunTarget.position).addScaledVector(SUN, 7.5);
+    // into the shade of a tree and out again
+    const { x, z } = this.sunTarget.position;
+    const [ax, az] = [Math.cos(sim.yaw) * 0.6, -Math.sin(sim.yaw) * 0.6];
+    const lit = (this.casts.at(x - ax, z - az) + this.casts.at(x, z) + this.casts.at(x + ax, z + az)) / 3;
+    this.lit = 0.13 + 0.87 * lit;
+    this.lights.key.intensity = LOOKS[this.look].power * this.lit;
+    air.airFix.value = 1 / this.lit;
     // tail light brightens under braking
     this.M.ledRed.emissiveIntensity = sim.brk > 0.05 ? 9 : 3;
     // instruments: often enough to read, without repainting every frame
