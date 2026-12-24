@@ -1,7 +1,7 @@
 PRODUCT_NAME = $(TARGET_NAME)
 PRODUCT_BUNDLE_IDENTIFIER = io.github.chitipatweb.zx6r
-MARKETING_VERSION = 35
-CURRENT_PROJECT_VERSION = 35
+MARKETING_VERSION = 36
+CURRENT_PROJECT_VERSION = 36
 SDKROOT = iphoneos
 SUPPORTED_PLATFORMS = iphoneos iphonesimulator
 IPHONEOS_DEPLOYMENT_TARGET = 15.0
@@ -21,6 +21,6 @@ INFOPLIST_KEY_UIRequiresFullScreen = YES
 INFOPLIST_KEY_UIStatusBarHidden = YES
 INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
-INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = เก็บภาพรถที่คุณบันทึกลงในอัลบั้มรูป
+INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = เก็บภาพและวิดีโอที่คุณบันทึกลงในอัลบั้มรูป
 INFOPLIST_KEY_NSCameraUsageDescription = ใช้กล้องเพื่อวางรถขนาดจริงในห้องด้วย AR
 INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO

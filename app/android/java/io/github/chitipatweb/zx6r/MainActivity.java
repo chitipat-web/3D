@@ -2,6 +2,7 @@ package io.github.chitipatweb.zx6r;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
@@ -226,6 +227,7 @@ public class MainActivity extends Activity {
     private class Bridge {
         private OutputStream out;
         private Uri at;
+        private String kind;
 
         @JavascriptInterface
         public void awake(boolean on) {
@@ -239,6 +241,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public synchronized boolean save(String name, String type) {
             String plain = name.replaceAll("[^A-Za-z0-9._-]", "_");
+            kind = type;
             try {
                 if (Build.VERSION.SDK_INT >= 29) {
                     ContentValues v = new ContentValues();
@@ -246,8 +249,9 @@ public class MainActivity extends Activity {
                     v.put(MediaStore.MediaColumns.MIME_TYPE, type);
                     v.put(MediaStore.MediaColumns.IS_PENDING, 1);
                     boolean picture = type.startsWith("image/");
-                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, picture ? Environment.DIRECTORY_PICTURES + "/ZX-6R" : Environment.DIRECTORY_DOWNLOADS);
-                    at = getContentResolver().insert(picture ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    boolean film = type.startsWith("video/");
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, picture ? Environment.DIRECTORY_PICTURES + "/ZX-6R" : film ? Environment.DIRECTORY_MOVIES + "/ZX-6R" : Environment.DIRECTORY_DOWNLOADS);
+                    at = getContentResolver().insert(picture ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : film ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                     out = at == null ? null : getContentResolver().openOutputStream(at);
                 } else { // the app's own folder needs no permission
                     File f = new File(getExternalFilesDir(null), plain);
@@ -291,8 +295,24 @@ public class MainActivity extends Activity {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.IS_PENDING, 0);
             getContentResolver().update(at, v, null, null);
-            String type = getContentResolver().getType(at);
-            return type != null && type.startsWith("image/") ? "Pictures/ZX-6R" : "Download";
+            return kind.startsWith("image/") ? "Pictures/ZX-6R" : kind.startsWith("video/") ? "Movies/ZX-6R" : "Download";
+        }
+
+        /** Hands the file kept last to another app; the phone asks which. */
+        @JavascriptInterface
+        public synchronized boolean share() {
+            if (at == null || Build.VERSION.SDK_INT < 29) return false; // a file of our own folder stays there
+            Intent send = new Intent(Intent.ACTION_SEND).setType(kind).putExtra(Intent.EXTRA_STREAM, at).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(ClipData.newRawUri(null, at)); // so that the chosen app may read it
+            Intent ask = Intent.createChooser(send, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            runOnUiThread(() -> {
+                try {
+                    startActivity(ask);
+                } catch (RuntimeException e) {
+                    // nothing here can take it
+                }
+            });
+            return true;
         }
     }
 }

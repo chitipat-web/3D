@@ -160,6 +160,7 @@ export class EngineSound {
     comp.attack.value = 0.002;
     comp.release.value = 0.12;
     const out = gain(0.82); // bangs slip past the compressor: leave them room
+    this.out = out;
     comp.connect(out).connect(ctx.destination);
     master.connect(filterChain(filter('highpass', 28), comp));
     // the studio, or the open air by the track
@@ -200,11 +201,15 @@ export class EngineSound {
     this.place();
   }
 
+  get now() {
+    return this.ctx.currentTime;
+  }
+
   // Where the listener stands. Each of exhaust, intake and machine:
   // { d: metres away, pan: -1 left .. 1 right, tone: low-pass in Hz }.
   place(ex = { d: 2.6, pan: -0.25 }, into = { d: 2.6, pan: 0.2 }, mech = { d: 2.4, pan: 0 }, { outdoor = false, helmet = false } = {}) {
     if (!this.ears) return;
-    const t = this.ctx.currentTime;
+    const t = this.now;
     this.helmet = helmet;
     // the intake is the quieter one but the rider sits right above it
     const base = [1, 2.4, 1.5];
@@ -239,7 +244,7 @@ export class EngineSound {
     q.open = this.open ? 1 : 0;
     this.rpm = q.rpm;
     if (!this.master) return this.rpm;
-    const t = this.ctx.currentTime;
+    const t = this.now;
     this.send({ ...q });
     const air = this.drive && !this.muted ? Math.min(1, this.drive.speed / 72) : 0;
     const gust = 1 + 0.22 * Math.sin(t * 1.7) * Math.sin(t * 0.61 + 1) + 0.12 * Math.sin(t * 5.3);
@@ -261,3 +266,50 @@ const filterChain = (a, b) => {
   a.connect(b);
   return a;
 };
+
+// The same sound for a video: worked out instead of played, so that it keeps
+// step with the pictures however long each of them takes.
+export class SoundTake extends EngineSound {
+  constructor(like, seconds) {
+    super();
+    this.ctx = new OfflineAudioContext(2, Math.ceil(seconds * 48000), 48000);
+    this.open = like.open;
+    this.running = true;
+    this.revs.state = 'run';
+    this.at = 0; // seconds worked out so far
+    this.ready = this.build(this.ctx);
+  }
+
+  get now() {
+    return this.at;
+  }
+
+  async source(ctx) {
+    this.dsp = new (makeEngineDSP())(ctx.sampleRate);
+    this.tape = ctx.createBuffer(3, ctx.length, ctx.sampleRate);
+    this.tracks = [0, 1, 2].map((c) => this.tape.getChannelData(c));
+    this.player = ctx.createBufferSource();
+    this.send = (q) => this.dsp.set(q);
+    return this.player;
+  }
+
+  update(dt) {
+    super.update(dt);
+    const { sampleRate, length } = this.ctx;
+    // the pipes are full of sound when it begins
+    if (!this.at) this.dsp.process([0, 1, 2].map(() => new Float32Array(sampleRate / 4)), sampleRate / 4);
+    const from = Math.min(length, Math.round(this.at * sampleRate));
+    this.at += dt;
+    const to = Math.min(length, Math.round(this.at * sampleRate));
+    if (to > from) this.dsp.process(this.tracks.map((q) => q.subarray(from, to)), to - from);
+    return this.rpm;
+  }
+
+  // both ears, as an AudioBuffer; only the first `at` seconds count
+  finish() {
+    this.player.buffer = this.tape;
+    this.player.start();
+    this.out.gain.setTargetAtTime(0, Math.max(0, this.at - 0.2), 0.05);
+    return this.ctx.startRendering();
+  }
+}

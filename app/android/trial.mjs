@@ -108,6 +108,10 @@ try {
 
   const files = await tryFor('the picture on the phone', () => /\d{5,} .*\.png/.exec(adb('shell', 'ls', '-l', '/sdcard/Pictures/ZX-6R/ /sdcard/Android/data/' + APP + '/files/ 2>/dev/null || true'))?.[0], 20);
   ok(true, 'the picture is on the phone: ' + files);
+  if (await run('!!window.__film')) {
+    const film = await tryFor('the video on the phone', () => /\d{4,} .*\.(mp4|mov)/.exec(adb('shell', 'ls', '-l', '/sdcard/Movies/ZX-6R/ /sdcard/Android/data/' + APP + '/files/ 2>/dev/null || true'))?.[0], 20);
+    ok(true, 'the video is on the phone: ' + film);
+  }
 
   // the buttons next: few pixels now, or a key press waits behind the drawing
   await run('window.__viewer.setQuality(0); window.__viewer.renderer.setPixelRatio(0.25)');

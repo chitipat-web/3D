@@ -815,6 +815,7 @@ export class Ride {
   // back to riding, just where it was left
   unwatch() {
     if (!this.show) return;
+    this.bar.clip?.close();
     const { sim, show } = this;
     this.filmView = this.view;
     this.#upright(true);

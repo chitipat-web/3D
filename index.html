@@ -366,9 +366,9 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 /* a replay: like television, with only the speed on top, and a bar that fades away */
 #ride-watch svg { width: 11px; height: 11px; margin-right: 5px; }
 #ride #ride-watch { background: var(--fg); border-color: var(--fg); color: #14181b; font-weight: 600; }
-#film, #film-tag { display: none; }
+#film, #film-tag, #clip { display: none; }
 #ride-count { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); margin: 0; font: italic 800 96px/1 var(--font-display); text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6); }
-.replaying #ride > :not(.ride-dash):not(#film):not(#film-tag):not(#ride-fade) { display: none !important; }
+.replaying #ride > :not(.ride-dash):not(#film):not(#film-tag):not(#clip):not(#ride-fade) { display: none !important; }
 .replaying #film-tag {
   display: block; position: absolute; left: var(--side); top: var(--top); margin: 0; padding: 6px 12px; border-radius: 6px;
   background: #d8322a; color: #fff; font: 600 13.5px/1.3 var(--font-body);
@@ -397,6 +397,36 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 #film-marks .fall { width: 6px; margin-left: -3px; border-radius: 50%; background: #ff5a4f; }
 .replaying .ride-dash { bottom: calc(var(--bottom) + 68px); }
 .replaying .ride-dash #ride-near { display: none; }
+#film-video { gap: 7px; }
+#film-video svg { width: 17px; height: 17px; fill: currentColor; }
+/* making a video of it: a window above the bar, then the picture alone */
+.clipping .ride-dash, .clipping #film-tag, .clipping #film-video { display: none !important; }
+.clipping #clip {
+  display: block; position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 68px); pointer-events: auto;
+  width: max-content; max-width: calc(100vw - 2 * var(--side)); box-sizing: border-box; padding: 14px 16px; background: rgba(16, 20, 24, 0.9); border: 1px solid var(--line); border-radius: 14px;
+}
+#clip p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
+#clip .clip-head b { font: 600 17px/1.4 var(--font-body); color: var(--fg); margin-right: 6px; }
+#clip-from { font-variant-numeric: tabular-nums; }
+#clip button { min-height: 38px; justify-content: center; white-space: nowrap; }
+.clip-row { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 10px 0 8px; }
+.clip-set { display: flex; gap: 6px; }
+#clip .clip-note { font-size: 12.5px; }
+.clip-end { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#ride #clip-go, #ride #clip-share, #ride #clip-share[hidden] + #clip-keep { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; padding-left: 20px; padding-right: 20px; }
+#ride #clip-go:disabled { opacity: 0.4; }
+#clip-said:not(:empty) { margin-top: 10px !important; color: var(--fg) !important; max-width: 420px; }
+.clip-ask, .clip-run, .clip-done { display: none; }
+#clip[data-step="ask"] .clip-ask { display: block; }
+#clip[data-step="run"] .clip-run, #clip[data-step="done"] .clip-done { display: flex; align-items: center; gap: 14px; }
+#clip-doing { min-width: 13.5em; font-variant-numeric: tabular-nums; color: var(--fg) !important; }
+.clip-line { flex: 1 1 160px; min-width: 60px; height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, 0.2); }
+.clip-line i { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); }
+#clip-video { flex: none; width: auto; height: auto; max-width: min(46vw, 460px); max-height: min(calc(100vh - 150px), 420px); border-radius: 8px; background: #000; }
+#clip[data-step="done"] { bottom: 50% !important; transform: translate(-50%, 50%) !important; }
+.filming #film, .clipping #clip[data-step="done"] ~ #film { display: none; }
+.filming #stage { background: #000; }
+.filming #stage canvas { object-fit: contain; }
 #ride-hint {
   position: absolute; left: var(--side); bottom: var(--bottom); margin: 0; width: max-content; max-width: calc(100vw - 40px);
   box-sizing: border-box; padding: 9px 15px; border-radius: 12px; background: var(--chip); border: 1px solid var(--line);
@@ -431,9 +461,14 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .replaying #film { flex-wrap: wrap; }
   #film .film-line { order: -2; flex-basis: calc(100% - 118px); }
   #film-time { order: -1; }
-  #film-cam .pre { display: none; }
+  #film-cam .pre, #film-video span { display: none; }
+  .replaying #film { gap: 8px 7px; }
   #film-close { margin-left: auto; }
   .replaying .ride-dash { bottom: calc(var(--bottom) + 118px); }
+  .clipping #clip { bottom: calc(var(--bottom) + 118px); width: calc(100vw - 2 * var(--side)); }
+  .clipping #clip[data-step="run"] { bottom: var(--bottom); }
+  #clip[data-step="done"] .clip-done { flex-direction: column; align-items: stretch; }
+  #clip-video { max-width: 100%; max-height: calc(100vh - 330px); align-self: center; }
   #ride-hint { top: calc(var(--top) + 216px); }
 }
 /* on phones the grip bars share a line, the lamps show above the dash while they work, and the settings fold into a menu */
@@ -685,12 +720,39 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   <div id="ride-fade" aria-hidden="true"></div>
   <p id="ride-count" aria-live="assertive"></p>
   <p id="film-tag">รีเพลย์</p>
+  <div id="clip" role="dialog" aria-label="บันทึกเป็นวิดีโอ" hidden>
+    <div class="clip-ask">
+      <p class="clip-head"><b>บันทึกเป็นวิดีโอ</b> <span id="clip-from"></span></p>
+      <div class="clip-row">
+        <div class="clip-set" role="group" aria-label="ความยาว"><button type="button" data-clip-s="10">10 วิ</button><button type="button" data-clip-s="20">20 วิ</button><button type="button" data-clip-s="30">30 วิ</button><button type="button" data-clip-s="60">1 นาที</button></div>
+        <div class="clip-set" role="group" aria-label="ทรงของภาพ"><button type="button" data-clip-tall="0">แนวนอน</button><button type="button" data-clip-tall="1">แนวตั้ง</button></div>
+        <div class="clip-set"><button type="button" id="clip-labels">ตัวเลขความเร็ว</button></div>
+      </div>
+      <p class="clip-note">ลากแถบเวลาหรือเปลี่ยนกล้องก่อนเริ่มได้ ระหว่างถ่ายให้เปิดหน้านี้ค้างไว้</p>
+      <div class="clip-end"><button type="button" id="clip-go">เริ่มถ่าย</button><button type="button" class="clip-shut">ยกเลิก</button></div>
+    </div>
+    <div class="clip-run">
+      <p id="clip-doing" role="status"></p>
+      <i class="clip-line"><i id="clip-bar"></i></i>
+      <button type="button" id="clip-stop">ยกเลิก</button>
+    </div>
+    <div class="clip-done">
+      <video id="clip-video" controls playsinline loop></video>
+      <div>
+        <p class="clip-head"><b>วิดีโอพร้อมแล้ว</b></p>
+        <p id="clip-about"></p>
+        <div class="clip-end"><button type="button" id="clip-share">แชร์</button><button type="button" id="clip-keep">ดาวน์โหลด</button><button type="button" class="clip-shut">ปิด</button></div>
+      </div>
+    </div>
+    <p id="clip-said" role="status"></p>
+  </div>
   <div id="film" role="group" aria-label="รีเพลย์" hidden>
     <button type="button" id="film-play" aria-label="หยุดชั่วคราว"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="go" d="M4 2.2v11.6L13.6 8z"/><path class="stop" d="M3.6 2.4h3v11.2h-3zM9.4 2.4h3v11.2h-3z"/></svg></button>
     <div class="film-line"><input type="range" id="film-at" min="0" max="2000" value="0" aria-label="ช่วงเวลาในรีเพลย์"><span id="film-marks" aria-hidden="true"></span></div>
     <span id="film-time"></span>
     <button type="button" id="film-rate" title="ความเร็วของภาพ">1×</button>
     <button type="button" id="film-cam"><span class="pre">กล้อง:&nbsp;</span><span class="cam-name"></span></button>
+    <button type="button" id="film-video" data-save aria-label="บันทึกเป็นวิดีโอ"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h8.6a1 1 0 0 1 1 1v1.9l3.4-2.2v7.6l-3.4-2.2v1.9a1 1 0 0 1-1 1H1.5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z"/></svg><span>วิดีโอ</span></button>
     <button type="button" id="film-close">กลับไปขี่</button>
   </div>
   <div class="ride-pedals"><button type="button" class="pedal" id="ride-brake">เบรก</button><button type="button" class="pedal" id="ride-gas">คันเร่ง</button></div>

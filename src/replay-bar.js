@@ -89,6 +89,7 @@ export class ReplayBar {
 
   // true if the key was for the replay
   key(e) {
+    if (this.clip?.key(e)) return true;
     const { ride } = this;
     const { show } = ride;
     const skip = { ArrowLeft: -SKIP, ArrowRight: SKIP }[e.code];
@@ -107,7 +108,7 @@ export class ReplayBar {
       this.shown[key] = value;
       to(value);
     };
-    this.idle = show.playing ? this.idle + dt : 0;
+    this.idle = show.playing && !this.clip?.step ? this.idle + dt : 0;
     this.quiet = this.idle >= QUIET;
     set('quiet', this.quiet, (q) => this.el.classList.toggle('quiet', q));
     set('playing', show.playing, (p) => {

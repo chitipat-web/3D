@@ -11,16 +11,20 @@ xcrun simctl install booted "$app"
 [ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext;"
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1};
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
-seen=""; end=$((SECONDS + ${PATIENCE:-900}))
+shoot() { # says why when it cannot
+  xcrun simctl io booted screenshot "$out/$1.png" > "$out/shot.txt" 2>&1 && return
+  { echo "no picture of $1:"; cat "$out/shot.txt"; [ -e "$out/screens.txt" ] || xcrun simctl io booted enumerate | tee "$out/screens.txt" | head -60; } >> "$out/pictures.txt" 2>&1
+}
+seen=""; end=$((SECONDS + ${PATIENCE:-1200}))
 while [ $SECONDS -lt $end ]; do
   for step in $(grep -ao 'STEP [a-z]*' "$log" | cut -d' ' -f2); do
-    case " $seen " in *" $step "*) ;; *) xcrun simctl io booted screenshot "$out/$step.png" > /dev/null 2>&1; seen="$seen $step" ;; esac
+    case " $seen " in *" $step "*) ;; *) shoot "$step"; seen="$seen $step" ;; esac
   done
   grep -aq 'log END' "$log" && break
   sleep 0.5
 done
 cat "$log"
-xcrun simctl io booted screenshot "$out/end.png" > /dev/null 2>&1
+shoot end; cat "$out/pictures.txt" 2> /dev/null
 xcrun simctl spawn booted log show --last 20m --style compact --predicate 'process BEGINSWITH "com.apple.WebKit" OR process == "ZX6R"' > "$out/system.log" 2>&1 &
 reader=$!; for i in $(seq 90); do kill -0 $reader 2> /dev/null || break; sleep 1; done; kill $reader 2> /dev/null # it can go on for ever
 cp ~/Library/Logs/DiagnosticReports/*{WebKit,ZX6R}* "$out" 2> /dev/null

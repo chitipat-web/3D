@@ -16,6 +16,7 @@ import { LIVERY_FONTS } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
 import { Ride } from './ride.js';
 import { Pace, ladder } from './ride-pace.js';
+import { ClipPanel } from './clip-panel.js';
 import { Rider } from './rider.js';
 import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
@@ -565,7 +566,7 @@ const HEAR = [[-0.92, 0.58, 0.2], [0.72, 0.8, 0], [0.12, 0.45, 0.05]].map((p) =>
 const earAt = new THREE.Vector3();
 const earRight = new THREE.Vector3();
 const earFwd = new THREE.Vector3();
-function placeEars(rider) {
+function placeEars(rider, by = engine) {
   bike.updateWorldMatrix(true, false);
   earRight.setFromMatrixColumn(camera.matrixWorld, 0);
   earFwd.setFromMatrixColumn(bike.matrixWorld, 0).normalize();
@@ -579,7 +580,7 @@ function placeEars(rider) {
   s[0].tone = rider ? 2600 : 5200 + 12000 * Math.min(1, Math.max(0, 0.75 - s[0].ahead) / 1.2);
   s[1].tone = rider ? 5000 : 4000 + 7000 * Math.max(0, s[1].ahead);
   s[2].tone = rider ? 4200 : 16000;
-  engine.place(...s, { outdoor: !!(ride && ride.active), helmet: rider });
+  by.place(...s, { outdoor: !!(ride && ride.active), helmet: rider });
 }
 
 // ---------------------------------------------------------------- UI wiring
@@ -850,24 +851,26 @@ let canSave = true;
   }
 })();
 
-async function offer(filename, blob) {
+// Gives the file to whoever is looking; true once it is theirs.
+async function offer(filename, blob, tell = say) {
   if (phoneApp) {
     const where = await keepFile(filename, blob);
-    if (where !== 'share') say(where ? `บันทึกแล้วที่ ${where}/${filename}` : 'บันทึกไฟล์ไม่ได้ พื้นที่ในเครื่องอาจเต็ม');
-    return;
+    tell(where === 'share' ? '' : where ? `บันทึกแล้วที่ ${where}/${filename}` : 'บันทึกไฟล์ไม่ได้ พื้นที่ในเครื่องอาจเต็ม');
+    return !!where;
   }
   if (downloads) {
     try {
       await downloads.save({ filename, data: blob });
-      say('บันทึกไฟล์แล้ว');
+      tell('บันทึกไฟล์แล้ว');
+      return true;
     } catch (e) {
-      if (e && e.code === 'declined') say('ยกเลิกการบันทึก');
-      else if (e && e.code === 'rate_limited') say('มีหน้าต่างบันทึกเปิดอยู่ ลองอีกครั้งภายหลัง');
-      else say('บันทึกไฟล์ไม่ได้ในหน้านี้');
+      if (e && e.code === 'declined') tell('ยกเลิกการบันทึก');
+      else if (e && e.code === 'rate_limited') tell('มีหน้าต่างบันทึกเปิดอยู่ ลองอีกครั้งภายหลัง');
+      else tell('บันทึกไฟล์ไม่ได้ในหน้านี้');
     }
-    return;
+    return false;
   }
-  if (!canSave) return;
+  if (!canSave) return false;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;
@@ -876,8 +879,9 @@ async function offer(filename, blob) {
   setTimeout(() => {
     URL.revokeObjectURL(a.href);
     a.remove();
-  }, 1000);
-  say('เริ่มดาวน์โหลดแล้ว');
+  }, 60000); // a phone may ask first
+  tell('เริ่มดาวน์โหลดแล้ว');
+  return true;
 }
 
 function renderFrame() {
@@ -1124,6 +1128,7 @@ const WARM = 29; // a layer for what is being made ready
 // ---- sharpness while riding: by itself, or as chosen
 const PICTURES = { auto: 'อัตโนมัติ', smooth: 'ลื่นสุด', sharp: 'คมสุด' };
 let pace = null;
+let clip = null; // makes videos of the replay
 const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small });
 function savedPicture() {
   try {
@@ -1155,6 +1160,33 @@ function setRatio(r) {
 }
 
 renderer.domElement.addEventListener('webglcontextlost', () => engine.ctx?.suspend());
+
+// ---- a video of the replay: the picture gets the size of the video meanwhile
+function sizeTo(w, h) {
+  quality = small ? 0 : 1;
+  applyQuality();
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h, false);
+  composer.setPixelRatio(1);
+  composer.setSize(w, h);
+  gtao.setSize(Math.round(w * 0.75), Math.round(h * 0.75));
+  camera.aspect = w / h;
+}
+clip = new ClipPanel({
+  ride, engine, canvas: renderer.domElement, app: phoneApp, picky: !!window.claude,
+  save: (file, tell) => offer(file.name, file, tell),
+  stage: {
+    draw: renderFrame,
+    ears: (take) => placeEars(ride.view === 'rider', take),
+    size(w, h) {
+      if (w) sizeTo(w, h);
+      else if (ride.active) usePicture(pace.steps[pace.at]);
+    },
+    // having trouble to keep up as it is
+    light: () => pace.at > 0 && pace.at === pace.steps.length - 1,
+  },
+});
+ride.bar.clip = clip;
 
 // ---------------------------------------------------------------- loop
 // Some phones now and then hand over a canvas that stays empty whatever is drawn
@@ -1196,6 +1228,7 @@ function resize() {
   if (currentView) goTo(currentView, true);
 }
 new ResizeObserver(() => {
+  if (clip?.filming) return; // put right afterwards
   if (ride && ride.active) pace.load(steps()); // turned on its side: other steps
   else resize();
 }).observe(stageEl);
@@ -1217,7 +1250,14 @@ renderer.setAnimationLoop(() => {
     engine.update(dt);
     return;
   }
+  if (clip.filming) {
+    clip.maker.step();
+    clip.tell();
+    engine.update(dt);
+    return;
+  }
   if (ride.active) {
+    clip.tell();
     ride.update(raw);
     engine.update(dt);
     if (engine.master) placeEars(ride.view === 'rider');
@@ -1285,7 +1325,7 @@ setUpApp({ say, busy: () => ride.active || ride.loading });
 // the phone's back button: true when there was something here to close
 if (phoneApp) {
   window.zx6rBack = () => {
-    if (ride.loading) return true;
+    if (ride.loading || clip.back()) return true;
     if (ride.show) {
       ride.unwatch();
       return true;
@@ -1303,4 +1343,4 @@ if (phoneApp) {
   };
 }
 window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, setRider, kit, fitKit, get pace() { return pace; } };
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get pace() { return pace; } };

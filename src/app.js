@@ -185,10 +185,9 @@ document.addEventListener('visibilitychange', () => {
 export async function keepFile(name, blob) {
   if (!(await phoneApp.save(name, blob.type || 'application/octet-stream'))) return '';
   const PIECE = 3 << 18; // a multiple of 3, so that the pieces join
-  const all = new Uint8Array(await blob.arrayBuffer());
   let good = true;
-  for (let at = 0, n = 1; good && at < all.length; at += PIECE, n++) {
-    const bytes = all.subarray(at, at + PIECE);
+  for (let at = 0, n = 1; good && at < blob.size; at += PIECE, n++) {
+    const bytes = new Uint8Array(await blob.slice(at, at + PIECE).arrayBuffer()); // a video can be large
     let text = '';
     for (let i = 0; i < bytes.length; i += 0x6000) text += btoa(String.fromCharCode(...bytes.subarray(i, i + 0x6000)));
     good = await phoneApp.add(text);
