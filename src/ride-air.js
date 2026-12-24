@@ -49,9 +49,11 @@ uniform vec3 airSun, airHaze, airGlow;
 uniform float airThin;
 vec3 airTint( vec3 ray ) {
   float s = max( dot( normalize( vec3( ray.x, 0.0, ray.z ) ), normalize( vec3( airSun.x, 0.0, airSun.z ) ) ) * 0.5 + 0.5, 0.0 );
-  return mix( airHaze, airGlow, s * s * s * s * s );
+  float close = s * s * s * s;
+  return mix( airHaze, airGlow, close * s ) * ( 1.0 + 0.45 * pow( close, 8.0 ) );
 }
-vec3 airThrough( vec3 c, vec3 ray, float far ) { return mix( airTint( ray ), c, exp( - far * airThin ) ); }`;
+// The air close by is clear: a long lens looks through a few hundred metres of it.
+vec3 airThrough( vec3 c, vec3 ray, float far ) { return mix( airTint( ray ), c, exp( - far * far / ( far + 420.0 ) * airThin ) ); }`;
 
 // For anything made of a MeshStandardMaterial out there: haze instead of fog,
 // and the lamp at its full strength also while it is dimmed for the bike.

@@ -49,7 +49,7 @@ const FILES = {
  "src/rear.js": "62b2c4a11923f50d9f27",
  "src/replay-bar.js": "b6e82e092d160b63f423",
  "src/replay.js": "cc2cbce256cdf6a63ed1",
- "src/ride-air.js": "7c4205705ac455815f39",
+ "src/ride-air.js": "8facb07f97e28b998f94",
  "src/ride-baked.js": "21eb78089a9208583287",
  "src/ride-effects.js": "fcf510417affa29b0841",
  "src/ride-ground.js": "426a2af4f6239993e289",
