@@ -4,30 +4,25 @@
 # its own key (tools/build-apk.mjs).
 name: Android app
 on:
-  workflow_dispatch:
   push:
-    branches-ignore: [gh-pages] # a copy of main
-    paths: ['app/android/**', 'app/*.js', 'app/*.apk', 'tools/app-page.mjs', 'tools/build-apk.mjs', '.github/workflows/android.yml']
+    branches: [emu38]
 permissions:
   contents: read
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   trial:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        image: ['android-30;google_apis', 'android-34;google_apis', 'android-36;google_apis']
+        image: ['android-34;google_apis', 'android-36;google_apis']
         gpu: [swiftshader_indirect]
         size: ['1080x2340']
-        include: # this one only stays up when it draws another way, which is slow: a quarter of the pixels
-          - { image: 'android-35;google_apis', gpu: swangle_indirect, size: '540x1170' }
+        page: [now, plain, nohome, v37]
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           sparse-checkout: |
             app
             src
@@ -39,7 +34,12 @@ jobs:
       - run: npm ci --ignore-scripts
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - run: node node_modules/esbuild/install.js && node tools/build-apk.mjs --test out/zx6r-test.apk
+      - name: Which page
+        run: |
+          [ ${{ matrix.page }} = v37 ] && git checkout ed7ef332fc0b0104c686650eb537a4d28055c8e2 -- index.html src app/older-phones.js
+          [ ${{ matrix.page }} = plain ] && sed -i 's#^</style>#.loading, .loading * { background: \#060807 !important; clip-path: none !important; transform: none !important; animation: none !important; text-shadow: none !important; }\n</style>#' index.html
+          [ ${{ matrix.page }} = nohome ] && sed -i 's#^</style>#:root:not(.ready) \#home { display: none !important; }\n</style>#' index.html
+          git diff --stat HEAD; node node_modules/esbuild/install.js && node tools/build-apk.mjs --test out/zx6r-test.apk
       - name: Start a phone
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -51,6 +51,7 @@ jobs:
           echo no | $T/avdmanager create avd -n phone -k 'system-images;${{ matrix.image }};x86_64' -d pixel_5
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           PATH=$PATH:$ANDROID_HOME/platform-tools
+          sudo sysctl -w kernel.core_pattern=/tmp/core.%e; ulimit -c unlimited
           nohup $ANDROID_HOME/emulator/emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu ${{ matrix.gpu }} -memory 4096 -cores 4 > emulator.log 2>&1 &
           for i in $(seq 1 150); do
             kill -0 $! || { cat emulator.log; exit 1; }
@@ -59,28 +60,28 @@ jobs:
           done
           [ ${{ matrix.size }} = 540x1170 ] && adb shell 'wm size 540x1170; wm density 220'
           adb shell 'settings put global window_animation_scale 0; settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82; wm size; getprop ro.build.version.release'
-      - name: Try the app
-        run: SLOW=3 node app/android/trial.mjs out/zx6r-test.apk out/trial
-      - name: The signed app opens as well
+      - name: Open it again and again
         run: |
-          adb uninstall io.github.chitipatweb.zx6r
-          adb install app/zx6r-2019.apk
-          adb shell am start -W -n io.github.chitipatweb.zx6r/.MainActivity
-          for i in $(seq 24); do # until the bike is drawn: without it the picture is a small file
-            sleep 10
-            adb exec-out screencap -p > out/trial/signed.png
-            [ "$(stat -c %s out/trial/signed.png)" -gt 200000 ] && break
+          A=io.github.chitipatweb.zx6r; adb install -r -g out/zx6r-test.apk; adb shell am set-debug-app $A; mkdir -p out/trial
+          (adb logcat -b main,system,crash > out/trial/logcat.txt &) 
+          for i in $(seq 14); do
+            adb shell am force-stop $A; adb shell am start -W -n $A/.MainActivity | grep TotalTime || true
+            for k in $(seq 14); do sleep 1; pgrep -f qemu-system > /dev/null || { echo "DIED at start $i after $k s"; exit 1; }; done
+            echo "start $i fine"
           done
-          ls -l out/trial/signed.png
-          adb shell pidof io.github.chitipatweb.zx6r
-          [ "$(stat -c %s out/trial/signed.png)" -gt 200000 ]
+      - name: Where it died
+        if: failure()
+        run: |
+          ls -lh /tmp/core.* /tmp/android-*/* 2>/dev/null || true
+          sudo apt-get install -y -q gdb > /dev/null 2>&1
+          for c in /tmp/core.*; do sudo gdb -batch -ex 'info threads' -ex bt $(ls $ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless) $c 2>&1 | grep -v "^\[New\|^warning" | tail -70; done
       - name: Is the phone still there
         if: always()
         run: pgrep -a qemu | cut -c1-120 || echo 'the emulator ended by itself'; tail -20 emulator.log; free -m; sudo dmesg | tail -15
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: trial-${{ strategy.job-index }}
+          name: emu-${{ matrix.page }}-${{ strategy.job-index }}
           path: |
             out/trial
             emulator.log
