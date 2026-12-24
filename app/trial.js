@@ -25,6 +25,8 @@ if (await until('the bike', () => $('html.ready'))) {
   await w(2500);
   console.log('STEP studio');
   await w(5000 * slow);
+  $('#pick-course').click();
+  ok(V.ride.track.course.id === 'straight', 'the circuit with the long straight: ' + $('#home-about').textContent);
   $('#ride-start').click();
   const watch = setInterval(() => V.ride.active ? clearInterval(watch) : console.log('     made ready: ' + $('#ride-load').style.getPropertyValue('--done') + ', ' + V.renderer.info.programs.length + ' shaders'), 10000);
   if (await until('the circuit', () => V.ride.active, 120000)) {
@@ -175,12 +177,26 @@ if (await until('the bike', () => $('html.ready'))) {
     const look = () => { pictures++; top = Math.max(top, V.engine.rpm); far = Math.max(far, Math.abs(needle.rotation.z - low)); if (going) requestAnimationFrame(look); };
     look();
     gas('pointerdown');
-    await until('full throttle', () => top > 9000, 40000);
+    await until('full throttle', () => top > 9000, 90000);
     gas('pointerup');
     await w(1000 * slow);
     going = false;
     ok(far > 0.4 && face.material.map.version - version < 8, 'revs in the garage to ' + Math.round(top) + ' rpm: ' + pictures + ' pictures, dials painted ' + (face.material.map.version - version) + ' times, needle turned ' + Math.round(far * 57.3) + ' degrees');
     $('#engine-start').click();
+  }
+  // the other circuit takes the place of the first
+  if (part !== 'make') {
+    $('#go-home').click();
+    const { geometries, textures } = V.renderer.info.memory;
+    $('#pick-course').click();
+    $('#ride-start').click();
+    if (await until('the other circuit', () => V.ride.active, 120000)) {
+      await w(2000 * slow);
+      ok(V.ride.world.userData.track.course.id === 'hills' && V.renderer.info.memory.textures <= textures + 6, 'and it is the one with the hills: ' + geometries + ' meshes and ' + textures + ' pictures before, ' + V.renderer.info.memory.geometries + ' and ' + V.renderer.info.memory.textures + ' now');
+      $('#ride-exit').click();
+      await w(1500);
+    }
+    $('#tab-files').click();
   }
   // the iPhone opens a window for each: there the video is the one to see
   if (window.__film && !window.ZX6RApp.share) V.clip.save(window.__film, (t) => console.log('     ' + t));

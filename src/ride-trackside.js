@@ -171,13 +171,14 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     }
     lists.forEach((l, j) => l.length && add(mergeGeometries(l), std({ map: kinds[j], roughness: 0.65 }), 'Boards' + j));
     // distance to the corner, where bikes brake hard
-    for (const d of [200, 150, 100, 50]) {
+    for (const d of [300, 200, 150, 100, 50]) {
       const g = [];
       for (const [k, c] of track.corners.entries()) {
         const i = track.at(c.a - round(d / step));
         const on = slow.find(([a, b]) => a < c.a && b > c.a - 6);
         // only where it brakes hard, and not before the last corner is over
         if (!on || track.lineV[track.at(on[0])] - track.lineV[track.at(on[1])] < 12 || (k && i < track.corners[k - 1].b + 5)) continue;
+        if (d > 200 && track.lineV[track.at(on[0])] < 70) continue; // only where bikes come in at 250 km/h
         for (const s of [-1, 1]) {
           const o = s * (rail(i, s) + 0.3);
           const [x, z] = track.point(i, o);
