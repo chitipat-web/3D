@@ -1258,6 +1258,7 @@ renderer.setAnimationLoop(() => {
   }
   if (ride.active) {
     clip.tell();
+    if (clip.maker.state === 'getting ready') return; // all it has for trying what works here
     ride.update(raw);
     engine.update(dt);
     if (engine.master) placeEars(ride.view === 'rider');

@@ -5,6 +5,7 @@ import { ClipMaker, canFilm } from './clip.js';
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 const CHOICE = 'zx6r-clip'; // key of the saved choice
+const LONGEST = 150; // seconds; more would not fit into the memory of a phone
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const MB = (n) => `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
 
@@ -32,7 +33,7 @@ export class ClipPanel {
         localStorage.setItem(CHOICE, JSON.stringify(this.choice));
       } catch {}
     };
-    for (const b of $$('[data-clip-s]')) b.addEventListener('click', () => choose({ seconds: +b.dataset.clipS }));
+    for (const b of $$('[data-clip-s]')) b.addEventListener('click', () => choose({ seconds: +b.dataset.clipS })); // 0: a whole lap
     for (const b of $$('[data-clip-tall]')) b.addEventListener('click', () => choose({ tall: b.dataset.clipTall === '1' }));
     on('#clip-labels', () => choose({ labels: !this.choice.labels }));
     on('#film-video', () => this.open());
@@ -49,8 +50,18 @@ export class ClipPanel {
     return this.maker.filming;
   }
 
+  // The lap on show, or else the last one: from line to line, all of it on film.
+  #lap() {
+    const { film, show } = this.ride;
+    const laps = film.laps.map(({ t, lap }, i, all) => ({ from: t, to: all[i + 1]?.lap === lap + 1 ? all[i + 1].t : NaN })).filter((q) => q.from >= film.start && q.to - q.from < LONGEST);
+    return laps.find((q) => show.t >= q.from && show.t < q.to) ?? laps[laps.length - 1];
+  }
+
   #choices() {
-    const { seconds, tall, labels } = this.choice;
+    const { tall, labels } = this.choice;
+    this.lap = this.#lap();
+    $('[data-clip-s="0"]').hidden = !this.lap;
+    const seconds = this.choice.seconds || (this.lap ? 0 : 60);
     for (const b of $$('[data-clip-s]')) b.setAttribute('aria-pressed', String(+b.dataset.clipS === seconds));
     for (const b of $$('[data-clip-tall]')) b.setAttribute('aria-pressed', String((b.dataset.clipTall === '1') === tall));
     $('#clip-labels').setAttribute('aria-pressed', String(labels));
@@ -114,16 +125,26 @@ export class ClipPanel {
     this.#drop();
     this.#show('run');
     this.tell();
+    const turn = (this.turn = {});
+    const over = () => turn !== this.turn || this.step !== 'run'; // cancelled
     let file = null;
     try {
-      file = await this.maker.make(this.choice);
+      const how = { ...this.choice, seconds: this.choice.seconds || 60 };
+      if (!this.choice.seconds && this.lap) {
+        const { from, to } = this.lap;
+        const { film, show } = this.ride;
+        const falls = film.falls.filter(({ t }) => t > from && t < to).length; // each a while in slow motion
+        Object.assign(how, { from, to, seconds: Math.min(LONGEST, (to - from) / show.rate + 8 * falls + 1) });
+      }
+      file = await this.maker.make(how);
     } catch (e) {
+      if (over()) return;
       console.error('video', e);
       this.#show('ask');
       this.#say(document.hidden ? 'หยุดกลางคัน เพราะหน้านี้ไม่ได้เปิดอยู่ ลองอีกครั้งครับ' : 'ทำวิดีโอไม่สำเร็จ ลองให้สั้นลงแล้วกดอีกครั้ง');
       return;
     }
-    if (!file) return; // cancelled
+    if (!file || over()) return;
     this.file = file;
     const { seconds, width, height, fps } = file.clip;
     $('#clip-about').textContent = `${Math.round(seconds)} วินาที · ${width}×${height} · ${fps} ภาพ/วินาที · ${MB(file.size)}`;
@@ -171,8 +192,11 @@ export class ClipPanel {
     const { ride, maker } = this;
     if (this.step === 'ask' && ride.show) {
       const { show, film } = ride;
+      const camera = `กล้อง${$('#film-cam .cam-name').textContent}`;
+      this.lap = this.#lap();
       const from = show.t > film.end - 1 ? show.from : show.t;
-      const text = `เริ่มจาก ${clock(from - film.start)} · กล้อง${$('#film-cam .cam-name').textContent}`;
+      const whole = !this.choice.seconds && this.lap;
+      const text = whole ? `ทั้งรอบ ${clock(whole.to - whole.from)} นาที · ${camera}` : `เริ่มจาก ${clock(from - film.start)} · ${camera}`;
       if (text !== this.said) $('#clip-from').textContent = this.said = text;
     }
     if (this.step !== 'run') return;

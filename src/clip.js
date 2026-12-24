@@ -32,18 +32,20 @@ function sketch(width, height) {
 }
 
 // Browsers say yes to more than they can do, so each way is tried first.
-async function works(config) {
+async function works(config, patience) {
   let encoder = null;
+  let got = 0;
+  let told = config.codec.startsWith('vp09');
+  let why = '';
+  const since = performance.now();
   try {
-    if (!(await VideoEncoder.isConfigSupported(config)).supported) return false;
-    let got = 0;
-    let told = config.codec.startsWith('vp09');
+    if (!(await VideoEncoder.isConfigSupported(config)).supported) throw new Error('not here');
     encoder = new VideoEncoder({
       output(chunk, meta) {
         got++;
         told ||= !!meta?.decoderConfig?.description;
       },
-      error() {},
+      error: (e) => (why = `${e.name} ${e.message}`),
     });
     encoder.configure(config);
     const canvas = sketch(config.width, config.height);
@@ -55,13 +57,15 @@ async function works(config) {
       encoder.encode(frame, { keyFrame: !i });
       frame.close();
     }
-    await within(encoder.flush(), 3000);
-    return got > 0 && told;
-  } catch {
-    return false;
+    await within(encoder.flush(), patience);
+    if (got && told) return true;
+  } catch (e) {
+    why ||= e.message;
   } finally {
     if (encoder && encoder.state !== 'closed') encoder.close();
   }
+  console.info(`video: not as ${config.codec} ${config.width}x${config.height} ${config.latencyMode}: ${why || 'incomplete'}, ${got} pictures, ${told ? '' : 'not '}described, ${Math.round(performance.now() - since)} ms`);
+  return false;
 }
 
 const found = {}; // what worked here, so that it is tried once
@@ -77,7 +81,8 @@ export async function findWay({ tall, light }) {
         width: tall ? side : long, height: tall ? long : side,
         ...(vp ? {} : { avc: { format: 'avc' } }),
       };
-      if (await works(config)) return (found[key] = config);
+      // nothing smaller to turn to: there a slow phone gets its time
+      if (await works(config, side === 720 && fps === 30 ? 9000 : 3000)) return (found[key] = config);
     }
   }
   return null;
@@ -235,9 +240,9 @@ export class ClipMaker {
     return this.state === 'filming';
   }
 
-  // Films `seconds` of video from where the replay stands. Gives a File, or
-  // null if it was cancelled.
-  async make({ seconds = 20, tall = false, labels = true }) {
+  // Films `seconds` of video from where the replay stands, or from one time on
+  // the film to another. Gives a File, or null if it was cancelled.
+  async make({ seconds = 20, tall = false, labels = true, from = null, to = null }) {
     const { ride } = this;
     const run = (this.run = {}); // cancelled as soon as another takes its place
     this.done = 0;
@@ -245,11 +250,11 @@ export class ClipMaker {
     try {
       const way = await findWay({ tall, light: this.stage.light() });
       if (!way) throw new Error('no way to pack the pictures');
-      const take = new SoundTake(this.engine, seconds + 1);
+      const take = new SoundTake(this.engine, seconds);
       await take.ready;
       if (labels && document.fonts) await within(Promise.all([`italic 800 40px ${DISPLAY}`, `600 40px ${MONO}`].map((f) => document.fonts.load(f, 'NINJA 0:12'))), 4000).catch(() => {});
       if (run !== this.run || !ride.show) return null;
-      Object.assign(run, { way, take, labels, n: 0, total: Math.round(seconds * way.framerate), chunks: [], paper: sketch(way.width, way.height) });
+      Object.assign(run, { way, take, labels, from, to, n: 0, total: Math.round(seconds * way.framerate), chunks: [], paper: sketch(way.width, way.height) });
       run.g = run.paper.getContext('2d', { alpha: false });
       run.encoder = new VideoEncoder({
         output(chunk, meta) {
@@ -258,7 +263,7 @@ export class ClipMaker {
         },
         error: (e) => run.fail?.(e),
       });
-      run.encoder.configure(way);
+      run.encoder.configure(seconds > 60 ? { ...way, bitrate: way.bitrate * 0.75 } : way); // a long one stays small enough to send
       const filmed = new Promise((good, fail) => Object.assign(run, { good, fail }));
       this.#begin(run);
       try {
@@ -301,8 +306,9 @@ export class ClipMaker {
     const { ride, engine, stage } = this;
     const { show, film } = ride;
     run.before = { t: show.t };
+    if (run.from !== null) show.t = run.from;
     // already at the end: the whole of what was just seen
-    if (show.t > film.end - 1) show.t = Math.max(film.start, Math.min(show.from, film.end - 1.5));
+    else if (show.t > film.end - 1) show.t = Math.max(film.start, Math.min(show.from, film.end - 1.5));
     show.seek = true;
     show.playing = true;
     engine.drive = { rpm: 0, load: 0, speed: 0, cut: true, off: true }; // hushed meanwhile
@@ -342,8 +348,9 @@ export class ClipMaker {
         encoder.encode(frame, { keyFrame: run.n % (way.framerate * 2) === 0 });
         frame.close();
         run.n++;
-        this.done = run.n / run.total;
-        if (run.n >= run.total || !ride.show.playing) {
+        const { t, playing } = ride.show;
+        this.done = run.to === null ? run.n / run.total : (t - run.from) / (run.to - run.from);
+        if (run.n >= run.total || !playing || (run.to !== null && t >= run.to)) {
           this.state = 'sound';
           run.good();
           return;
@@ -357,7 +364,7 @@ export class ClipMaker {
   // seconds still to go, once that can be told
   get left() {
     const { run } = this;
-    if (!this.filming || run.n < 20) return null;
-    return (((performance.now() - run.began) / run.n) * (run.total - run.n)) / 1000 + 1;
+    if (!this.filming || run.n < 20 || !(this.done > 0)) return null;
+    return ((performance.now() - run.began) * (1 / this.done - 1)) / 1000 + 1;
   }
 }

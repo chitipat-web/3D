@@ -55,7 +55,38 @@ if (await until('the bike', () => $('html.ready'))) {
       if (!raw) until('the first picture of the video', () => clip.maker.run?.n > 0 || clip.step !== 'run', 60000).then(() => console.log('STEP film'));
       if (!(await until('the video', () => clip.step !== 'run', 180000))) { clip.close(); break; }
       const { file } = clip;
-      if (!file) { ok(false, 'no video: ' + $('#clip-said').textContent); clip.close(); break; }
+      if (!file) {
+        ok(false, 'no video: ' + $('#clip-said').textContent);
+        clip.close();
+        // which part of it is to blame
+        for (const codec of ['avc1.42e01f', 'avc1.42001f', 'avc1.4d001f', 'avc1.64001f', 'vp8', 'vp09.00.31.08']) for (const from of ['canvas', 'plain canvas', 'bytes']) for (const format of codec.startsWith('avc') ? ['avc', 'annexb'] : ['']) {
+          const t = Date.now();
+          let said = '';
+          const got = [];
+          let e = null;
+          try {
+            const config = { codec, width: 1280, height: 720, framerate: 30, bitrate: 5e6, latencyMode: 'quality', ...(format && { avc: { format } }) };
+            const { supported } = await VideoEncoder.isConfigSupported(config);
+            if (!supported) { console.log('     ' + codec + ': not here'); break; }
+            e = new VideoEncoder({ output: (c, m) => { const b = new Uint8Array(c.byteLength); c.copyTo(b); got.push(c.type + ' ' + c.byteLength + ' ' + [...b.subarray(0, 6)].map((x) => x.toString(16)).join('.') + (m?.decoderConfig ? ' config ' + (m.decoderConfig.description?.byteLength ?? 'without description') : '')); }, error: (x) => (said += x.name + ' ' + x.message + '; ') });
+            e.configure(config);
+            const c = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
+            const g = c.getContext('2d', { alpha: false, willReadFrequently: from !== 'canvas' });
+            for (let i = 0; i < 3; i++) {
+              g.fillStyle = ['#5cb81c', '#15171a', '#f1f3f4'][i];
+              g.fillRect(0, 0, 1280, 300 + i * 90);
+              const at = { timestamp: i * 33333 };
+              const f = from === 'bytes' ? new VideoFrame(g.getImageData(0, 0, 1280, 720).data, { ...at, format: 'RGBA', codedWidth: 1280, codedHeight: 720 }) : new VideoFrame(c, at);
+              e.encode(f, { keyFrame: !i });
+              f.close();
+            }
+            await Promise.race([e.flush(), w(9000).then(() => (said += 'took too long'))]);
+          } catch (x) { said += x.name + ' ' + x.message; }
+          if (e && e.state !== 'closed') e.close();
+          console.log('     ' + codec + ' ' + format + ' from ' + from + ': ' + (Date.now() - t) + ' ms, ' + got.join(' | ') + ' ' + said);
+        }
+        break;
+      }
       const v = $('#clip-video');
       v.muted = true;
       await until('it to be ready to play', () => v.readyState > 1 || v.error, 20000);
