@@ -502,7 +502,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 @media (max-height: 480px) and (pointer: coarse) {
   #ride { --top: calc(env(safe-area-inset-top, 0px) + 10px); }
   .ride-btns { right: auto; width: 172px; }
-  #ride-set { top: calc(100% + 18px); right: auto; width: 262px; }
+  #ride-set { top: calc(100% + 15px); right: auto; width: 282px; }
   .ride-info { padding: 5px 10px 6px; }
   #ride-map { height: 64px; }
   .ride-info dl { margin-top: 3px; gap: 1px 8px; font-size: 11.5px; }
@@ -687,6 +687,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
       <button type="button" id="ride-back">กลับเข้าแทร็ก</button>
       <button type="button" id="ride-mute" aria-pressed="true">เสียง</button>
       <button type="button" id="ride-full" aria-pressed="false" hidden>เต็มจอ</button>
+      <button type="button" id="ride-fast" title="จำนวนภาพต่อวินาทีสูงสุด 120 สำหรับจอที่แสดงได้ เช่น iPhone รุ่น Pro" hidden>เฟรม: <span id="ride-fast-name">60</span></button>
       <button type="button" id="ride-picture" title="ความคมของภาพ: อัตโนมัติจะลดความคมเองเมื่อเครื่องวาดไม่ทัน ตัวเลขคือจำนวนภาพต่อวินาที">ภาพ: <span id="ride-picture-name">อัตโนมัติ</span> <span id="ride-fps"></span></button>
     </div>
   </div>
@@ -726,7 +727,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
       <div class="clip-row">
         <div class="clip-set" role="group" aria-label="ความยาว"><button type="button" data-clip-s="10">10 วิ</button><button type="button" data-clip-s="20">20 วิ</button><button type="button" data-clip-s="30">30 วิ</button><button type="button" data-clip-s="60">1 นาที</button><button type="button" data-clip-s="0">ทั้งรอบ</button></div>
         <div class="clip-set" role="group" aria-label="ทรงของภาพ"><button type="button" data-clip-tall="0">แนวนอน</button><button type="button" data-clip-tall="1">แนวตั้ง</button></div>
-        <div class="clip-set"><button type="button" id="clip-labels">ตัวเลขความเร็ว</button></div>
+        <div class="clip-set"><button type="button" id="clip-labels">ตัวเลขความเร็ว</button><button type="button" id="clip-quick" title="120 ภาพต่อวินาที ถ้าเครื่องบีบอัดได้ ถ่ายนานขึ้นราวเท่าตัว">120 เฟรม</button></div>
       </div>
       <p class="clip-note">ลากแถบเวลาหรือเปลี่ยนกล้องก่อนเริ่มได้ ระหว่างถ่ายให้เปิดหน้านี้ค้างไว้</p>
       <div class="clip-end"><button type="button" id="clip-go">เริ่มถ่าย</button><button type="button" class="clip-shut">ยกเลิก</button></div>

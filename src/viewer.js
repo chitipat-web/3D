@@ -16,6 +16,7 @@ import { LIVERY_FONTS } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
 import { Ride } from './ride.js';
 import { Pace, ladder } from './ride-pace.js';
+import { Beat, canvases, canHandOver, chosen, choose } from './beat.js';
 import { ClipPanel } from './clip-panel.js';
 import { Rider } from './rider.js';
 import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
@@ -38,8 +39,10 @@ const small = hasTouch || matchMedia('(max-width: 760px)').matches;
 // ---------------------------------------------------------------- renderer
 const stageEl = $('#stage');
 let renderer;
+// view: the canvas on the page; paper: the same, or its inside where it was handed over
+const { view, paper } = canvases(chosen(phoneApp?.fast) === true);
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas: paper, antialias: true, powerPreference: 'high-performance' });
 } catch (e) { // taken away a moment ago and not given back yet, or never there
   startAgain();
   throw e;
@@ -52,8 +55,8 @@ renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-stageEl.appendChild(renderer.domElement);
-renderer.domElement.addEventListener('webglcontextlost', startAgain); // also while the model is being made
+stageEl.appendChild(view);
+paper.addEventListener('webglcontextlost', startAgain); // also while the model is being made
 
 const labelRenderer = new CSS2DRenderer();
 labelRenderer.domElement.className = 'labels';
@@ -62,7 +65,7 @@ stageEl.appendChild(labelRenderer.domElement);
 let ride = null; // ride mode, set up below
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
-const controls = new OrbitControls(camera, renderer.domElement);
+const controls = new OrbitControls(camera, view);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.minDistance = 0.9;
@@ -760,7 +763,7 @@ explodeBtn.addEventListener('click', () => {
   sil = explodeTarget ? silExploded : silAssembled;
   if (currentView && !VIEWS[currentView].fixed) goTo(currentView);
 });
-renderer.domElement.addEventListener('pointerdown', () => {
+view.addEventListener('pointerdown', () => {
   tween = null;
   if (controls.autoRotate) setRotate(false);
 });
@@ -890,7 +893,9 @@ function renderFrame() {
 }
 $('#save-png').addEventListener('click', () => {
   renderFrame();
-  renderer.domElement.toBlob((blob) => blob && offer('kawasaki-zx6r-2019.png', blob), 'image/png');
+  const keep = (blob) => blob && offer('kawasaki-zx6r-2019.png', blob);
+  if (paper === view) view.toBlob(keep, 'image/png');
+  else paper.convertToBlob({ type: 'image/png' }).then(keep);
 });
 // AR: iPhone/iPad (AR Quick Look, USDZ) and Android (Scene Viewer, GLB).
 // Shown only where the model files are served next to the page.
@@ -982,7 +987,7 @@ const WARM = 29; // a layer for what is being made ready
   let idling = false; // engine already running when the ride began
   let wasFilled = false; // full screen before it, too
   ride = new Ride({
-    scene, camera, canvas: renderer.domElement, renderer, bike, materials: M, lights, floor, engine, small, reducedMotion,
+    scene, camera, canvas: view, renderer, bike, materials: M, lights, floor, engine, small, reducedMotion,
     hooks: {
       getRider,
       kit,
@@ -1006,6 +1011,7 @@ const WARM = 29; // a layer for what is being made ready
       async warm(tell) {
         if (pace) pace.load(steps());
         else pace = new Pace(steps(), { ...savedPicture(), apply: usePicture });
+        showFast();
         showPicture();
         // only what the ride draws, not the full bike it stands in for
         const list = [];
@@ -1096,6 +1102,7 @@ const WARM = 29; // a layer for what is being made ready
         rider.pose({ tuck: 0.3 });
         resize();
         stayAwake(false);
+        askScreen(false);
         if (filled() && !wasFilled) fill(false);
         $('#ride-start').focus({ preventScroll: true });
       },
@@ -1129,7 +1136,15 @@ const WARM = 29; // a layer for what is being made ready
 const PICTURES = { auto: 'อัตโนมัติ', smooth: 'ลื่นสุด', sharp: 'คมสุด' };
 let pace = null;
 let clip = null; // makes videos of the replay
-const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small });
+// 120 pictures a second: as chosen, or where the browser does so by itself
+const beat = new Beat({
+  draw: frame,
+  pace: () => (!ride.active || clip.filming ? 'free' : pace.fast ? 'quick' : 'steady'),
+  twice: paper !== view,
+});
+const canFast = () => beat.native || beat.twice || canHandOver();
+const fast = () => (beat.native || beat.twice) && chosen(phoneApp?.fast) !== false;
+const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, fast: fast() });
 function savedPicture() {
   try {
     const s = JSON.parse(localStorage.getItem(PICTURE));
@@ -1154,12 +1169,39 @@ $('#ride-picture').addEventListener('click', (e) => {
   showPicture();
   e.currentTarget.blur();
 });
+const OPENED = 'zx6r-fast-opened';
+let screenQuick = false;
+function askScreen(on) { // the iPhone app keeps the screen itself at 120
+  if (on !== screenQuick) phoneApp?.quick?.((screenQuick = on));
+}
+function showFast() {
+  $('#ride-fast').hidden = !canFast();
+  $('#ride-fast-name').textContent = fast() ? Math.round(1000 / beat.best) : 60;
+  askScreen(fast() && pace.fast);
+}
+$('#ride-fast').addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  const on = !fast();
+  if (!choose(on)) return;
+  // the canvas can be handed over only before the first picture
+  if (on && !fast()) {
+    say('กำลังเปิดใหม่ให้วาดได้ 120 เฟรม');
+    try {
+      sessionStorage.setItem(OPENED, '1');
+    } catch {}
+    setTimeout(() => location.reload(), 700);
+    return;
+  }
+  pace.load(steps(), 0);
+  showFast();
+  showPicture();
+});
 function setRatio(r) {
   renderer.setPixelRatio(r);
   resize();
 }
 
-renderer.domElement.addEventListener('webglcontextlost', () => engine.ctx?.suspend());
+paper.addEventListener('webglcontextlost', () => engine.ctx?.suspend());
 
 // ---- a video of the replay: the picture gets the size of the video meanwhile
 function sizeTo(w, h) {
@@ -1173,7 +1215,7 @@ function sizeTo(w, h) {
   camera.aspect = w / h;
 }
 clip = new ClipPanel({
-  ride, engine, canvas: renderer.domElement, app: phoneApp, picky: !!window.claude,
+  ride, engine, canvas: paper, app: phoneApp, picky: !!window.claude,
   save: (file, tell) => offer(file.name, file, tell),
   stage: {
     draw: renderFrame,
@@ -1206,7 +1248,7 @@ function lookForEmpty() { // straight after drawing
   if (pixel[0] || pixel[1] || pixel[2] || pixel[3]) return;
   emptied++;
   console.warn('the canvas stayed empty: asking for another');
-  renderer.domElement.width++;
+  paper.width++;
   renderer.state.reset();
   resize();
 }
@@ -1242,8 +1284,12 @@ let slowFrames = 0;
 let checked = 0;
 let lastQualityCheck = 0;
 let shown = 0; // when the frame rate was last written out
-renderer.setAnimationLoop(() => {
+let drawn = 0; // when the last picture was meant to be seen
+renderer.setAnimationLoop((t) => beat.call(t));
+function frame(t) {
   const raw = clock.getDelta();
+  const even = (t - drawn) / 1000; // steadier than when each one happened to be drawn
+  drawn = t;
   const dt = Math.min(0.05, raw);
   const now = performance.now();
   if (ride.loading) {
@@ -1259,14 +1305,17 @@ renderer.setAnimationLoop(() => {
   if (ride.active) {
     clip.tell();
     if (clip.maker.state === 'getting ready') return; // all it has for trying what works here
-    ride.update(raw);
+    ride.update(pace.fast && even > 0 && even < 0.1 ? even : raw);
     engine.update(dt);
     if (engine.master) placeEars(ride.view === 'rider');
     renderFrame();
     lookForEmpty();
+    pace.best = beat.best;
     pace.frame(raw);
     if (now - shown > 1000) {
       shown = now;
+      if (fast() !== pace.quick > 0) pace.load(steps(), 0); // only now known to be quick
+      showFast();
       $('#ride-fps').textContent = pace.fps ? Math.round(pace.fps) : '';
       if (pace.at !== pace.kept) showPicture((pace.kept = pace.at));
     }
@@ -1303,7 +1352,7 @@ renderer.setAnimationLoop(() => {
   labelRenderer.render(scene, camera);
 
   lighter(dt, now);
-});
+}
 // adaptive quality in the studio: step down when frames are consistently slow
 function lighter(dt, now) {
   frames++;
@@ -1323,6 +1372,10 @@ setLights(true);
 setRotate(!reducedMotion);
 document.documentElement.classList.add('ready');
 setUpApp({ say, busy: () => ride.active || ride.loading });
+try {
+  if (sessionStorage.getItem(OPENED)) say(beat.twice ? 'เปิด 120 เฟรมแล้ว กด “ขี่รถ” ได้เลย' : 'เครื่องนี้วาดได้ 60 เฟรม');
+  sessionStorage.removeItem(OPENED);
+} catch {}
 // the phone's back button: true when there was something here to close
 if (phoneApp) {
   window.zx6rBack = () => {
@@ -1344,4 +1397,4 @@ if (phoneApp) {
   };
 }
 window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get pace() { return pace; } };
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get pace() { return pace; }, beat, paper };

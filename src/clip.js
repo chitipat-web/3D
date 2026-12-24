@@ -4,6 +4,7 @@
 // to match, and everything stays on this device.
 import { Mp4 } from './mp4.js';
 import { SoundTake } from './engine-sound.js';
+import { webkit } from './beat.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const within = (promise, ms) => Promise.race([promise, wait(ms).then(() => { throw new Error('took too long'); })]);
@@ -18,9 +19,12 @@ const SIZES = [
   [1080, 30, 9, '28', '40'],
   [720, 30, 5, '1f', '31'],
 ];
+const QUICK = [ // twice as many pictures, where the device can pack them
+  [1080, 120, 24, '33', '51'],
+  [720, 120, 13, '2a', '41'],
+];
 // Safari never delivers the better profile unless it is asked to hurry
 // (https://bugs.webkit.org/show_bug.cgi?id=334769).
-const webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
 const WAYS = webkit
   ? [['avc1.6400', 'realtime'], ['avc1.42e0', 'quality'], ['avc1.42e0', 'realtime']]
   : [['avc1.6400', 'quality'], ['avc1.42e0', 'quality'], ['avc1.42e0', 'realtime'], ['vp09.00.', 'quality']];
@@ -69,10 +73,10 @@ async function works(config, patience) {
 }
 
 const found = {}; // what worked here, so that it is tried once
-export async function findWay({ tall, light }) {
-  const key = `${tall}|${light}`;
+export async function findWay({ tall, light, quick = false }) {
+  const key = `${tall}|${light}|${quick}`;
   if (found[key]) return found[key];
-  for (const [side, fps, rate, h264, vp9] of light ? SIZES.slice(3) : SIZES) {
+  for (const [side, fps, rate, h264, vp9] of light ? SIZES.slice(3) : quick ? [...QUICK, ...SIZES] : SIZES) {
     const long = (side * 16) / 9;
     for (const [codec, latencyMode] of WAYS) {
       const vp = codec.startsWith('vp09');
@@ -242,13 +246,13 @@ export class ClipMaker {
 
   // Films `seconds` of video from where the replay stands, or from one time on
   // the film to another. Gives a File, or null if it was cancelled.
-  async make({ seconds = 20, tall = false, labels = true, from = null, to = null }) {
+  async make({ seconds = 20, tall = false, labels = true, quick = false, from = null, to = null }) {
     const { ride } = this;
     const run = (this.run = {}); // cancelled as soon as another takes its place
     this.done = 0;
     this.state = 'getting ready';
     try {
-      const way = await findWay({ tall, light: this.stage.light() });
+      const way = await findWay({ tall, quick, light: this.stage.light() });
       if (!way) throw new Error('no way to pack the pictures');
       const take = new SoundTake(this.engine, seconds);
       await take.ready;

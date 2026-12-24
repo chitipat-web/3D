@@ -1,6 +1,7 @@
 // Rides on made-up machines and checks that the picture settles where it is
 // smooth, without hunting up and down.   node tools/check-pace.mjs
 import { Pace, ladder } from '../src/ride-pace.js';
+import { Beat } from '../src/beat.js';
 
 let bad = 0;
 const ok = (good, what) => {
@@ -67,4 +68,79 @@ ok(Math.abs(r.pace.fps - 60) < 1.5, `counts the frames of a second: ${r.pace.fps
 const wait = new Pace(ladder(PHONE), { mode: 'auto', start: 0, apply() {} });
 for (const dt of [0.0002, 5, 0.6, ...Array(70).fill(1 / 60)]) wait.frame(dt);
 ok(wait.at === 0 && Math.abs(wait.fps - 60) < 2, `back from another window: nothing changes, ${wait.fps.toFixed(1)} a second`);
+
+// ---- 120 pictures a second: the page is called `hz` times a second, and draws
+// twice for each call where its canvas was handed over (src/beat.js)
+function quick(screen, { fixed = 1.5, per, hz = 60, twice = true, mode = 'auto', start = 0, seconds = 60, fast = true, held = null }) {
+  now.t = 1000;
+  let alarm = null;
+  const real = [globalThis.setTimeout, globalThis.clearTimeout];
+  globalThis.setTimeout = (f, ms) => (alarm = { f, at: now.t + Math.max(1, Math.floor(ms)) });
+  globalThis.clearTimeout = () => (alarm = null);
+  let step;
+  let was = 1000;
+  const log = [];
+  const seen = []; // when each picture was ready, and for when it was meant
+  const pace = new Pace(ladder({ ...screen, fast }), { mode, start, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.ratio, !!s.fast]); } });
+  const beat = new Beat({
+    twice,
+    pace: () => (pace.fast ? 'quick' : 'steady'),
+    draw(t) {
+      const dt = now.t - was;
+      was = now.t;
+      pace.best = beat.best;
+      pace.frame(dt / 1000);
+      now.t += fixed + (per * screen.width * screen.height * step.ratio ** 2) / 1e6;
+      seen.push([now.t, t]);
+    },
+  });
+  for (let n = 1; now.t < 1000 + seconds * 1000;) {
+    const tick = 1000 / (held && now.t > 1000 + held.at * 1000 ? held.hz : hz);
+    const call = Math.max(now.t, Math.ceil((now.t + 0.01) / tick) * tick);
+    if (alarm && alarm.at < call) {
+      const { f, at } = alarm;
+      alarm = null;
+      now.t = Math.max(now.t, at);
+      f();
+    } else {
+      now.t = call;
+      beat.call(now.t);
+    }
+    n++;
+  }
+  [globalThis.setTimeout, globalThis.clearTimeout] = real;
+  const late = seen.filter(([t]) => t > 21000);
+  const steps = late.slice(1).map(([, t], i) => t - late[i][1]);
+  const mid = [...steps].sort((a, b) => a - b)[steps.length >> 1];
+  return { step, pace, beat, log, fps: (late.length - 1) / ((late.at(-1)[0] - late[0][0]) / 1000), mid, uneven: steps.filter((x) => Math.abs(x - mid) > 1.5).length / steps.length, changes: log.filter(([t]) => t > 20).length };
+}
+const tell = (r) => `${r.fps.toFixed(0)} a second, ratio ${r.step.ratio.toFixed(2)}${r.step.fast ? ' fast' : ''}, ${(r.uneven * 100).toFixed(1)}% uneven, ${r.changes} changes after 20 s`;
+const full = ladder(PHONE)[0].ratio;
+console.log('PHONE fast', ladder({ ...PHONE, fast: true }).map((q) => q.ratio.toFixed(2) + (q.fast ? 'f' : '')).join(' '));
+r = quick(PHONE, { per: 5 });
+ok(r.fps > 118 && r.step.ratio === full && r.uneven === 0, `quick iPhone, called 60 times: ${tell(r)}`);
+r = quick(PHONE, { per: 9 });
+ok(r.fps > 114 && r.step.fast && r.step.ratio < full && r.uneven < 0.03, `gives up some sharpness for it: ${tell(r)}`);
+r = quick(PHONE, { per: 7, fixed: 9 });
+ok(r.fps > 55 && r.fps < 80 && !r.step.fast && r.step.ratio === full && r.uneven < 0.12, `too slow for 120 whatever the picture: 60, at full sharpness: ${tell(r)}`);
+r = quick(PHONE, { per: 5, fast: false });
+ok(Math.abs(r.fps - 60) < 1 && r.uneven === 0, `60 when asked for: ${tell(r)}`);
+r = quick(PHONE, { per: 5, hz: 120, twice: false });
+ok(r.fps > 118 && r.step.ratio === full && r.uneven === 0, `called 120 times: ${tell(r)}`);
+r = quick(PHONE, { per: 5, hz: 120 });
+ok(r.fps > 118 && r.fps < 122, `handed over, but called 120 times: not twice: ${tell(r)}`);
+r = quick(PHONE, { per: 5, hz: 120, twice: false, fast: false });
+ok(Math.abs(r.fps - 60) < 1 && r.uneven < 0.01, `called 120 times, 60 asked for: every other one: ${tell(r)}`);
+r = quick(PHONE, { per: 5, hz: 90, twice: false });
+ok(r.fps > 88 && r.step.ratio === full && r.changes === 0, `90 Hz screen: ${tell(r)}`);
+r = quick(PHONE, { per: 5, hz: 30 });
+ok(r.fps > 58 && r.step.ratio === full, `power saver from the start, called 30 times: ${tell(r)}`);
+r = quick(PHONE, { per: 5, held: { at: 15, hz: 30 } });
+ok(r.fps > 58 && r.changes < 12, `power saver on the way: ${tell(r)}`);
+r = quick(PHONE, { per: 5, mode: 'sharp' });
+ok(r.fps > 118 && r.log.length === 1, `sharp, quick enough: ${tell(r)}`);
+r = quick(PHONE, { per: 11, mode: 'sharp' });
+ok(r.fps > 55 && r.log.every(([, q]) => q === full), `sharp, not quick enough: keeps the full picture: ${tell(r)}`);
+r = quick(PHONE, { per: 5, mode: 'smooth' });
+ok(r.fps > 118 && r.step.fast && r.step.ratio < full * 0.75, `smooth: ${tell(r)}`);
 process.exit(bad ? 1 : 0);

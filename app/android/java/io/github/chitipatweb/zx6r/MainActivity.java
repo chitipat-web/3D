@@ -54,7 +54,23 @@ public class MainActivity extends Activity {
                     : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(p);
         }
+        quicken();
         open();
+    }
+
+    /** Asks for the quickest the screen can do at this size: many stay at 60 otherwise. */
+    @SuppressWarnings("deprecation")
+    private void quicken() {
+        android.view.Display d = getWindowManager().getDefaultDisplay();
+        android.view.Display.Mode now = d.getMode();
+        android.view.Display.Mode best = now;
+        for (android.view.Display.Mode m : d.getSupportedModes()) {
+            if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()
+                    && m.getRefreshRate() > best.getRefreshRate() && m.getRefreshRate() < 121) best = m;
+        }
+        WindowManager.LayoutParams p = getWindow().getAttributes();
+        p.preferredDisplayModeId = best.getModeId();
+        getWindow().setAttributes(p);
     }
 
     private void open() {

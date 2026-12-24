@@ -34,6 +34,23 @@ if (await until('the bike', () => $('html.ready'))) {
     console.log('STEP ride');
     ok(V.ride.sim.v * 3.6 > 30, 'rides: ' + Math.round(V.ride.sim.v * 3.6) + ' km/h, ' + $('#ride-fps').textContent + ' pictures a second here');
     console.log('sound: ' + V.engine.mode + ' ' + V.engine.ctx?.state);
+    if (V.beat.twice) { // drawn twice for each time the browser calls
+      const n = V.renderer.info.render.frame;
+      const t = performance.now();
+      let calls = 0;
+      const count = () => { calls++; if (performance.now() - t < 3000) requestAnimationFrame(count); };
+      count();
+      await w(3200);
+      const s = (performance.now() - t) / 1000;
+      const c = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d');
+      c.drawImage($('#stage canvas'), 0, 0, 64, 36);
+      const seen = new Set();
+      const d = c.getImageData(0, 0, 64, 36).data;
+      for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+      const { ratio, fast } = V.pace.steps[V.pace.at];
+      console.log('     called ' + (calls / s).toFixed(0) + ' times a second, best ' + V.beat.best.toFixed(1) + ' ms, drew ' + ((V.renderer.info.render.frame - n) / s).toFixed(0) + ' (each more than one pass), ' + V.pace.fps.toFixed(0) + ' pictures, step ' + V.pace.at + ' of ' + V.pace.steps.length + ': ' + ratio.toFixed(2) + (fast ? ' fast' : ''));
+      ok(seen.size > 30, 'drawn through a canvas that was handed over: ' + seen.size + ' colours on the page');
+    }
     await w(4000 * slow);
     $('#ride-replay').click();
     const from = V.ride.show?.t;
@@ -100,7 +117,7 @@ if (await until('the bike', () => $('html.ready'))) {
       for (let i = 0; i < d.length; i += 4) tones.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
       ok(!v.error && Math.abs(v.duration - file.clip.seconds) < 0.2 && v.videoWidth === file.clip.width && tones.size > 30, 'plays: ' + JSON.stringify(file.clip) + ' ' + file.name + ' ' + file.size + ' bytes in ' + ((Date.now() - t) / 1000).toFixed(0) + ' s, ' + v.duration.toFixed(2) + ' s ' + v.videoWidth + 'x' + v.videoHeight + ', ' + tones.size + ' colours' + (v.error ? ', ' + v.error.message : ''));
       const heard = await new OfflineAudioContext(2, 100, 48000).decodeAudioData(await file.arrayBuffer()).catch((e) => String(e));
-      if (heard.length) { let top = 0; for (const x of heard.getChannelData(0)) top = Math.max(top, Math.abs(x)); ok(top > 0.05, 'and is heard: ' + heard.duration.toFixed(2) + ' s, up to ' + top.toFixed(2)); } else console.log('     its sound, taken apart: ' + heard);
+      if (heard.getChannelData) { let top = 0; for (const x of heard.getChannelData(0)) top = Math.max(top, Math.abs(x)); ok(top > 0.05, 'and is heard: ' + heard.duration.toFixed(2) + ' s, up to ' + top.toFixed(2)); } else console.log('     its sound, taken apart: ' + heard);
       if (!raw) {
         console.log('STEP clip');
         await w(2000 * slow);

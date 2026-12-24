@@ -13,6 +13,7 @@ CLANG_ENABLE_MODULES = YES
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_FILE = Info.plist
 INFOPLIST_KEY_CFBundleDisplayName = Ninja ZX-6R
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.games
 INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES

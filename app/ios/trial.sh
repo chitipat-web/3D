@@ -9,18 +9,26 @@ xcrun simctl install booted "$app"
 # the drawing of a page that takes longer than about half a minute, and its sound
 # system gives up as well: so fewer pixels there, and no sound.
 [ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext;"
+# as if its screen showed 120: a simulated one never does, but the drawing is the same
+[ "$(uname -m)" = arm64 ] && export SIMCTL_CHILD_ZX6R_FAST=120
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1};
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
+few() { # few <seconds> <command>: for so long at most
+  local most=$1; shift
+  "$@" & local it=$!
+  for ((i = 0; i < most * 2; i++)); do kill -0 $it 2> /dev/null || { wait $it; return; }; sleep 0.5; done
+  kill -9 $it; echo "took more than $most s"; return 1
+}
 shoot() { # says why when it cannot
-  xcrun simctl io booted screenshot "$out/$1.png" > "$out/shot.txt" 2>&1 && return
-  { echo "no picture of $1:"; cat "$out/shot.txt"; [ -e "$out/screens.txt" ] || xcrun simctl io booted enumerate | tee "$out/screens.txt" | head -60; } >> "$out/pictures.txt" 2>&1
+  few 60 xcrun simctl io booted screenshot "$out/$1.png" > "$out/shot.txt" 2>&1 && return
+  { echo "no picture of $1:"; cat "$out/shot.txt"; [ -e "$out/screens.txt" ] || few 30 xcrun simctl io booted enumerate > "$out/screens.txt" 2>&1; } >> "$out/pictures.txt"
 }
 seen=""; end=$((SECONDS + ${PATIENCE:-1200}))
 while [ $SECONDS -lt $end ]; do
   for step in $(grep -ao 'STEP [a-z]*' "$log" | cut -d' ' -f2); do
     case " $seen " in *" $step "*) ;; *) shoot "$step"; seen="$seen $step" ;; esac
   done
-  grep -aq 'log END' "$log" && break
+  grep -aqE 'log END|trial ended failure' "$log" && break
   sleep 0.5
 done
 cat "$log"

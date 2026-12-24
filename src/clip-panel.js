@@ -20,7 +20,7 @@ export class ClipPanel {
     this.picky = picky; // where the page may only hand files to its host
     this.el = $('#clip');
     this.maker = new ClipMaker({ ride, engine, canvas, stage });
-    this.choice = { seconds: 20, tall: false, labels: true };
+    this.choice = { seconds: 20, tall: false, labels: true, quick: false };
     try {
       const c = JSON.parse(localStorage.getItem(CHOICE));
       for (const k of Object.keys(this.choice)) if (typeof c?.[k] === typeof this.choice[k]) this.choice[k] = c[k];
@@ -36,6 +36,7 @@ export class ClipPanel {
     for (const b of $$('[data-clip-s]')) b.addEventListener('click', () => choose({ seconds: +b.dataset.clipS })); // 0: a whole lap
     for (const b of $$('[data-clip-tall]')) b.addEventListener('click', () => choose({ tall: b.dataset.clipTall === '1' }));
     on('#clip-labels', () => choose({ labels: !this.choice.labels }));
+    on('#clip-quick', () => choose({ quick: !this.choice.quick }));
     on('#film-video', () => this.open());
     on('#clip-go', () => this.#make());
     on('#clip-stop', () => this.back());
@@ -58,13 +59,14 @@ export class ClipPanel {
   }
 
   #choices() {
-    const { tall, labels } = this.choice;
+    const { tall, labels, quick } = this.choice;
     this.lap = this.#lap();
     $('[data-clip-s="0"]').hidden = !this.lap;
     const seconds = this.choice.seconds || (this.lap ? 0 : 60);
     for (const b of $$('[data-clip-s]')) b.setAttribute('aria-pressed', String(+b.dataset.clipS === seconds));
     for (const b of $$('[data-clip-tall]')) b.setAttribute('aria-pressed', String((b.dataset.clipTall === '1') === tall));
     $('#clip-labels').setAttribute('aria-pressed', String(labels));
+    $('#clip-quick').setAttribute('aria-pressed', String(quick));
   }
 
   // step: 'ask', 'run' or 'done'

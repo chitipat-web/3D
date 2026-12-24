@@ -1,6 +1,7 @@
 // Losing the graphics card. A phone takes it away when it runs short of memory,
 // and not everything comes back by itself. So the page starts again, the second
 // time in a row with a lighter picture; after the third it waits to be asked.
+import { choose } from './beat.js';
 export const PICTURE = 'zx6r-ride-picture'; // where the chosen picture quality is kept
 const LOST = 'zx6r-lost';
 let starting = false;
@@ -12,7 +13,10 @@ export function startAgain() {
     const last = JSON.parse(sessionStorage.getItem(LOST));
     if (last && Date.now() - last.at < 300000) times = last.times + 1;
     sessionStorage.setItem(LOST, JSON.stringify({ at: Date.now(), times }));
-    if (times > 1) localStorage.setItem(PICTURE, JSON.stringify({ mode: 'smooth', at: 0 }));
+    if (times > 1) {
+      localStorage.setItem(PICTURE, JSON.stringify({ mode: 'smooth', at: 0 }));
+      choose(false); // 60 pictures a second will do
+    }
   } catch {
     times = 3; // no way to count: do not go round in circles
   }

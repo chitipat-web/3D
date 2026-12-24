@@ -12,6 +12,7 @@ final class PageController: UIViewController {
     private var web: WKWebView!
     private var saving: (file: FileHandle, at: URL)?
     private var shown: URL? // the model in the AR view
+    private var quick: CADisplayLink?
 
     override func loadView() {
         let c = WKWebViewConfiguration()
@@ -21,10 +22,16 @@ final class PageController: UIViewController {
         c.defaultWebpagePreferences.preferredContentMode = .mobile
         // what the page asks of the phone (src/app.js)
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "phone")
+        var most = UIScreen.main.maximumFramesPerSecond // 120 on the Pro models
+        #if DEBUG
+        most = ProcessInfo.processInfo.environment["ZX6R_FAST"].flatMap(Int.init) ?? most
+        #endif
         c.userContentController.addUserScript(WKUserScript(source: """
             window.ZX6RApp = (() => {
               const ask = (...what) => webkit.messageHandlers.phone.postMessage(what);
               return {
+                fast: \(most),
+                quick: (on) => { ask('quick', on); },
                 awake: (on) => { ask('awake', on); },
                 save: (name, type) => ask('save', name),
                 add: (piece) => ask('add', piece),
@@ -55,6 +62,22 @@ final class PageController: UIViewController {
     override var prefersStatusBarHidden: Bool { true }
     // a thumb on the throttle is near the edge: the first swipe there is the page's
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
+
+    // ---- a screen that can show 120 pictures a second does so only when asked.
+    // The page draws them itself (src/beat.js); this keeps the screen going.
+    private func keepQuick(_ on: Bool) {
+        quick?.invalidate()
+        quick = nil
+        guard on else { return }
+        let link = CADisplayLink(target: Beat(), selector: #selector(Beat.tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        quick = link
+    }
+
+    private final class Beat: NSObject {
+        @objc func tick() {}
+    }
 
     // ---- files the page saves
     private func start(_ name: String) -> Bool {
@@ -110,6 +133,9 @@ extension PageController: WKScriptMessageHandlerWithReply {
         switch what {
         case "awake":
             UIApplication.shared.isIdleTimerDisabled = yes
+            return (true, nil)
+        case "quick":
+            keepQuick(yes)
             return (true, nil)
         case "save": return (start(text ?? "file"), nil)
         case "add": return (add(text ?? ""), nil)
@@ -183,7 +209,7 @@ final class PageFiles: NSObject, WKURLSchemeHandler {
 /// For app/ios/trial.sh: what the page says goes to the terminal.
 enum Trial {
     static let watch = (ProcessInfo.processInfo.environment["ZX6R_FIRST"] ?? "") + "\n" + """
-        for (const k of ['log', 'warn', 'error']) { const f = console[k]; console[k] = (...a) => { f.apply(console, a); webkit.messageHandlers.phone.postMessage(['log', k + ' ' + a.map((x) => x?.stack || String(x)).join(' ')]); }; }
+        for (const k of ['log', 'info', 'warn', 'error']) { const f = console[k]; console[k] = (...a) => { f.apply(console, a); webkit.messageHandlers.phone.postMessage(['log', k + ' ' + a.map((x) => x?.stack || String(x)).join(' ')]); }; }
         addEventListener('error', (e) => console.error('uncaught', e.message, e.filename, e.lineno));
         addEventListener('unhandledrejection', (e) => console.error('unhandled', e.reason));
         """
