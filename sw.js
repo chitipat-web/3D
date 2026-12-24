@@ -9,7 +9,7 @@ const FILES = {
  "icons/icon-192.png": "a2554f713d116ab32a15",
  "icons/icon-512.png": "d159b449cfd500f686e1",
  "icons/maskable-512.png": "d3fc78676758bced7b13",
- "index.html": "63c9a7b53c4e198e4397",
+ "index.html": "e74351bbec31a7b8631c",
  "manifest.webmanifest": "592586d090b65bafa5a6",
  "src/accessories.js": "e992f5a2003afea4d64e",
  "src/accessory-parts.js": "21e9360733ebf827fb85",

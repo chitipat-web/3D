@@ -240,7 +240,7 @@ body {
 .home-side { position: absolute; right: calc(var(--right) + 4px); bottom: calc(var(--bottom) + 20px); display: grid; gap: 10px; width: 300px; }
 .home-card { background: rgba(6, 9, 7, 0.68); border-left: 3px solid var(--accent); padding: 11px 14px 12px; }
 #home-track { position: relative; display: flex; align-items: center; }
-#pick-course { display: grid; width: 100%; gap: 1px; margin: 0 0 5px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fg); text-align: left; }
+#pick-course { display: grid; align-content: center; width: 100%; min-height: 44px; gap: 1px; margin: 0 0 5px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--fg); text-align: left; }
 #pick-course::after { content: ""; position: absolute; inset: 0; } /* all of the card is the button */
 #pick-course:active { transform: none; }
 #pick-course:focus-visible { outline: 0; }
