@@ -50,9 +50,31 @@ Apple ไม่ให้ iPhone เปิดแอปที่ยังไม่
 
 | ทาง | ต้องมี | อยู่ได้นาน |
 | --- | --- | --- |
+| **[TestFlight ผ่าน GitHub](#ส่งขึ้น-testflight-โดยไม่ต้องมี-mac)** | สมาชิก Apple Developer Program (เสียเงินรายปี) ไม่ต้องมี Mac | [90 วันต่อครั้งที่ส่ง](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) กดส่งใหม่ได้เรื่อย ๆ |
+| Xcode เปิด `app/ios/ZX6R.xcodeproj` เลือก Team ของตัวเอง แล้วกด Run | Mac และ Apple ID (ฟรีก็ได้) | บัญชีฟรี [7 วัน](https://developer.apple.com/support/compare-memberships/) แล้วต้องติดตั้งใหม่ |
 | [AltStore Classic](https://faq.altstore.io/) เปิดไฟล์ [zx6r-2019-unsigned.ipa](https://chitipat-web.github.io/3D/app/zx6r-2019-unsigned.ipa) | Apple ID ฟรี และคอมพิวเตอร์ตอนติดตั้ง | 7 วัน แล้วต้องต่ออายุใน AltStore |
-| Xcode เปิด `app/ios/ZX6R.xcodeproj` เลือก Team ของตัวเอง แล้วกด Run | Mac และ Apple ID ฟรี | [7 วัน](https://developer.apple.com/support/compare-memberships/) แล้วต้องติดตั้งใหม่ |
-| TestFlight หรือ App Store | สมาชิก Apple Developer Program (เสียเงินรายปี) | ตามเงื่อนไขของ Apple |
+
+ก่อนเปิดใน Xcode ต้องสร้างหน้าเว็บในแอปก่อนหนึ่งครั้ง: `npm ci && node tools/app-page.mjs app/ios/page`
+
+#### ส่งขึ้น TestFlight โดยไม่ต้องมี Mac
+
+Mac ของ GitHub สร้างแอป Apple เซ็นให้ แล้วแอปไปโผล่ใน TestFlight บน iPhone ทำข้อ 1–4 ครั้งเดียว ครั้งต่อไปกดข้อ 5 ข้อเดียว
+
+1. **ลงทะเบียนรหัสแอป** ที่ [Identifiers](https://developer.apple.com/account/resources/identifiers/list): **+** → App IDs → App → เลือก Explicit แล้วใส่ Bundle ID `io.github.chitipatweb.zx6r` → Register
+2. **สร้างแอป** ที่ [App Store Connect](https://appstoreconnect.apple.com/apps): **+** → New App → iOS ตั้งชื่ออะไรก็ได้ที่ยังไม่มีใครใช้ เลือก Bundle ID จากข้อ 1 ช่อง SKU ใส่ `zx6r`
+3. **สร้างคีย์** ที่ [Users and Access → Integrations](https://appstoreconnect.apple.com/access/integrations/api) แท็บ **Team Keys**: **+** → Access เลือก **Admin** → Generate แล้วดาวน์โหลดไฟล์ `AuthKey_….p8` (Apple ให้ดาวน์โหลดได้ครั้งเดียว)
+4. **ใส่คีย์ใน GitHub** ที่ [Settings → Secrets and variables → Actions](https://github.com/chitipat-web/3D/settings/secrets/actions) → New repository secret สามตัว
+
+   | ชื่อ | ค่า |
+   | --- | --- |
+   | `ASC_KEY_ID` | Key ID ของคีย์ |
+   | `ASC_ISSUER_ID` | Issuer ID (เหนือรายการคีย์) |
+   | `ASC_KEY_P8` | เนื้อในไฟล์ `.p8` ทั้งหมด รวมบรรทัด BEGIN และ END |
+
+5. **ส่ง** ที่ [Actions → TestFlight](https://github.com/chitipat-web/3D/actions/workflows/testflight.yml) → Run workflow ถ้ายังขาดอะไร ข้อความสีแดงจะบอกว่าต้องไปทำอะไรที่ไหน
+6. **ติดตั้ง** ใน App Store Connect เปิดแอป → แท็บ TestFlight → Internal Testing **+** สร้างกลุ่ม เปิด "Enable automatic distribution" แล้วเพิ่มตัวเอง จากนั้นเปิดแอป TestFlight บน iPhone
+
+คีย์ Admin ทำได้แทบทุกอย่างในบัญชี ห้ามใส่ไว้ในไฟล์ของโปรเจกต์หรือส่งให้ใคร ถ้าสงสัยว่าหลุดให้กด Revoke ทันที
 
 **ติดตั้งผ่านเบราว์เซอร์**
 
@@ -412,6 +434,7 @@ app/
   zx6r-2019-unsigned.ipa  แอป iOS ที่ยังไม่ได้เซ็น
   android/              โค้ดแอป Android: หน้าต่างเต็มจอ ปุ่มย้อนกลับ การบันทึกไฟล์ และเลขเวอร์ชัน
   ios/                  โค้ดแอป iOS (Swift) และโปรเจกต์ Xcode
+    testflight.mjs      ตรวจคีย์ของ Apple ก่อนส่งขึ้น TestFlight
   fonts/                ฟอนต์ของหน้าเว็บที่ฝังไปกับแอป (OFL)
   older-phones.js       คำสั่งที่ WebView รุ่นเก่าและ iOS 15 ไม่มี
   trial.js              บทลองที่รันในแอปบนโทรศัพท์จำลอง
