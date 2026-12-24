@@ -262,9 +262,14 @@ export function buildEngine(M) {
   }
   rad.add(mesh(radBox(0.004, 0.044, -0.2, 0.05, -0.165, 0.165, 24), coreMat, 'RadiatorCore'));
   const tanks = [];
-  for (const s of [-1, 1]) tanks.push(radBox(0, 0.048, -0.212, 0.062, s > 0 ? 0.162 : -0.19, s > 0 ? 0.19 : -0.162, 1, false));
+  for (const s of [-1, 1]) {
+    // each end tank is cut off below, where the fairing draws in
+    const w = (b0, b1, z) => tanks.push(radBox(0, 0.048, b0, b1, s > 0 ? 0.162 : -z, s > 0 ? z : -0.162, 1, false));
+    w(-0.12, 0.062, 0.19);
+    w(-0.212, -0.12, 0.168);
+  }
   tanks.push(radBox(0, 0.048, 0.05, 0.075, -0.19, 0.19, 24));
-  tanks.push(radBox(0, 0.048, -0.222, -0.2, -0.19, 0.19, 24));
+  tanks.push(radBox(0, 0.048, -0.222, -0.2, -0.16, 0.16, 24));
   // brackets up to the frame and a slim bracket along each end tank's
   // rear edge (the dark bar between the two openings of each vent)
   for (const s of [-1, 1]) {
