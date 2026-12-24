@@ -15,10 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['android-34;google_apis', 'android-36;google_apis']
+        image: ['android-36;google_apis']
         gpu: [swiftshader_indirect]
         size: ['1080x2340']
-        page: [now, plain, nohome, v37]
+        page: [both, noclip, noskew, noshadow, nogradient, noanim, noblur, now]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,9 +36,17 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - name: Which page
         run: |
-          [ ${{ matrix.page }} = v37 ] && git checkout ed7ef332fc0b0104c686650eb537a4d28055c8e2 -- index.html src app/older-phones.js
-          [ ${{ matrix.page }} = plain ] && sed -i 's#^</style>#.loading, .loading * { background: \#060807 !important; clip-path: none !important; transform: none !important; animation: none !important; text-shadow: none !important; }\n</style>#' index.html
-          [ ${{ matrix.page }} = nohome ] && sed -i 's#^</style>#:root:not(.ready) \#home { display: none !important; }\n</style>#' index.html
+          case ${{ matrix.page }} in
+            both) css='.loading, .loading *, .loading *::before, .loading *::after { background: #060807 !important; transform: none !important; animation: none !important; text-shadow: none !important; } :root:not(.ready) #home { display: none !important; }' ;;
+            noclip) css='*, *::before, *::after { clip-path: none !important; }' ;;
+            noskew) css='*, *::before, *::after { transform: none !important; }' ;;
+            noshadow) css='*, *::before, *::after { text-shadow: none !important; box-shadow: none !important; }' ;;
+            nogradient) css='*, *::before, *::after { background-image: none !important; }' ;;
+            noanim) css='*, *::before, *::after { animation: none !important; transition: none !important; }' ;;
+            noblur) css='*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; filter: none !important; }' ;;
+            *) css='' ;;
+          esac
+          CSS="$css" python3 -c "import os; s = open('index.html').read(); assert s.count('\n</style>') == 1; open('index.html', 'w').write(s.replace('\n</style>', '\n' + os.environ['CSS'] + '\n</style>'))"
           git diff --stat HEAD; node node_modules/esbuild/install.js && node tools/build-apk.mjs --test out/zx6r-test.apk
       - name: Start a phone
         run: |
