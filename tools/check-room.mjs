@@ -12,7 +12,7 @@ const key = (i) => `rider-${i}-0123456789abcdef`;
 function make() {
   const seen = {};
   const dropped = [];
-  const room = new Room({ send: (id, m) => ((seen[id] ||= []).push(m)), all: (m, but) => Object.keys(seen).forEach((i) => +i !== but && seen[i].push(m)), drop: (id) => dropped.push(id) });
+  const room = new Room({ send: (id, m) => ((seen[id] ||= []).push(m)), drop: (id) => dropped.push(id) });
   return { room, seen, dropped, last: (id) => seen[id].filter((m) => m.t === 'room').at(-1) };
 }
 const hello = (i, more = {}) => ({ key: key(i), name: `คนที่ ${i}`, look: { paint: 'krt' }, ...more });
@@ -35,7 +35,7 @@ const hello = (i, more = {}) => ({ key: key(i), name: `คนที่ ${i}`, lo
 }
 // a race
 {
-  const { room, last, seen } = make();
+  const { room, last } = make();
   room.join(hello(0, { make: true }), 0);
   room.join(hello(1), 0);
   room.join(hello(2), 0);
@@ -69,8 +69,6 @@ const hello = (i, more = {}) => ({ key: key(i), name: `คนที่ ${i}`, lo
   ok(room.state.phase === 'end' && !room.rider(2).ms, 'and then it is over');
   room.hear(0, { t: 'go' }, at + 500e3);
   ok(room.rider(1).grid === 2, 'the winner starts the next one from the back');
-  room.hear(1, { t: 'say', n: 3 }, 0);
-  ok(seen[2].at(-1).t === 'say' && seen[2].at(-1).id === 1, 'things to say go round');
 }
 // a phone that cheats with the clock; one that gets lost
 {
@@ -102,8 +100,8 @@ const hello = (i, more = {}) => ({ key: key(i), name: `คนที่ ${i}`, lo
   ok(room.state.phase === 'race' && !room.rider(1).in, 'whoever does not get ready is left behind');
   room.hear(0, { t: 'out' }, 60e3);
   ok(room.state.phase === 'end', 'giving up ends a race alone');
-  room.hear(0, { t: 'again' }, 61e3);
-  ok(room.state.phase === 'lobby', 'back to the lobby');
+  room.hear(0, { t: 'set', laps: 5 }, 61e3);
+  ok(room.state.race.laps === 5, 'the next race can be chosen while the results are up');
   room.away(0, 62e3);
   ok(room.host === 1, 'the next one is host when the host has gone');
 }

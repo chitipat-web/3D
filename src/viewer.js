@@ -13,6 +13,7 @@ import { Nooks, showNooks } from './nooks.js';
 import { createEnvironment, addStudioLights, createFloor, loadStudioHDR, STUDIO_HDR } from './studio.js';
 import { Garage } from './garage.js';
 import { Home, Shots } from './home.js';
+import { Online } from './online.js';
 import { SPEC, FA, RA, PF, forkAt } from './layout.js';
 import { EngineSound } from './engine-sound.js';
 import { LIVERY_FONTS } from './livery.js';
@@ -528,7 +529,8 @@ function measureFree() {
   const [W, H] = [stageEl.clientWidth, stageEl.clientHeight];
   const box = (sel) => $(sel).getBoundingClientRect();
   Object.assign(free, { left: 0, right: W, top: 0, bottom: H });
-  if (page === 'home') {
+  if (page === 'online') Object.assign(free, W > H ? { left: W * 0.34, right: W * 1.04, top: H * 0.1, bottom: H * 0.95 } : { top: 0, bottom: H * 0.4 }); // behind the lists
+  else if (page === 'home') {
     const main = box('.home-main');
     const side = box('.home-side');
     if (W <= H) Object.assign(free, { top: box('.home-main .logo').bottom + 4, bottom: (side.height ? side : box('#pick-mode')).top - 6 });
@@ -771,6 +773,7 @@ const FIGURES = [
 ];
 let stockFigures = null;
 let home = null; // the title screen, set up with ride mode
+let online = null; // and playing with friends, where there is a server for it
 function showFigures() {
   if (!ride) return; // the track is not laid out yet
   stockFigures ??= bench(tune([]), ride.track);
@@ -895,7 +898,7 @@ function lookAt([d, t, dist]) {
   showKit();
 }
 // dock tabs
-const tabs = [...$$('[role="tab"]')];
+const tabs = [...$$('[role="tab"][aria-controls^="panel-"]')];
 function selectTab(tab) {
   tabs.forEach((t) => {
     const on = t === tab;
@@ -942,7 +945,7 @@ function setPlace(name) {
 function openPage(name, tab = null) {
   page = root.dataset.page = name;
   tween = null;
-  if (name === 'home') {
+  if (name === 'home' || name === 'online') {
     setHotspots(false);
     setDims(false);
     putTogether();
@@ -950,7 +953,8 @@ function openPage(name, tab = null) {
     openSpec(false);
     setPlace('garage');
     currentView = null;
-    home.show();
+    if (name === 'home') home.show();
+    else online.show();
     measureFree();
     shots.start();
     return;
@@ -1254,6 +1258,15 @@ const WARM = 29; // a layer for what is being made ready
     scene, camera, canvas: view, renderer, bike, materials: M, lights, floor, engine, small, reducedMotion,
     hooks: {
       getRider,
+      // what the bike wears, and something else for a moment (src/race.js)
+      look: () => ({ paint: currentLivery, kit: [...kit.on], color: kit.color, wheel: kit.wheel, number: kit.number }),
+      dress({ paint, kit: on, color, wheel, number }) {
+        const id = LIVERIES[paint] ? paint : 'krt';
+        setLivery(bike, id);
+        kit.set(on, { color, wheel, number });
+        kit.repaint();
+        rider.setLivery(id);
+      },
       kit,
       onCourse() {
         stockFigures = null; // its lap was round the other circuit
@@ -1370,21 +1383,24 @@ const WARM = 29; // a layer for what is being made ready
         rider.group.visible = riderOn;
         rider.firstPerson(false);
         rider.pose({ tuck: 0.3 });
-        openPage('home');
+        const next = online?.left();
+        openPage(next || 'home');
         resize();
         stayAwake(false);
         askScreen(false);
         if (filled() && !wasFilled) fill(false);
-        $('#ride-start').focus({ preventScroll: true });
+        $(next ? '#net-home' : '#ride-start').focus({ preventScroll: true });
       },
+      onBest: (at) => online?.best(at).catch(() => {}),
     },
   });
   home = new Home({ ride, kit });
   showFigures();
   home.show();
-  $('#ride-start').addEventListener('click', () => {
-    if (ride.active || ride.loading) return;
-    home.leave();
+  // race: against friends, or null
+  const start = (race = null) => {
+    if (ride.active || ride.loading) return null;
+    home.leave(race);
     // the engine first: browsers allow sound only straight from the click
     idling = ignition;
     if (!ignition) toggleEngine();
@@ -1392,12 +1408,18 @@ const WARM = 29; // a layer for what is being made ready
     wasFilled = filled();
     if (small && canFill() && !wasFilled) fill(true);
     stayAwake(true);
-    ride.enter().catch((e) => {
+    return ride.enter(race).catch((e) => {
       console.error(e);
       engine.ctx?.suspend();
       startAgain();
     });
-  });
+  };
+  $('#ride-start').addEventListener('click', () => start());
+  if (Online.on) {
+    online = new Online({ ride, start, open: openPage, look: () => ride.hooks.look(), sound: () => engine.unlock() });
+    root.dataset.net = 'on';
+    if (online.invited) openPage('online');
+  }
   const button = $('#ride-full');
   button.hidden = !canFill();
   button.addEventListener('click', () => {
@@ -1686,7 +1708,7 @@ if (phoneApp) {
       card.click();
       return true;
     }
-    if (page === 'shop') {
+    if (page !== 'home') {
       openPage('home');
       return true;
     }
@@ -1694,7 +1716,7 @@ if (phoneApp) {
   };
 }
 window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get pace() { return pace; }, beat, paper, garage, home, shots, nooks, showNooks, openPage, scene, camera, controls, floor, lampsOn,
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get online() { return online; }, get pace() { return pace; }, beat, paper, garage, home, shots, nooks, showNooks, openPage, scene, camera, controls, floor, lampsOn,
   free: () => [free.left, free.top, free.right, free.bottom],
   // where the bike is on the screen
   fitted() {

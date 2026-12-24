@@ -24,7 +24,7 @@ export const cleanRace = (o, was = { course: 'hills', real: true, laps: 2 }) => 
 });
 
 export class Room {
-  // net: { send(id, message), all(message, but), drop(id) }
+  // net: { send(id, message), drop(id), seat(id) }
   constructor(net, saved = null) {
     this.net = net;
     this.state = saved || { made: false, race: cleanRace(), phase: 'lobby', run: 0, at: 0, end: 0, first: 0, riders: [] };
@@ -103,12 +103,9 @@ export class Room {
         Object.assign(r, { name: cleanName(m.name), look: cleanLook(m.look) });
         break;
       case 'set':
-        if (!host || s.phase !== 'lobby') return;
+        if (!host || s.phase === 'load' || s.phase === 'race') return;
         s.race = cleanRace(m, s.race);
         break;
-      case 'say': // one of a few things to say, by number
-        if (Number.isInteger(m.n) && m.n >= 0 && m.n < 12) this.net.all({ t: 'say', id, n: m.n });
-        return;
       case 'go': {
         if (!host || s.phase === 'load' || s.phase === 'race') return;
         const on = this.riders.filter((q) => !q.away);
@@ -130,7 +127,7 @@ export class Room {
         // the race time runs from the lights, on the clock of this room
         if (r.lap >= s.race.laps) {
           const real = now - s.at;
-          r.ms = m.ms > real - 4000 && m.ms <= real + 500 ? Math.round(m.ms) : real;
+          r.ms = m.ms > real - HOLD - 5000 && m.ms <= real + 500 ? Math.round(m.ms) : real;
           s.first ||= now;
           if (s.first === now) s.end = now + Math.max(LATE, (now - s.at) * 0.6);
         }
@@ -140,10 +137,6 @@ export class Room {
         if (!r.in || r.ms) return;
         r.out = true;
         this.check(now);
-        break;
-      case 'again':
-        if (s.phase !== 'end' || !host) return;
-        s.phase = 'lobby';
         break;
       case 'bye':
         this.leave(id);

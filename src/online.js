@@ -1,0 +1,378 @@
+// The pages for playing with friends: a room to meet in before a race, and the
+// board of the fastest laps. The line to the server is in net.js, the race
+// itself in race.js.
+import { COURSES } from './ride-courses.js';
+import { Line, board, cleanCode, newCode, server } from './net.js';
+import { COLORS, Race, time } from './race.js';
+import { phoneApp } from './app.js';
+
+const $ = (sel) => document.querySelector(sel);
+const HOME = 'https://chitipat-web.github.io/3D/'; // where a friend can open the game
+const NAME = 'zx6r-name';
+const SEND = 'zx6r-send'; // may laps go to the board?
+const LAPS = [1, 2, 3, 5, 8];
+const WHY = {
+  none: 'ไม่มีห้องนี้ ลองดูรหัสอีกที',
+  full: 'ห้องเต็มแล้ว (6 คน)',
+  again: 'เข้าห้องนี้จากอีกหน้าจอแล้ว',
+  hello: 'เข้าห้องไม่ได้ ลองใหม่อีกครั้ง',
+  line: 'ต่อกับห้องแข่งไม่ได้ ดูว่าเครื่องต่อเน็ตอยู่ไหม แล้วลองใหม่',
+  late: 'เข้าสนามไม่ทันเพื่อน รอรอบต่อไปได้เลย',
+};
+const saved = (k, v) => {
+  try {
+    if (v === undefined) return localStorage.getItem(k) || '';
+    localStorage.setItem(k, v);
+  } catch {}
+  return v || '';
+};
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+const nameOf = (s) => [...String(s).replace(/[<>\p{C}]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 16).join('');
+
+export class Online {
+  // open(page): goes there; ride(race): into the circuit; look(): what the bike
+  // wears; sound(): keeps the sound ready, straight from a tap
+  constructor({ ride, open, start, look, sound }) {
+    Object.assign(this, { ride, open, start, look, sound });
+    this.room = null;
+    this.race = null;
+    this.tab = 'room';
+    this.at = { course: ride.track.course.id, real: ride.sim.real }; // what the board shows
+    this.pick = { course: ride.track.course.id, real: ride.sim.real, laps: 2 }; // for a new room
+    this.#wire();
+    const code = cleanCode(new URLSearchParams(location.search).get('room'));
+    if (code.length === 4) {
+      $('#net-code').value = code;
+      this.invited = true;
+    }
+  }
+
+  static get on() {
+    return !!server();
+  }
+
+  // ---------------------------------------------------------------- pages
+  #wire() {
+    const click = (sel, f) => $(sel).addEventListener('click', f);
+    const name = $('#net-name');
+    name.value = saved(NAME);
+    name.addEventListener('change', () => {
+      name.value = saved(NAME, nameOf(name.value));
+      this.line?.send({ t: 'look', name: this.name, look: this.look() });
+    });
+    click('#menu-net', () => this.open('online'));
+    click('#net-home', () => this.open('home'));
+    for (const t of ['room', 'board']) click(`#net-tab-${t}`, () => this.show(t));
+    click('#net-make', () => this.enter(newCode(), true));
+    $('#net-enter').addEventListener('submit', (e) => {
+      e.preventDefault();
+      $('#net-code').blur();
+      this.enter(cleanCode($('#net-code').value));
+    });
+    $('#net-code').addEventListener('input', ({ target }) => {
+      const v = cleanCode(target.value);
+      if (target.value !== v) target.value = v;
+    });
+    click('#net-leave', () => this.leave());
+    click('#net-share', () => this.#invite());
+    click('#net-go', () => {
+      this.sound();
+      this.line?.send({ t: 'go' });
+    });
+    const all = Object.keys(COURSES);
+    const next = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+    const set = (o) => {
+      Object.assign(this.pick, o);
+      this.line?.send({ t: 'set', ...o });
+    };
+    click('#net-course', () => set({ course: next(all, this.room.race.course) }));
+    click('#net-mode', () => set({ real: !this.room.race.real }));
+    click('#net-laps', () => set({ laps: next(LAPS, this.room.race.laps) }));
+    click('#board-course', () => this.#list({ course: next(all, this.at.course) }));
+    click('#board-mode', () => this.#list({ real: !this.at.real }));
+    click('#board-again', () => this.#list());
+    click('#board-send', () => this.#may(saved(SEND) !== 'on'));
+    // at the end of a race
+    click('#race-more', () => this.line?.send({ t: 'go' }));
+    click('#race-film', () => this.ride.watch());
+    click('#race-back', () => this.ride.exit());
+    for (const ev of ['online', 'focus']) window.addEventListener(ev, () => this.line?.wake());
+    document.addEventListener('visibilitychange', () => document.hidden || this.line?.wake());
+  }
+
+  get name() {
+    return nameOf($('#net-name').value) || 'นักบิด';
+  }
+
+  show(tab = this.tab) {
+    this.tab = tab;
+    for (const t of ['room', 'board']) $(`#net-tab-${t}`).setAttribute('aria-selected', String(t === tab));
+    $('#net-board').hidden = tab !== 'board';
+    $('#net-door').hidden = tab !== 'room' || !!this.room;
+    $('#net-room').hidden = tab !== 'room' || !this.room;
+    if (tab === 'board') this.#list();
+    else this.#draw();
+  }
+
+  // ---------------------------------------------------------------- the room
+  enter(code, make = false) {
+    if (this.line) return;
+    if (code.length !== 4) {
+      this.#why('รหัสห้องมีตัวอักษรอังกฤษ 4 ตัว');
+      return;
+    }
+    this.sound();
+    saved(NAME, nameOf($('#net-name').value));
+    this.#why('');
+    this.#busy(true);
+    this.making = make;
+    this.line = new Line(code, () => ({ name: this.name, look: this.look(), make, race: this.pick }), {
+      room: (view) => this.#told(view),
+      where: (id, word) => this.race?.hear(id, word),
+      line: () => {
+        this.#draw();
+        if (this.race) this.race.dirty = true;
+      },
+      no: (why) => {
+        this.line = null;
+        // four letters somebody else has already taken: others, then
+        if (why === 'taken' && make) {
+          this.#busy(false);
+          this.enter(newCode(), true);
+          return;
+        }
+        this.#gone(WHY[why] || WHY.hello);
+      },
+    });
+  }
+
+  leave() {
+    this.line?.close();
+    this.line = null;
+    this.#gone('');
+  }
+
+  #gone(why) {
+    this.room = null;
+    this.#busy(false);
+    this.#why(why);
+    if (this.race && this.ride.active) this.ride.exit();
+    this.show('room');
+  }
+
+  #busy(on) {
+    $('#net-door').dataset.busy = on ? 'yes' : 'no';
+    for (const b of document.querySelectorAll('#net-door button')) b.disabled = on;
+  }
+
+  #why(text) {
+    $('#net-why').textContent = text;
+  }
+
+  // How things are in the room now.
+  #told(view) {
+    const first = !this.room;
+    this.room = view;
+    if (first) {
+      this.#busy(false);
+      this.show('room');
+    }
+    const me = view.riders.find((r) => r.id === view.you);
+    if (view.phase === 'load' && me?.in && !me.here && this.race?.run !== view.run) this.#race(view);
+    else if (this.race) {
+      this.race.told(view);
+      if (this.race.lost && this.ride.active) {
+        this.ride.exit();
+        this.#why(WHY.late);
+      }
+    }
+    this.#draw();
+  }
+
+  async #race(view) {
+    const race = new Race({ line: this.line, room: view });
+    const { ride } = this;
+    this.race = race;
+    while (ride.loading) await new Promise((r) => setTimeout(r, 100));
+    if (ride.active) ride.exit();
+    this.race = race;
+    if (!this.room) return;
+    this.was ??= { course: ride.track.course.id, real: ride.sim.real };
+    ride.setCourse(view.race.course, false);
+    ride.sim.real = view.race.real;
+    await this.start(race);
+    if (this.race !== race || !ride.active) return;
+    if (race.lost) {
+      ride.exit();
+      this.#why(WHY.late);
+    } else this.line?.send({ t: 'here', run: race.run });
+  }
+
+  // back from the circuit; -> the page to go to, or null for the usual one
+  left() {
+    const { race, was, ride } = this;
+    if (!race) return null;
+    if (!race.over) this.line?.send({ t: 'out' });
+    this.race = null;
+    if (was) {
+      this.was = null;
+      ride.setCourse(was.course, false);
+      ride.sim.real = was.real;
+    }
+    return 'online';
+  }
+
+  #draw() {
+    const { room } = this;
+    if (!room || $('#net-room').hidden) return;
+    const { race, riders, you, phase } = room;
+    const host = room.host === you;
+    const busy = phase === 'load' || phase === 'race';
+    $('#net-letters').textContent = this.line?.code || '';
+    const past = !busy && riders.some((r) => r.ms);
+    const order = past || busy ? [...riders].sort((a, b) => (a.ms || 1e12) - (b.ms || 1e12) || a.id - b.id) : riders;
+    $('#net-riders').replaceChildren(...order.map((r, i) => {
+      const li = el('li', { className: `${r.id === you ? 'you' : ''}${r.away ? ' away' : ''}` });
+      li.style.setProperty('--c', COLORS[r.id]);
+      const what = r.away ? 'หลุดจากห้อง' : r.ms ? `${past ? `อันดับ ${i + 1} · ` : ''}${time(r.ms)}` : busy && r.in && !r.out ? 'กำลังแข่ง' : r.id === room.host ? 'หัวหน้าห้อง' : 'พร้อม';
+      li.append(el('b', { textContent: r.name }), el('span', { textContent: what }));
+      return li;
+    }), ...(riders.length < 6 ? [el('li', { className: 'free' }, el('b', { textContent: `ว่างอีก ${6 - riders.length} ที่` }))] : []));
+    const put = (id, text, note) => {
+      $(`${id} b`).textContent = text;
+      if (note !== undefined) $(`${id} small`).textContent = note;
+      $(id).disabled = !host || busy;
+    };
+    const c = COURSES[race.course] || COURSES.hills;
+    put('#net-course', c.name);
+    put('#net-mode', race.real ? 'สมจริง' : 'ขี่ง่าย');
+    put('#net-laps', `${race.laps} รอบ`);
+    const go = $('#net-go');
+    go.disabled = !host || busy || !this.line?.open;
+    const alone = riders.filter((r) => !r.away).length < 2;
+    go.querySelector('b').textContent = host ? 'เริ่มแข่ง' : busy ? 'กำลังแข่งอยู่' : 'รอเริ่มแข่ง';
+    $('#net-note').textContent = !this.line?.open ? 'หลุดจากเน็ต กำลังต่อใหม่…'
+      : busy ? 'จบรอบนี้แล้วได้ลงแข่งด้วยกัน'
+      : host ? (alone ? 'ยังมีคุณคนเดียว ส่งรหัสให้เพื่อนก่อน หรือเริ่มซ้อมเลยก็ได้' : 'ทุกคนพร้อมแล้ว กดเริ่มได้เลย')
+      : `${riders.find((r) => r.id === room.host)?.name || 'หัวหน้าห้อง'}เลือกสนามและกดเริ่ม`;
+  }
+
+  async #invite() {
+    const code = this.line?.code;
+    if (!code) return;
+    const url = `${HOME}?room=${code}`;
+    const text = `มาแข่ง ZX-6R กัน รหัสห้อง ${code}`;
+    if (phoneApp?.share) {
+      phoneApp.share(`${text}\n${url}`);
+      return;
+    }
+    if (navigator.share) try {
+      await navigator.share({ title: 'NINJA ZX-6R', text, url });
+      return;
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+    }
+    const b = $('#net-share span');
+    try {
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      b.textContent = 'คัดลอกลิงก์แล้ว';
+    } catch {
+      b.textContent = 'บอกรหัสนี้กับเพื่อนได้เลย';
+    }
+    setTimeout(() => (b.textContent = 'ส่งลิงก์ให้เพื่อน'), 2500);
+  }
+
+  // ---------------------------------------------------------------- the board
+  async #list(o = {}) {
+    Object.assign(this.at, o);
+    const { course, real } = this.at;
+    $('#board-course b').textContent = COURSES[course].name;
+    $('#board-mode b').textContent = real ? 'สมจริง' : 'ขี่ง่าย';
+    this.#sending();
+    const list = $('#board-list');
+    const say = $('#board-say');
+    const asked = (this.asked = {});
+    say.textContent = 'กำลังโหลด…';
+    $('#board-again').hidden = true;
+    let got;
+    try {
+      got = await board.list(course, real, saved('zx6r-who'));
+    } catch {
+      if (asked !== this.asked) return;
+      list.replaceChildren();
+      say.textContent = 'ต่อกับตารางเวลาไม่ได้ ดูว่าเครื่องต่อเน็ตอยู่ไหม';
+      $('#board-again').hidden = false;
+      return;
+    }
+    if (asked === this.asked) this.#rows(got);
+  }
+
+  #rows({ top, count, me }) {
+    const who = saved('zx6r-who');
+    const best = this.ride.fastest(this.at.course, this.at.real)?.t;
+    $('#board-list').replaceChildren(...top.map((r, i) => {
+      const b = el('button', { type: 'button' }, el('i', { textContent: i + 1 }), el('b', { textContent: r.name }), el('span', { textContent: time(r.ms) }), el('small', { textContent: 'แข่งกับเงา' }));
+      b.addEventListener('click', () => this.#against(r, b));
+      const li = el('li', { className: r.who === who ? 'you' : '' }, b);
+      return li;
+    }));
+    $('#board-say').textContent = !top.length ? 'ยังไม่มีใครทำเวลาไว้ เป็นคนแรกได้เลย'
+      : me ? `คุณอยู่อันดับ ${me.rank} จาก ${count} คน · ${time(me.ms)}`
+      : best ? `เวลาของคุณ ${time(best * 1000)} ยังไม่ขึ้นตาราง` : `มี ${count} คนในตาราง ลองทำเวลาดู`;
+  }
+
+  // their lap as the ghost of the next ride
+  async #against(r, b) {
+    const note = b.querySelector('small');
+    note.textContent = 'กำลังโหลด…';
+    this.sound();
+    try {
+      const { course, real } = this.at;
+      const { name, lap } = await board.lap(course, real, r.who);
+      const { ride } = this;
+      if (ride.active || ride.loading) return;
+      ride.setCourse(course);
+      ride.setMode(real);
+      ride.invite({ name, lap });
+      note.textContent = 'แข่งกับเงา';
+      this.open('home');
+      this.start(null);
+    } catch {
+      note.textContent = 'โหลดไม่ได้';
+    }
+  }
+
+  // laps go to the board only once the rider says so
+  #sending() {
+    const on = saved(SEND) === 'on';
+    const b = $('#board-send');
+    b.setAttribute('aria-pressed', String(on));
+    b.querySelector('b').textContent = on ? 'ส่งเวลาอัตโนมัติ: เปิด' : 'ส่งเวลาของฉันขึ้นตาราง';
+    b.querySelector('small').textContent = on ? `ใช้ชื่อ “${this.name}” กดเพื่อปิดและลบเวลาออก` : `ทุกคนที่เล่นจะเห็นชื่อ “${this.name}” กับเวลาที่ดีที่สุด`;
+  }
+
+  async #may(on) {
+    saved(SEND, on ? 'on' : 'off');
+    this.#sending();
+    try {
+      if (on) await this.best();
+      else await board.forget();
+    } catch {}
+    this.#list();
+  }
+
+  // The best lap of this circuit and mode to the board. Quiet when it fails:
+  // the next best lap, or the switch, takes it along.
+  async best({ course, real } = this.at) {
+    if (!server() || saved(SEND) !== 'on') return;
+    const lap = this.ride.fastest(course, real);
+    if (!lap) return;
+    const got = await board.send({ name: this.name, look: this.look(), course, real, ms: Math.round(lap.t * 1000), len: +this.ride.lengthOf(course).toFixed(1), s: lap.s, o: lap.o, lead: lap.lead });
+    if (got.who) saved('zx6r-who', got.who);
+    return got;
+  }
+}

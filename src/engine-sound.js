@@ -84,6 +84,12 @@ export class EngineSound {
     await this.building;
   }
 
+  // Straight from a tap: browsers allow sound only then. For a race that
+  // begins by itself later on.
+  unlock() {
+    this.#wake().catch(() => {});
+  }
+
   stop() {
     this.running = false;
     this.throttle = 0;

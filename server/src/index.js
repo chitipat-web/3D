@@ -39,7 +39,6 @@ export class RoomServer extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       this.room = new Room({
         send: (id, m) => this.#send(id, JSON.stringify(m)),
-        all: (m, but) => this.#pass(JSON.stringify(m), but),
         drop: (id) => this.#sockets(id).forEach((ws) => ws.close(1000, 'bye')),
       }, await ctx.storage.get('room'));
     });
@@ -122,7 +121,7 @@ export class RoomServer extends DurableObject {
     }
     if (!m || typeof m !== 'object') return;
     this.room.hear(id, m, now);
-    if (m.t !== 'ping' && m.t !== 'say') await this.#save(now);
+    if (m.t !== 'ping') await this.#save(now);
   }
 
   async webSocketClose(ws, code) {

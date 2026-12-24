@@ -313,11 +313,14 @@ export class RideSim {
   }
 
   // put the bike on the road at sample i, standing still
-  reset(i = this.pos ? this.pos.i : 0, off = 0) {
+  // (and `on` metres further along)
+  reset(i = this.pos ? this.pos.i : 0, off = 0, on = 0) {
     const { track } = this;
     const j = track.at(i);
     [this.x, this.z] = track.point(j, off);
     this.yaw = track.yaw[j];
+    this.x += Math.cos(this.yaw) * on;
+    this.z -= Math.sin(this.yaw) * on;
     this.v = 0;
     this.gear = 1;
     this.neutral = true;
@@ -449,7 +452,7 @@ export class RideSim {
     const wheelRpm = (v / TYRE_R / (2 * Math.PI)) * 60;
     this.sinceShift += dt;
     this.shiftT = Math.max(0, this.shiftT - dt);
-    if (this.thr > 0.03) this.neutral = false;
+    if (this.thr > 0.03 && !this.held) this.neutral = false; // held: waiting for the lights
     const rpmNow = wheelRpm * ratio(this.gear);
     // how hard the bike is being ridden decides which revs it holds
     this.pace += (this.thr - this.pace) * Math.min(1, (this.thr > this.pace ? 3 : 0.12) * dt);
@@ -488,7 +491,7 @@ export class RideSim {
     const drag = this.drag(v) + this.soft(v);
     let a = drive - (v > 0 ? brake + drag : 0) - G * Math.sin(road.slope);
     let nv = v + a * dt;
-    if (nv < 0 || (nv < 0.15 && this.thr < 0.02)) nv = 0;
+    if (nv < 0 || this.held || (nv < 0.15 && this.thr < 0.02)) nv = 0;
     a = (nv - v) / dt;
     this.accel += (a - this.accel) * Math.min(1, 14 * dt);
     this.v = nv;
@@ -515,7 +518,7 @@ export class RideSim {
     const drag = v > 0 ? this.drag(v) + this.soft(v) : 0;
     const r = limits.step(this, dt, Math.max(v, 1.5), Math.max(engine, -4), v > 0 ? this.brk * (this.aids ? 9.6 : 15) : 0, s, kMax, this.aids);
     let nv = v + (r.push - drag - G * Math.sin(this.road.slope)) * dt;
-    if (nv < 0 || (nv < 0.15 && this.thr < 0.02)) nv = 0;
+    if (nv < 0 || this.held || (nv < 0.15 && this.thr < 0.02)) nv = 0;
     this.accel += ((nv - v) / dt - this.accel) * Math.min(1, 14 * dt);
     this.v = nv;
     this.kappa = slow ? this.steer.x * kMax : r.kappa;

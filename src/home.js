@@ -171,9 +171,12 @@ export class Home {
   }
 
   // on the way into the ride: what the loading screen says
-  leave() {
+  leave(race) {
+    this.#map();
     const c = this.ride.choices();
-    $('#load-about').textContent = `${c.course.name} · ${c.mode.name} · แสง${c.light.name} · ${c.ghost.name === 'ไม่มี' ? 'ขี่คนเดียว' : `แข่งกับ${c.ghost.name}`}`;
+    const others = race ? race.room.riders.filter((r) => r.in).length - 1 : 0;
+    const who = race ? (others ? `แข่งกับเพื่อน ${others} คน` : 'ซ้อมคนเดียว') : c.ghost.name === 'ไม่มี' ? 'ขี่คนเดียว' : `แข่งกับ${c.ghost.name}`;
+    $('#load-about').textContent = `${c.course.name} · ${c.mode.name} · แสง${c.light.name} · ${who}`;
     const tips = TIPS.filter(([when]) => when !== (c.real ? 'easy' : 'real'));
     this.tip = ((this.tip ?? Math.floor(Math.random() * tips.length)) + 1) % tips.length;
     $('#load-tip').textContent = tips[this.tip][1];
