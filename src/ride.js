@@ -7,6 +7,7 @@ import { tune, setupKey, pilotLap } from './tuning.js';
 import { LapPath } from './ghost-path.js';
 import { Ghost } from './ghost.js';
 import { LightBike, ready } from './ride-light.js';
+import { drawMap } from './track-map.js';
 import { Effects } from './ride-effects.js';
 import { Tumble } from './rider-fall.js';
 import { createWorld } from './ride-world.js';
@@ -354,6 +355,7 @@ export class Ride {
     try {
       localStorage.setItem(MODE, real ? 'real' : 'easy');
     } catch {}
+    if (!this.active) return; // chosen on the title screen
     this.#grid();
     $('#ride-hint').classList.remove('gone');
     this.moved = false;
@@ -434,6 +436,7 @@ export class Ride {
     camera.far = 4200;
     camera.clearViewOffset();
     scene.add(this.sunTarget);
+    if (this.drawnLook !== this.look) this.#light();
     this.applyLook();
     this.rider = this.hooks.getRider();
     this.ghost.addRider(this.rider);
@@ -504,6 +507,7 @@ export class Ride {
 
   // Evening or midday: sky, reflections, and the shade of everything.
   #light() {
+    this.drawnLook = this.look;
     setLook(LOOKS[this.look]);
     this.envs[this.look] ??= outdoorEnvironment(this.renderer);
     const { trees } = this.world.userData;
@@ -515,16 +519,39 @@ export class Ride {
   setLight(look) {
     if (!LOOKS[look] || look === this.look) return;
     this.look = look;
-    this.#light();
-    this.applyLook();
-    this.#put('#ride-light-name', LOOKS[look].name);
     try {
       localStorage.setItem(LIGHT, look);
     } catch {}
+    if (!this.active) return; // see #mount
+    this.#light();
+    this.applyLook();
+    this.#put('#ride-light-name', LOOKS[look].name);
+  }
+
+  nextLight() {
+    const all = Object.keys(LOOKS);
+    this.setLight(all[(all.indexOf(this.look) + 1) % all.length]);
+  }
+
+  // What the next ride will be like, for the title screen: each choice with its
+  // place among the others.
+  choices() {
+    const { real } = this.sim;
+    const looks = Object.keys(LOOKS);
+    const own = this.laps[this.#key(setupKey(this.hooks.kit.on))];
+    const { who, list } = this.#rivals();
+    return {
+      real,
+      best: own?.t || 0,
+      mode: { name: real ? 'สมจริง' : 'ขี่ง่าย', at: real ? 0 : 1, of: 2 },
+      light: { name: LOOKS[this.look].name, at: looks.indexOf(this.look), of: looks.length },
+      ghost: { name: who === 'off' ? 'ไม่มี' : GHOSTS[who].name, at: list.indexOf(who), of: list.length },
+    };
   }
 
   // daylight instead of the studio (also after a theme change)
   applyLook() {
+    if (!this.envs) return; // still being built
     const { scene, lights } = this;
     scene.background = null;
     const look = LOOKS[this.look];
@@ -665,7 +692,7 @@ export class Ride {
     button('#ride-back', () => this.back());
     button('#ride-mode', () => this.setMode(!this.sim.real));
     button('#ride-aids', () => this.setAids(!this.sim.aids));
-    button('#ride-light', () => { const all = Object.keys(LOOKS); this.setLight(all[(all.indexOf(this.look) + 1) % all.length]); });
+    button('#ride-light', () => this.nextLight());
     button('#ride-ghost', () => this.nextGhost());
     button('#ride-mute', () => {
       this.engine.muted = !this.engine.muted;
@@ -1358,16 +1385,8 @@ export class Ride {
 
   // ---------------------------------------------------------------- HUD
   #map() {
-    const { track } = this;
-    const xs = [...track.x];
-    const zs = [...track.z];
-    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-    const pad = 32;
-    let d = '';
-    for (let i = 0; i < track.n; i += 6) d += `${d ? 'L' : 'M'}${xs[i].toFixed(0)} ${zs[i].toFixed(0)}`;
     const svg = $('#ride-map');
-    svg.setAttribute('viewBox', `${(x0 - pad).toFixed(0)} ${(z0 - pad).toFixed(0)} ${(x1 - x0 + 2 * pad).toFixed(0)} ${(z1 - z0 + 2 * pad).toFixed(0)}`);
-    svg.innerHTML = `<path d="${d}Z" class="road"/><path d="M${track.point(0, -26).map(Math.round).join(' ')}L${track.point(0, 26).map(Math.round).join(' ')}" class="start"/><circle r="17" class="them"/><circle r="21" class="me"/>`;
+    drawMap(svg, this.track, '<circle r="17" class="them"/><circle r="21" class="me"/>');
     this.dot = svg.querySelector('.me');
     this.them = svg.querySelector('.them');
     this.text = new Map();
@@ -1391,13 +1410,23 @@ export class Ride {
     return false;
   }
 
+  // until something is picked: the stock bike, or on it your own record
+  #against(own, setup) {
+    return (GHOSTS[this.pick] ? this.pick : setup ? 'stock' : 'mine') === 'mine' && own?.s ? 'mine' : 'stock';
+  }
+
+  // the choices: the stock bike, your own record once there is one, nobody
+  #rivals() {
+    const setup = setupKey(this.hooks.kit.on);
+    const own = this.laps[this.#key(setup)];
+    return { who: this.pick === 'off' ? 'off' : this.#against(own, setup), list: ['stock', ...(own?.s ? ['mine'] : []), 'off'] };
+  }
+
   // The lap to measure this one against, which is also the one the ghost rides.
   #opponent() {
     const { sim, laps, setup } = this;
     const own = laps[this.#key()];
-    // until something is picked: the stock bike, or on it your own record
-    const pick = GHOSTS[this.pick] ? this.pick : setup ? 'stock' : 'mine';
-    if (pick === 'mine' && own?.s) return { who: 'mine', lap: own };
+    if (this.#against(own, setup) === 'mine') return { who: 'mine', lap: own };
     // the stock bike as you rode it yourself, else as the autopilot does;
     // a lap from the grid is up against another one from the grid
     const grid = !sim.lapOn || sim.lapFrom < 20;
@@ -1406,11 +1435,10 @@ export class Ride {
     return { who: 'stock', lap: hand || this.pilot[grid ? 0 : 1] };
   }
 
-  // the choices: the stock bike, your own record once there is one, nobody
   nextGhost() {
-    const now = this.pick === 'off' ? 'off' : this.#opponent().who;
-    const list = ['stock', ...(this.laps[this.#key()]?.s ? ['mine'] : []), 'off'];
-    this.pick = list[(list.indexOf(now) + 1) % list.length];
+    const { who, list } = this.#rivals();
+    this.pick = list[(list.indexOf(who) + 1) % list.length];
+    if (!this.active) return;
     if (this.pick === 'off' && this.view === 'both') this.setView('chase');
     this.held = 0;
     this.#put('#ride-result', '');

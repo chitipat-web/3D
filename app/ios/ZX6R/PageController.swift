@@ -7,7 +7,7 @@ import WebKit
 final class PageController: UIViewController {
     private static let home = URL(string: "zx6r://app/index.html")!
     private static let model = URL(string: "https://chitipat-web.github.io/3D/models/kawasaki-zx6r-2019.usdz")!
-    private static let stage = UIColor(red: 0xdd / 255, green: 0xe0 / 255, blue: 0xe4 / 255, alpha: 1)
+    private static let stage = UIColor(red: 0x06 / 255, green: 0x08 / 255, blue: 0x07 / 255, alpha: 1)
 
     private var web: WKWebView!
     private var saving: (file: FileHandle, at: URL)?

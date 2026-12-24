@@ -10,6 +10,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildZX6R, setLivery } from './zx6r.js';
 import { createEnvironment, addStudioLights, createFloor, loadStudioHDR, STUDIO_HDR } from './studio.js';
+import { Garage } from './garage.js';
+import { Home, Shots } from './home.js';
 import { SPEC, FA, RA, PF, forkAt } from './layout.js';
 import { EngineSound } from './engine-sound.js';
 import { LIVERY_FONTS } from './livery.js';
@@ -34,6 +36,10 @@ const isDark = () => {
   if (t === 'light') return false;
   return matchMedia('(prefers-color-scheme: dark)').matches;
 };
+// 'home': the title screen, 'shop': the garage with its tools
+const root = document.documentElement;
+let page = 'home';
+root.dataset.page = page;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small = hasTouch || matchMedia('(max-width: 760px)').matches;
 
@@ -78,6 +84,12 @@ controls.autoRotateSpeed = 0.55;
 const lights = addStudioLights(scene, { shadowSize: small ? 1024 : 2048 });
 const floor = createFloor('#cccccc');
 scene.add(floor);
+// where the bike stands: the garage at night, or a plain studio
+const garage = new Garage({ small });
+const PLACE = 'zx6r-place'; // key of the saved choice for the tools: 'garage' or 'studio'
+let place = 'garage';
+let hall = reducedMotion ? 1 : 0; // how far the lamps have come on
+let hallFrom = 0;
 
 // ---------------------------------------------------------------- model
 const bike = buildZX6R({ livery: 'krt' });
@@ -95,7 +107,10 @@ let currentLivery = 'krt';
 loadLiveryFonts()
   .catch(() => false)
   .then(() => (document.fonts && document.fonts.load ? Promise.all(LIVERY_FONTS.map((f) => document.fonts.load(f).catch(() => null))) : null))
-  .then(() => setLivery(bike, currentLivery))
+  .then(() => {
+    setLivery(bike, currentLivery);
+    garage.words();
+  })
   .catch(() => {});
 
 // headlight beam on the floor + light state
@@ -106,10 +121,11 @@ scene.add(beam, beam.target);
 let lightsOn = true;
 function setLights(on) {
   lightsOn = on;
-  M.led.emissiveIntensity = on ? 7 : 0;
+  const night = place === 'garage' && !(ride && (ride.active || ride.loading));
+  M.led.emissiveIntensity = on ? (night ? 14 : 7) : 0;
   M.ledRed.emissiveIntensity = on ? 5 : 0.12;
-  M.lampFacets.emissiveIntensity = on ? 0.12 : 0;
-  M.lampCut.emissiveIntensity = on ? 0.35 : 0;
+  M.lampFacets.emissiveIntensity = on ? (night ? 0.9 : 0.12) : 0;
+  M.lampCut.emissiveIntensity = on ? (night ? 2.4 : 0.35) : 0;
   beam.intensity = on ? 10 : 0;
   $('#toggle-lights').setAttribute('aria-pressed', String(on));
 }
@@ -128,8 +144,12 @@ gtao.blendIntensity = 0.8;
 gtao.updateGtaoMaterial({ radius: 0.12, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
 // keep glass out of the AO normal/depth pass, and trees, whose pictures count as whole squares there
+// (a background picture would stand there as a plane through the bike)
+let behind = null;
 gtao.overrideVisibility = function () {
   const cache = this._visibilityCache;
+  behind = this.scene.background;
+  this.scene.background = null;
   this.scene.traverse((o) => {
     cache.set(o, o.visible);
     if (o.isPoints || o.isLine || (o.material && !Array.isArray(o.material) && (o.material.transparent || (o.material.alphaTest > 0 && (o.isInstancedMesh || o.userData.cards))))) o.visible = false;
@@ -139,6 +159,7 @@ gtao.overrideVisibility = function () {
 const { restoreVisibility } = GTAOPass.prototype;
 gtao.restoreVisibility = function () {
   restoreVisibility.call(this);
+  this.scene.background = behind;
   if (rider) rider.skipHidden(false);
 };
 // threshold sits above the lit floor/paint (HDR), so only LEDs and hot specular highlights glow
@@ -152,6 +173,7 @@ composer.addPass(output);
 function applyQuality() {
   gtao.enabled = quality >= 2;
   bloom.enabled = quality >= 1;
+  garage.every = quality ? (small ? 2 : 1) : 3; // how often the floor's mirror is drawn
 }
 applyQuality();
 
@@ -165,15 +187,30 @@ let proceduralEnv = null;
 const stage = new THREE.DataTexture(new Uint8Array(4), 1, 1);
 stage.colorSpace = THREE.SRGBColorSpace;
 function applyTheme() {
-  const dark = isDark();
-  const bg = new THREE.Color(css('--stage') || (dark ? '#15181c' : '#dcdfe3'));
+  const night = place === 'garage';
+  const dark = night || isDark();
+  const riding = !!ride && (ride.active || ride.loading);
+  if (night && !riding) scene.add(garage.group);
+  else garage.group.removeFromParent();
+  if (!riding) floor.visible = !night;
+  Object.assign(bloom, riding ? {} : night ? { strength: 0.42, radius: 0.55, threshold: 1.7 } : { strength: 0.45, radius: 0.3, threshold: 4.5 });
+  const bg = new THREE.Color(night ? '#060807' : css('--stage') || (dark ? '#15181c' : '#dcdfe3'));
   const hex = bg.getHex();
   stage.image.data.set([hex >> 16, (hex >> 8) & 255, hex & 255, 255]);
   stage.needsUpdate = true;
   scene.background = stage;
   scene.fog = new THREE.Fog(bg, 7, 16);
   floor.material.color.set(css('--floor') || (dark ? '#1b1f24' : '#cfd3d8'));
-  if (hdrEnv) {
+  if (night) {
+    const on = garage.light(hall);
+    scene.fog = null;
+    scene.environment = garage.environment(renderer);
+    scene.environmentRotation.set(0, 0, 0);
+    scene.environmentIntensity = 0.08 + 0.92 * on;
+    lights.key.intensity = 1.5 * on;
+    lights.fill.intensity = 0.2 * on;
+    lights.hemi.intensity = 0.06;
+  } else if (hdrEnv) {
     scene.environment = hdrEnv;
     // 135 deg puts the HDRI's soft boxes overhead and behind for the default
     // views, so black panels show soft gradients instead of a white glare
@@ -193,6 +230,8 @@ function applyTheme() {
   }
   if (ride && (ride.active || ride.loading)) ride.applyLook();
 }
+garage.shade(floor.getObjectByName('ContactShadow'));
+garage.notice(bike, lights.key, lights.fill, lights.hemi, beam);
 applyTheme();
 (async () => {
   // the offline single-file build embeds the HDRI as base64; the published
@@ -278,6 +317,7 @@ const exploders = [];
     exploders.push(entry);
   });
 }
+let shadeAge = 0; // pictures since something was put on or taken off
 let explodeK = 0;
 let explodeTarget = 0;
 function applyExplode(k) {
@@ -435,29 +475,57 @@ const VIEWS = {
   top: { d: [0.0005, 1, 0.004], t: [0, 0.45, 0] },
   cockpit: { d: [-0.85, 0.75, 0.0005], t: [0.45, 0.92, 0], fixed: 1.15 },
 };
-const free = { top: 0, bottom: 0 };
+// the part of the screen that the page leaves for the bike
+const free = { left: 0, right: 1, top: 0, bottom: 1 };
 function measureFree() {
-  const H = stageEl.clientHeight;
-  const W = stageEl.clientWidth;
-  const dock = $('.dock').getBoundingClientRect();
-  const title = $('.title').getBoundingClientRect();
-  const wide = W > 760;
-  free.top = wide ? Math.min(title.bottom, H * 0.16) : title.bottom + 6;
-  free.bottom = Math.max(free.top + H * 0.3, dock.top - 8);
+  const [W, H] = [stageEl.clientWidth, stageEl.clientHeight];
+  const box = (sel) => $(sel).getBoundingClientRect();
+  Object.assign(free, { left: 0, right: W, top: 0, bottom: H });
+  if (page === 'home') {
+    const main = box('.home-main');
+    const side = box('.home-side');
+    if (W <= H) Object.assign(free, { top: box('.home-main .logo').bottom + 4, bottom: (side.height ? side : box('#pick-mode')).top - 6 });
+    else {
+      // beside the cards or above them, whichever leaves more
+      const [left, top] = [main.right * 0.9, H * (H > 480 ? 0.08 : 0.04)];
+      const beside = [W - (W - side.left) * 0.62, H * 0.9];
+      const above = [W - 12, side.top + 4];
+      const size = ([right, bottom]) => Math.min((right - left) / 1.5, bottom - top);
+      const [right, bottom] = !side.height ? [W - 12, H * 0.9] : size(beside) > size(above) ? beside : above;
+      Object.assign(free, { left, right, top, bottom });
+    }
+  } else {
+    const dock = box('.dock');
+    const bar = box('#shop-bar');
+    const spec = box('.spec');
+    if (dock.height > H * 0.5 && dock.width < W * 0.6) Object.assign(free, { left: spec.width ? spec.right * 0.6 : 0, right: dock.left - 4, top: H * 0.12, bottom: H * 0.95 });
+    else {
+      free.top = W > 760 ? Math.min(bar.bottom, H * 0.16) : bar.bottom + 6;
+      free.bottom = Math.max(free.top + H * 0.3, dock.top - 8);
+      if (W > 760 && spec.width) free.right = Math.max(W * 0.55, spec.left);
+    }
+  }
 }
-function applyViewOffset() {
+// moves the picture over there, at once or within a moment
+const off = { x: 0, y: 0 };
+function applyViewOffset(dt = Infinity) {
   const W = stageEl.clientWidth;
   const H = stageEl.clientHeight;
-  const centre = (free.top + free.bottom) / 2;
-  camera.setViewOffset(W, H, 0, H / 2 - centre, W, H);
+  const to = { x: (W - free.left - free.right) / 2, y: (H - free.top - free.bottom) / 2 };
+  if (dt < Infinity && Math.abs(to.x - off.x) + Math.abs(to.y - off.y) < 0.1) return;
+  const k = dt === Infinity || reducedMotion ? 1 : 1 - Math.exp(-dt * 7);
+  off.x += (to.x - off.x) * k;
+  off.y += (to.y - off.y) * k;
+  camera.setViewOffset(W, H, off.x, off.y, W, H);
   camera.updateProjectionMatrix();
 }
 function fitDistance(dir, target) {
   const W = stageEl.clientWidth;
   const H = stageEl.clientHeight;
   const fy = Math.max(0.25, (free.bottom - free.top) / H);
+  const fx = Math.max(0.25, (free.right - free.left) / W);
   const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-  const th = tv * (W / H);
+  const th = tv * (W / H) * fx;
   const tmp = new THREE.PerspectiveCamera();
   tmp.position.copy(target).add(dir);
   tmp.lookAt(target);
@@ -482,6 +550,7 @@ function getRider() {
     rider = new Rider({ livery: currentLivery, detail: small ? 1.35 : 1 });
     rider.group.visible = false;
     bike.add(rider.group);
+    garage.notice(rider.group);
   }
   return rider;
 }
@@ -489,19 +558,29 @@ function setRider(on) {
   if (!on && !rider) return;
   riderOn = on;
   if (on && explodeTarget) explodeBtn.click();
+  shadeAge = 0;
   getRider().group.visible = on;
   rider.firstPerson(false);
   rider.pose({ tuck: 0.3 });
   $('#toggle-rider').setAttribute('aria-pressed', String(on));
   if (tween || !controls.autoRotate) goTo(currentView);
+  else if (page === 'shop') refit();
 }
+// the camera of the title screen
+const cut = document.createElement('div');
+cut.id = 'cut';
+stageEl.appendChild(cut);
+const shots = new Shots({ camera, controls, cover: cut, still: reducedMotion, fit: (dir, at) => fitDistance(dir, at) });
 let tween = null;
-let currentView = 'front34';
+let currentView = null;
 function goTo(name, instant = false) {
   const v = VIEWS[name];
   if (!v) return;
+  shots.stop();
   currentView = name;
-  const dir = new THREE.Vector3(...v.d).normalize();
+  const dir = new THREE.Vector3(...v.d);
+  if (place === 'garage' && name.endsWith('34')) dir.y *= 0.5; // lower, for the lights on the wall
+  dir.normalize();
   const t1 = new THREE.Vector3(...v.t);
   if (riderOn && !v.fixed) t1.y += 0.13;
   const p1 = t1.clone().addScaledVector(dir, v.fixed || fitDistance(dir, t1));
@@ -514,6 +593,16 @@ function goTo(name, instant = false) {
     return;
   }
   tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1, t1, start: performance.now(), dur: 900 };
+}
+
+// as far away as it takes from where the camera is, for something taller or smaller
+function refit() {
+  if (VIEWS[currentView]?.fixed) return;
+  const dir = camera.position.clone().sub(controls.target);
+  const t1 = new THREE.Vector3(...VIEWS[currentView in VIEWS ? currentView : 'front34'].t);
+  if (riderOn) t1.y += 0.13;
+  dir.normalize();
+  tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: t1.clone().addScaledVector(dir, fitDistance(dir, t1)), t1, start: performance.now(), dur: reducedMotion ? 1 : 700 };
 }
 
 // ---------------------------------------------------------------- engine
@@ -625,11 +714,13 @@ const FIGURES = [
   ['lap', 'รอบสนาม', '', 2, -1],
 ];
 let stockFigures = null;
+let home = null; // the title screen, set up with ride mode
 function showFigures() {
   if (!ride) return; // the track is not laid out yet
   stockFigures ??= bench(tune([]), ride.track);
   const now = kit.on.size ? bench(tune(kit.on), ride.track) : stockFigures;
   const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
+  home.figures(now, stockFigures);
   $('#kit-fig').innerHTML = FIGURES.map(([key, name, unit, digits, better]) => {
     const d = +(now[key] - stockFigures[key]).toFixed(key === 'ps' ? 1 : digits);
     const text = d ? `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(key === 'ps' ? 1 : digits)}` : '–';
@@ -641,7 +732,10 @@ function showKit() {
   $$('[data-anod]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.anod === kit.color)));
   $$('[data-wheel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wheel === kit.wheel)));
   engine.open = kit.on.has('exhaust');
+  garage.notice(bike); // new parts, too
+  shadeAge = 0;
   showFigures();
+  home?.show();
   if (explodeK) applyExplode(explodeK);
 }
 function fitKit(ids, colors, keep = true) {
@@ -726,14 +820,13 @@ function selectTab(tab) {
     dir.normalize();
     const before = fitDistance(dir, controls.target);
     measureFree();
-    applyViewOffset();
     const k = fitDistance(dir, controls.target) / before;
     if (tween || !currentView || VIEWS[currentView].fixed || explodeTarget || (ride && ride.active) || Math.abs(k - 1) < 0.01) return;
     tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: controls.target.clone().addScaledVector(dir, dist * k), t1: controls.target.clone(), start: performance.now(), dur: reducedMotion ? 1 : 350 };
   });
 }
 tabs.forEach((t, i) => {
-  t.addEventListener('click', () => selectTab(t));
+  t.addEventListener('click', () => (page === 'shop' ? selectTab(t) : openPage('shop', t)));
   t.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
@@ -741,6 +834,61 @@ tabs.forEach((t, i) => {
       selectTab(n);
     }
   });
+});
+
+// ---------------------------------------------------------------- the two pages
+let shopPlace = 'garage';
+try {
+  if (localStorage.getItem(PLACE) === 'studio') shopPlace = 'studio';
+} catch {}
+function setPlace(name) {
+  place = name;
+  root.classList.toggle('studio', place === 'studio');
+  $('#toggle-place').setAttribute('aria-pressed', String(place === 'studio'));
+  applyTheme();
+  setLights(lightsOn);
+}
+function openPage(name, tab = null) {
+  page = root.dataset.page = name;
+  tween = null;
+  if (name === 'home') {
+    setHotspots(false);
+    setDims(false);
+    putTogether();
+    setRotate(false);
+    openSpec(false);
+    setPlace('garage');
+    currentView = null;
+    home.show();
+    measureFree();
+    shots.start();
+    return;
+  }
+  setPlace(shopPlace);
+  if (tab) selectTab(tab);
+  measureFree();
+  goTo('front34');
+  setRotate(!reducedMotion);
+}
+$$('[data-shop]').forEach((b) => b.addEventListener('click', () => {
+  const tab = $('#tab-' + b.dataset.shop);
+  openPage('shop', tab);
+  tab.focus({ preventScroll: true });
+}));
+$('#go-home').addEventListener('click', () => {
+  openPage('home');
+  $('#menu-kit').focus({ preventScroll: true });
+});
+$('#shop-ride').addEventListener('click', () => $('#ride-start').click());
+$('#toggle-place').addEventListener('click', () => {
+  shopPlace = shopPlace === 'studio' ? 'garage' : 'studio';
+  try {
+    localStorage.setItem(PLACE, shopPlace);
+  } catch {}
+  setPlace(shopPlace);
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Enter' && page === 'home' && !e.repeat && document.activeElement === document.body && !ride.active && !ride.loading) $('#ride-start').click();
 });
 
 const rotateBtn = $('#toggle-rotate');
@@ -758,6 +906,12 @@ $('#toggle-rider').addEventListener('click', () => {
   say('กำลังให้คนขี่ขึ้นรถ…');
   setTimeout(() => setRider(true), 60);
 });
+function putTogether() {
+  explodeK = explodeTarget = 0;
+  applyExplode(0);
+  explodeBtn.setAttribute('aria-pressed', 'false');
+  sil = silAssembled;
+}
 explodeBtn.addEventListener('click', () => {
   explodeTarget = explodeTarget ? 0 : 1;
   explodeBtn.setAttribute('aria-pressed', String(!!explodeTarget));
@@ -768,17 +922,22 @@ explodeBtn.addEventListener('click', () => {
 });
 view.addEventListener('pointerdown', () => {
   tween = null;
+  if (page === 'home') shots.hold(1e9); // until it is let go
   if (controls.autoRotate) setRotate(false);
 });
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => shots.wait > 0 && shots.hold());
+view.addEventListener('wheel', () => page === 'home' && shots.hold(), { passive: true });
 const specBtn = $('#spec-toggle');
-if (specBtn) {
-  specBtn.addEventListener('click', () => {
-    const open = specBtn.getAttribute('aria-expanded') !== 'true';
-    specBtn.setAttribute('aria-expanded', String(open));
-    specBtn.setAttribute('aria-pressed', String(open));
-    $('#spec').classList.toggle('open', open);
-  });
+function openSpec(open) {
+  specBtn.setAttribute('aria-expanded', String(open));
+  specBtn.setAttribute('aria-pressed', String(open));
+  $('#spec').classList.toggle('open', open);
 }
+specBtn.addEventListener('click', () => {
+  openSpec(specBtn.getAttribute('aria-expanded') !== 'true');
+  measureFree();
+  if (currentView) goTo(currentView);
+});
 
 // ---------------------------------------------------------------- downloads
 const status = $('#status');
@@ -892,6 +1051,11 @@ async function offer(filename, blob, tell = say) {
 }
 
 function renderFrame() {
+  if (garage.group.parent) garage.reflect(renderer, scene, camera, { bike, key: lights.key, fill: lights.fill });
+  // nothing moves but the camera: the shadows can stay as they are for a while
+  const { shadowMap } = renderer;
+  shadowMap.autoUpdate = ride.active || ride.loading || explodeK !== explodeTarget || engine.rpm > 200;
+  if (!shadowMap.autoUpdate) shadowMap.needsUpdate = shadeAge++ % 20 === 0;
   if (quality > 0) composer.render();
   else renderer.render(scene, camera);
 }
@@ -996,19 +1160,20 @@ const WARM = 29; // a layer for what is being made ready
       getRider,
       kit,
       onEnter() {
-        before = { quality, ratio: renderer.getPixelRatio(), rotate: controls.autoRotate, lights: lightsOn };
+        before = { quality, ratio: renderer.getPixelRatio(), lights: lightsOn };
+        garage.group.removeFromParent();
+        renderer.shadowMap.autoUpdate = true;
         beam.visible = false; // too faint to matter in daylight
         setHotspots(false);
         setDims(false);
-        explodeK = explodeTarget = 0;
-        applyExplode(0);
-        explodeBtn.setAttribute('aria-pressed', 'false');
-        sil = silAssembled;
+        putTogether();
+        shots.stop();
+        lampsOn(Infinity);
         tween = null;
         setRotate(false);
         controls.enabled = false;
         setLights(true);
-        bloom.strength = 0.2; // sun glints need less glow than studio lamps
+        Object.assign(bloom, { strength: 0.2, radius: 0.3, threshold: 4.5 }); // sun glints need less glow than studio lamps
       },
       // Everything the ride can show goes to the graphics card now: compiled,
       // uploaded and drawn once, in or out of view.
@@ -1091,19 +1256,16 @@ const WARM = 29; // a layer for what is being made ready
       onExit() {
         controls.enabled = true;
         beam.visible = true;
-        bloom.strength = 0.45;
         quality = before.quality;
         applyQuality();
         setRatio(before.ratio);
         setLights(before.lights);
-        setRotate(before.rotate);
         if (ignition && !idling) toggleEngine();
         if (M.gauge) M.gauge.set({ speed: 0, gear: 'N' });
-        applyTheme();
-        currentView = 'front34';
         rider.group.visible = riderOn;
         rider.firstPerson(false);
         rider.pose({ tuck: 0.3 });
+        openPage('home');
         resize();
         stayAwake(false);
         askScreen(false);
@@ -1112,9 +1274,12 @@ const WARM = 29; // a layer for what is being made ready
       },
     },
   });
+  home = new Home({ ride, kit });
   showFigures();
+  home.show();
   $('#ride-start').addEventListener('click', () => {
-    if (ride.active) return;
+    if (ride.active || ride.loading) return;
+    home.leave();
     // the engine first: browsers allow sound only straight from the click
     idling = ignition;
     if (!ignition) toggleEngine();
@@ -1273,6 +1438,7 @@ function resize() {
   measureFree();
   applyViewOffset();
   if (currentView) goTo(currentView, true);
+  else if (shots.on) shots.measure();
 }
 new ResizeObserver(() => {
   if (clip?.filming) return; // put right afterwards
@@ -1329,10 +1495,20 @@ function frame(t) {
   if (tween) {
     const t = Math.min(1, (now - tween.start) / tween.dur);
     const k = ease(t);
-    camera.position.lerpVectors(tween.p0, tween.p1, k);
     controls.target.lerpVectors(tween.t0, tween.t1, k);
+    // round the bike, not through it
+    const [a, b] = [[tween.p0, tween.t0], [tween.p1, tween.t1]].map(([p, q]) => new THREE.Spherical().setFromVector3(p.clone().sub(q)));
+    if (Math.abs(b.theta - a.theta) > Math.PI) b.theta += b.theta < a.theta ? 2 * Math.PI : -2 * Math.PI;
+    const mix = (key) => a[key] + (b[key] - a[key]) * k;
+    camera.position.setFromSphericalCoords(mix('radius'), mix('phi'), mix('theta')).add(controls.target);
     if (t >= 1) tween = null;
   }
+  if (hall < 1) lampsOn((now - hallFrom) / 1900);
+  if (page === 'home') {
+    shots.update(raw < 1 ? raw : 0);
+    home.update(dt);
+  }
+  applyViewOffset(dt);
   // exploded view animation
   if (explodeK !== explodeTarget) {
     const step = dt / (reducedMotion ? 0.01 : 1.1);
@@ -1358,6 +1534,12 @@ function frame(t) {
 
   lighter(dt, now);
 }
+// the lamps come on when the page opens, the bike's own the last
+function lampsOn(k) {
+  hall = Math.min(1, k);
+  if (hall > 0.8 && !lightsOn) setLights(true);
+  if (garage.group.parent) applyTheme();
+}
 // adaptive quality in the studio: step down when frames are consistently slow
 function lighter(dt, now) {
   frames++;
@@ -1365,17 +1547,20 @@ function lighter(dt, now) {
   checked++;
   if (dt > 0.034) slowFrames++;
   if (now - lastQualityCheck > 2000) {
+    const ratio = renderer.getPixelRatio();
     if (slowFrames > 30 && quality > 0) {
       quality--;
       applyQuality();
-    }
+    } else if (slowFrames > 30 && ratio > 1) setRatio(Math.max(1, ratio * 0.8));
     slowFrames = checked = 0;
     lastQualityCheck = now;
   }
 }
-setLights(true);
-setRotate(!reducedMotion);
-document.documentElement.classList.add('ready');
+setLights(reducedMotion);
+if (reducedMotion) setLights(true);
+hallFrom = performance.now();
+shots.start();
+root.classList.add('ready');
 setUpApp({ say, busy: () => ride.active || ride.loading });
 try {
   if (sessionStorage.getItem(OPENED)) say(beat.twice ? 'เปิด 120 เฟรมแล้ว กด “ขี่รถ” ได้เลย' : 'เครื่องนี้วาดได้ 60 เฟรม');
@@ -1398,8 +1583,29 @@ if (phoneApp) {
       card.click();
       return true;
     }
+    if (page === 'shop') {
+      openPage('home');
+      return true;
+    }
     return false;
   };
 }
 window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get pace() { return pace; }, beat, paper };
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get pace() { return pace; }, beat, paper, garage, home, shots, openPage, scene, camera, controls, floor, lampsOn,
+  free: () => [free.left, free.top, free.right, free.bottom],
+  // where the bike is on the screen
+  fitted() {
+    if (tween) {
+      camera.position.copy(tween.p1);
+      controls.target.copy(tween.t1);
+      tween = null;
+    }
+    if (shots.on) shots.place();
+    controls.update();
+    applyViewOffset();
+    camera.updateMatrixWorld();
+    const [W, H] = [stageEl.clientWidth, stageEl.clientHeight];
+    const p = sil.map((q) => q.clone().project(camera)).map((q) => [(q.x + 1) * W / 2, (1 - q.y) * H / 2]);
+    return [Math.min(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1]))];
+  },
+};
