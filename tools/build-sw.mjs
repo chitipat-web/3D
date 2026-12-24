@@ -20,9 +20,11 @@ if (!three || three[1] !== version) throw new Error(`index.html loads three ${th
 // every module the page really loads, our own and those of three.js
 const { metafile } = await build({ entryPoints: [path.join(root, 'src/viewer.js')], bundle: true, format: 'esm', write: false, metafile: true, absWorkingDir: root, logLevel: 'error', alias: { 'three/addons': path.join(home, 'node_modules/three/examples/jsm'), three: path.join(home, 'node_modules/three') } });
 const inputs = Object.keys(metafile.inputs).map((f) => f.replace(/^.*node_modules\/three\//, 'node_modules/three/'));
-const own = inputs.filter((f) => f.startsWith('src/'));
+// (the rules of a race are the server's: the page runs them itself when riding alone)
+const ours = (f) => f.startsWith('src/') || f === 'server/src/room.js';
+const own = inputs.filter(ours);
 const cdn = inputs.filter((f) => f.startsWith('node_modules/three/')).map((f) => three[0] + f.slice('node_modules/three/'.length));
-const odd = inputs.filter((f) => !f.startsWith('src/') && !f.startsWith('node_modules/three/'));
+const odd = inputs.filter((f) => !ours(f) && !f.startsWith('node_modules/three/'));
 if (odd.length) throw new Error('loaded from an unexpected place: ' + odd);
 const list = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? list(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
 const files = ['index.html', 'manifest.webmanifest', ...own, ...list('assets').filter((f) => /\.(hdr|woff2)$/.test(f)), ...list('icons')].sort();

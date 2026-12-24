@@ -442,7 +442,7 @@ export class Race {
     const host = room.host === this.you;
     $('#race-more').hidden = !host;
     $('#race-more').disabled = !all;
-    text($('#race-note'), !this.line.open ? 'หลุดจากเน็ต กำลังต่อใหม่…' : !all ? 'รอเพื่อนเข้าเส้นชัย' : host ? '' : `รอ${room.riders.find((r) => r.id === room.host)?.name || 'หัวหน้าห้อง'}เริ่มรอบใหม่`);
+    text($('#race-note'), !this.line.open ? 'หลุดจากเน็ต กำลังต่อใหม่…' : !all ? (order.some((r) => r.id < 6 && !r.ms && !r.out && !r.away) ? 'รอเพื่อนเข้าเส้นชัย' : 'รอคู่แข่งเข้าเส้นชัย') : host ? '' : `รอ${room.riders.find((r) => r.id === room.host)?.name || 'หัวหน้าห้อง'}เริ่มรอบใหม่`);
   }
 
   open() {
