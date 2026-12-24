@@ -34,12 +34,18 @@ const hdr = fs.readFileSync(path.join(root, 'assets/studio_small_08_1k.hdr')).to
 const fonts = Object.fromEntries(
   fs.readdirSync(path.join(root, 'assets/fonts')).filter((f) => f.endsWith('.woff2')).map((f) => [f, fs.readFileSync(path.join(root, 'assets/fonts', f)).toString('base64')])
 );
+// the fonts of the page itself, in place of the Google Fonts style sheet
+const ui = fs.readFileSync(path.join(root, 'app/fonts/ui.css'), 'utf8')
+  .replace(/url\(([\w-]+\.woff2)\)/g, (_, f) => `url(data:font/woff2;base64,${fs.readFileSync(path.join(root, 'app/fonts', f)).toString('base64')})`);
+const LINK = /<link rel="stylesheet" href="https:\/\/fonts\.googleapis[^>]*>/;
+if (!LINK.test(pick('head'))) throw new Error('the font style sheet is not in the head any more');
+const head = pick('head').replace(/<link rel="preconnect"[^>]*>\s*/g, '').replace(LINK, () => `<style>\n${ui}</style>`);
 const page = `<!doctype html>
 <html lang="th">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-${pick('head')}
+${head}
 </head>
 <body>
 ${body}
