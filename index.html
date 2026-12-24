@@ -298,6 +298,8 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 #ride button { pointer-events: auto; color: var(--fg); background: var(--chip); }
 #ride button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .ride-btns { position: absolute; top: var(--top); left: var(--side); right: calc(var(--side) + 168px); display: flex; flex-wrap: wrap; gap: 7px; }
+#ride-set { display: contents; }
+#ride-more { display: none; }
 .ride-info {
   position: absolute; top: var(--top); right: var(--side); width: 150px; box-sizing: border-box; padding: 8px 10px 9px;
   background: var(--chip); border: 1px solid var(--line); border-radius: var(--radius); contain: content;
@@ -391,11 +393,16 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 }
 @media (pointer: coarse) and (max-width: 700px) and (min-height: 481px) {
   .ride-dash { bottom: calc(var(--bottom) + 142px); }
-  #ride-fall { top: calc(var(--top) + 196px); }
+  #ride-fall, #ride-warn, #ride-result { top: calc(var(--top) + 196px); }
   #ride-hint { top: calc(var(--top) + 216px); }
 }
-/* on phones the grip bars share a line, and the lamps show above the dash while they work */
+/* on phones the grip bars share a line, the lamps show above the dash while they work, and the settings fold into a menu */
 @media (max-width: 700px), (max-height: 480px) {
+  .ride-btns button { min-height: 36px; }
+  #ride-more { display: inline-flex; }
+  #ride #ride-more[aria-expanded="true"] { background: var(--fg); border-color: var(--fg); color: #14181b; }
+  #ride-set { display: none; position: absolute; top: calc(100% + 7px); left: 0; right: 0; flex-wrap: wrap; gap: 7px; }
+  #ride-more[aria-expanded="true"] + #ride-set { display: flex; }
   .ride-dash .ride-grip { grid-template-columns: auto 1fr auto 1fr; gap: 6px; }
   .ride-grip em { position: absolute; bottom: calc(100% + 6px); right: 0; padding: 5px 8px; font-size: 12px; visibility: hidden; }
   .ride-grip em.lit { visibility: visible; }
@@ -416,16 +423,32 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .ride-dash .big b { font-size: 42px; }
   #ride-map { height: 66px; }
 }
-/* a phone held sideways: the dash sits beside the pedals, clear of the bike */
+/* a phone held sideways: the dash goes up against the sky, so nothing covers the bike or the road */
 @media (max-height: 480px) and (pointer: coarse) {
+  #ride { --top: calc(env(safe-area-inset-top, 0px) + 10px); }
+  .ride-btns { right: auto; width: 172px; }
+  #ride-set { top: calc(100% + 18px); right: auto; width: 262px; }
   .ride-info { padding: 5px 10px 6px; }
   #ride-map { height: 64px; }
   .ride-info dl { margin-top: 3px; gap: 1px 8px; font-size: 11.5px; }
   .ride-info dd { font-size: 11.5px; line-height: 1.4; }
-  .ride-dash { left: auto; right: calc(var(--side) + 174px); transform: none; width: 166px; padding: 8px 10px; grid-template-columns: 30px 1fr 38px; gap: 2px 4px; }
+  .ride-dash {
+    top: var(--top); bottom: auto; width: min(232px, calc(100vw - 2 * var(--side) - 350px)); padding: 7px 12px 8px;
+    grid-template-columns: 40px 1fr 40px; gap: 0 4px;
+  }
+  .ride-bar { height: 7px; margin-bottom: 5px; }
   .ride-dash b { font-size: 21px; }
+  .ride-dash .big b { font-size: 36px; }
+  .ride-dash small { margin-top: 1px; font-size: 10.5px; }
+  .ride-dash .ride-grip { margin-top: 4px; }
   .ride-grip span span { display: none; }
-  .ride-dash .big b { font-size: 34px; }
+  .ride-grip em { top: 51px; bottom: auto; right: 10px; width: 42px; box-sizing: border-box; padding: 2px 0; font-size: 10.5px; }
+  .ride-grip #ride-tc { left: 10px; }
+  #ride-near { position: absolute; top: calc(100% + 7px); left: 0; right: 0; margin: 0; text-shadow: 0 0 3px #0b0d0f, 0 1px 6px #0b0d0f; }
+  #ride-warn, #ride-result, #ride-fall, #ride-hint { top: calc(var(--top) + 104px); }
+  :is(#ride-warn:not([hidden]), #ride-fall:not([hidden]), #ride-result:not(:empty), #ride-hint:not(.gone)) ~ .ride-dash #ride-near { visibility: hidden; }
+  #ride-steer, #ride .pedal { background: rgba(18, 21, 24, 0.46); text-shadow: 0 0 4px #0b0d0f; }
+  #ride[data-auto="on"] #ride-steer, #ride[data-auto="on"] .ride-pedals { opacity: 0.5; }
 }
 
 @media (max-width: 760px) {
@@ -576,15 +599,18 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   <div class="ride-btns">
     <button type="button" id="ride-exit">ออก</button>
     <button type="button" id="ride-cam">กล้อง: <span id="ride-cam-name">ตามหลัง</span></button>
-    <button type="button" id="ride-mode">โหมด: <span id="ride-mode-name">สมจริง</span></button>
-    <button type="button" id="ride-aids" aria-pressed="true" title="ระบบกันล้อหมุนฟรีและกันล้อล็อก">KTRC/ABS</button>
     <button type="button" id="ride-auto" aria-pressed="false">วิ่งเอง</button>
-    <button type="button" id="ride-rider" aria-pressed="true">คนขี่</button>
-    <button type="button" id="ride-ghost" aria-pressed="true">เงา: <span id="ride-ghost-name">รถเดิม</span></button>
-    <button type="button" id="ride-back">กลับเข้าแทร็ก</button>
-    <button type="button" id="ride-mute" aria-pressed="true">เสียง</button>
-    <button type="button" id="ride-full" aria-pressed="false" hidden>เต็มจอ</button>
-    <button type="button" id="ride-picture" title="ความคมของภาพ: อัตโนมัติจะลดความคมเองเมื่อเครื่องวาดไม่ทัน ตัวเลขคือจำนวนภาพต่อวินาที">ภาพ: <span id="ride-picture-name">อัตโนมัติ</span> <span id="ride-fps"></span></button>
+    <button type="button" id="ride-more" aria-expanded="false" aria-controls="ride-set">เมนู</button>
+    <div id="ride-set">
+      <button type="button" id="ride-mode">โหมด: <span id="ride-mode-name">สมจริง</span></button>
+      <button type="button" id="ride-aids" aria-pressed="true" title="ระบบกันล้อหมุนฟรีและกันล้อล็อก">KTRC/ABS</button>
+      <button type="button" id="ride-rider" aria-pressed="true">คนขี่</button>
+      <button type="button" id="ride-ghost" aria-pressed="true">เงา: <span id="ride-ghost-name">รถเดิม</span></button>
+      <button type="button" id="ride-back">กลับเข้าแทร็ก</button>
+      <button type="button" id="ride-mute" aria-pressed="true">เสียง</button>
+      <button type="button" id="ride-full" aria-pressed="false" hidden>เต็มจอ</button>
+      <button type="button" id="ride-picture" title="ความคมของภาพ: อัตโนมัติจะลดความคมเองเมื่อเครื่องวาดไม่ทัน ตัวเลขคือจำนวนภาพต่อวินาที">ภาพ: <span id="ride-picture-name">อัตโนมัติ</span> <span id="ride-fps"></span></button>
+    </div>
   </div>
   <div class="ride-info">
     <svg id="ride-map" role="img" aria-label="แผนที่สนาม"></svg>

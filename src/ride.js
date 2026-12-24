@@ -473,6 +473,7 @@ export class Ride {
     camera.far = this.saved.far;
     camera.up.set(0, 1, 0);
     document.documentElement.classList.remove('riding');
+    this.#menu(false);
     $('#ride').hidden = true;
     this.hooks.onExit();
   }
@@ -590,6 +591,8 @@ export class Ride {
       e.currentTarget.blur(); // so that Space goes to the throttle
     });
     button('#ride-exit', () => this.exit());
+    button('#ride-more', () => this.#menu($('#ride-more').getAttribute('aria-expanded') !== 'true'));
+    for (const el of [this.canvas, pad, $('.ride-pedals')]) el.addEventListener('pointerdown', () => this.#menu(false));
     button('#ride-cam', () => this.nextView());
     button('#ride-auto', () => {
       const on = !this.sim.auto;
@@ -619,6 +622,12 @@ export class Ride {
     this.sim.auto = on;
     if (!on && this.watching) this.setView('chase');
     $('#ride-auto').setAttribute('aria-pressed', String(on));
+    $('#ride').dataset.auto = on ? 'on' : 'off';
+  }
+
+  // the settings that fold away on a phone
+  #menu(open) {
+    $('#ride-more').setAttribute('aria-expanded', String(open));
   }
 
   #setRider(on) {
