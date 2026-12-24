@@ -1,0 +1,87 @@
+# Sends the iOS app to TestFlight with the owner's own Apple Developer account.
+# Only by hand: Actions tab → TestFlight → Run workflow. Needs three secrets, see
+# "แอป iOS" in README.md. No Mac, certificate or phone number needed: Apple signs
+# with a certificate it keeps itself (the key must have Admin access for that).
+name: TestFlight
+on:
+  push:
+    branches: [tf-test]
+permissions:
+  contents: read
+concurrency:
+  group: testflight
+jobs:
+  send:
+    runs-on: macos-26-intel # Apple takes nothing older than Xcode 26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            app
+            src
+            assets
+            tools
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Is everything ready at Apple
+        id: apple
+        continue-on-error: true
+        run: node app/ios/testflight.mjs
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      - run: npm ci --ignore-scripts
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      - run: node node_modules/esbuild/install.js && node tools/app-page.mjs app/ios/page
+      # Signing now would want a development certificate and a registered phone;
+      # the export below signs for the store and needs neither.
+      - name: Build
+        run: |
+          xcodebuild -version
+          version=$(sed -n 's/^MARKETING_VERSION = //p' app/ios/Shared.xcconfig)
+          xcodebuild -project app/ios/ZX6R.xcodeproj -scheme ZX6R -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -archivePath out/ZX6R.xcarchive -quiet archive \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=$version.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT
+          plutil -p out/ZX6R.xcarchive/Info.plist
+      - name: Sign and send
+        env:
+          TEAM: ${{ steps.apple.outputs.team }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          KEY_FILE: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          trap 'rm -f "$KEY_FILE"' EXIT
+          TEAM=ABCDE12345; ASC_KEY_ID=ABCDE12345; ASC_ISSUER_ID=69a6de7c-0000-47e3-e053-5b8c7c11a4d1
+          openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$KEY_FILE"
+          options() { # export: a file here; upload: to Apple
+            printf '%s' '{"method":"app-store-connect","signingStyle":"automatic","manageAppVersionAndBuildNumber":false,"teamID":"'"$TEAM"'","destination":"'$1'"}' > $1.json
+            plutil -convert xml1 -o $1.plist $1.json
+          }
+          for to in export upload; do
+            options $to
+            xcodebuild -exportArchive -archivePath out/ZX6R.xcarchive -exportPath out/$to -exportOptionsPlist $to.plist \
+              -allowProvisioningUpdates -authenticationKeyPath "$KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee $to.log
+            if [ ${PIPESTATUS[0]} != 0 ]; then
+              grep -qiE 'cloud signing|cloud-managed|No signing certificate' $to.log && echo '::error::Apple ไม่ยอมเซ็นให้: คีย์ต้องเป็น Team Key ที่เลือก Access เป็น Admin ให้สร้างคีย์ใหม่แล้วเปลี่ยน secret ทั้งสามตัว'
+              exit 1
+            fi
+            if [ $to = export ]; then # an app without its team's name on it cannot go to TestFlight
+              unzip -q out/export/ZX6R.ipa -d out/look
+              codesign -d --entitlements - --xml out/look/Payload/ZX6R.app 2> /dev/null | plutil -p - | tee signed.txt
+              grep -q "application-identifier" signed.txt
+            fi
+          done
+          echo "ส่งให้ Apple แล้ว รอ Apple ตรวจไฟล์สักครู่ แล้วดูที่ https://appstoreconnect.apple.com/apps/${{ steps.apple.outputs.app }}/testflight/ios" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Look at what was built
+        if: always()
+        run: |
+          A=out/ZX6R.xcarchive/Products/Applications/ZX6R.app; plutil -p $A/Info.plist; ls -R $A | head -40; lipo -info $A/ZX6R; du -sh $A
+          cat export.plist; tail -30 export.log; ls "$RUNNER_TEMP"/*.p8 || echo 'key gone'
+          xcrun altool --help 2>&1 | head -60
