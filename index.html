@@ -93,8 +93,9 @@ body {
 .logo { margin: 0 0 clamp(4px, 2vh, 22px); font: italic 800 clamp(50px, min(19vh, 9.6vw), 148px)/0.8 var(--font-display); letter-spacing: -0.035em; white-space: nowrap; }
 .logo span { display: block; }
 .logo .over { display: flex; align-items: center; font-size: 0.3em; line-height: 1.05; letter-spacing: 0.02em; color: var(--accent); margin: 0 0 0.1em 0.12em; }
-.logo .over::after { content: ""; margin-left: 0.5em; flex: 0 0 3.4em; height: 0.24em; transform: skewX(-24deg); background: linear-gradient(90deg, var(--accent) 0 62%, transparent 62% 70%, var(--accent) 70% 84%, transparent 84% 91%, var(--accent) 91%); }
+.logo .over::after { content: ""; margin-left: 0.5em; flex: 0 0 3.4em; height: 0.24em; transform: skewX(-24deg); background: linear-gradient(var(--accent), var(--accent)) 0 0 / 62% 100% no-repeat, linear-gradient(var(--accent), var(--accent)) 81.4% 0 / 14% 100% no-repeat, linear-gradient(var(--accent), var(--accent)) 100% 0 / 9% 100% no-repeat; }
 .logo sup { font: italic 700 0.2em/1 var(--font-display); letter-spacing: 0.02em; color: var(--muted); vertical-align: 2.5em; margin-left: 0.7em; }
+/* (one gradient of nine colour stops instead of these three brings down the simulated phones with Android 14 and 16) */
 /* cut at a slant like the stripes on the bike */
 .slant { --cut: 14px; clip-path: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%); border: 0; border-radius: 0; }
 #ride-start {
@@ -184,7 +185,7 @@ body {
 #ride-load small, #lost small { font: 400 13.5px/1.5 var(--font-body); color: #aab2b8; }
 #ride-load {
   grid-template-columns: auto minmax(0, 380px); justify-items: start; gap: 0 clamp(24px, 5vw, 64px); align-items: center; text-align: left;
-  background: linear-gradient(112deg, transparent 0 71%, rgba(124, 211, 53, 0.13) 71% 75%, transparent 75% 76.5%, rgba(124, 211, 53, 0.09) 76.5% 79%, transparent 79% 80.2%, rgba(124, 211, 53, 0.06) 80.2% 81.6%, transparent 81.6%), radial-gradient(120% 90% at 30% 50%, #17211a, #060807 70%);
+  background: linear-gradient(112deg, transparent 71%, rgba(124, 211, 53, 0.13) 0 75%, transparent 0), linear-gradient(112deg, transparent 76.5%, rgba(124, 211, 53, 0.09) 0 79%, transparent 0), linear-gradient(112deg, transparent 80.2%, rgba(124, 211, 53, 0.06) 0 81.6%, transparent 0), radial-gradient(120% 90% at 30% 50%, #17211a, #060807 70%);
 }
 #load-map { width: clamp(150px, 30vw, 340px); height: clamp(120px, 44vh, 270px); }
 #load-map .road { stroke: rgba(255, 255, 255, 0.14); stroke-width: 11; }
