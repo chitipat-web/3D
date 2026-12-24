@@ -44,8 +44,9 @@ ok(await lost.until((p) => p.got.some((m) => m.t === 'no' && m.why === 'none')),
 const a = new Phone(0, { make: true, race: { course: 'straight', real: true, laps: 1 } });
 ok(await a.until((p) => p.room), 'a room is made');
 const b = new Phone(1);
+const inside = await b.until((p) => p.room); // over a real network two at once come in either order
 const c = new Phone(2);
-ok((await b.until((p) => p.room)) && (await c.until((p) => p.room?.riders.length === 3)) && (await a.until((p) => p.room.riders.length === 3)), 'two more come in');
+ok(inside && (await c.until((p) => p.room?.riders.length === 3)) && (await a.until((p) => p.room.riders.length === 3)), 'two more come in');
 ok(b.room.you === 1 && b.room.race.course === 'straight' && b.room.riders[1].look.kit[0] === 'belly', 'and see what the race is and what the others ride');
 ok(!JSON.stringify([a.got, b.got, c.got]).includes('0123456789abcdef'), 'keys stay secret');
 const twice = new Phone(7, { make: true });
@@ -57,7 +58,7 @@ ok((await b.until((p) => p.got.some((m) => m.t === 'pong' && m.c === 42 && Math.
 
 // a race of one lap
 a.send({ t: 'go' });
-ok(await b.until((p) => p.room.phase === 'load'), 'everybody loads');
+ok((await Promise.all([a, b, c].map((q) => q.until((p) => p.room.phase === 'load')))).every(Boolean), 'everybody loads');
 const { run } = a.room;
 for (const p of [a, b, c]) p.send({ t: 'here', run });
 ok(await c.until((p) => p.room.phase === 'race' && p.room.at > Date.now() + 4000), 'the lights are on');
