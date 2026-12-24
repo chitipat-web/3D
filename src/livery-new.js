@@ -244,9 +244,9 @@ const SIDE = {
 PAINT.lemon = ['#d5da3a', 0.03, 0.4, 1];
 
 // { map, coat } canvases for one side of a new livery, or null
-export function newSide(L, mirror, make, box) {
+export function newSide(L, mirror, make, box, long = 4096) {
   if (!SIDE[L.id]) return null;
-  const a = new Art(make, 4096, 2048, box, mirror);
+  const a = new Art(make, long, long / 2, box, mirror);
   if (!a.map) return null;
   SIDE[L.id](a);
   return a;

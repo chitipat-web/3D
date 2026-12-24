@@ -146,15 +146,19 @@ const LEFT_SIDE = [
   ['B', [[0.215, 0.4375], [0.229, 0.4425], [0.28, 0.411], [0.333, 0.381], [0.302, 0.379], [0.282, 0.3995]]],
 ];
 
+// pixels along a side of the bike; a phone's screen has no use for all of them
+let long = 4096;
+export const sideSize = (n) => (long = n);
+
 export function sideLivery(L, mirror = false) {
-  const fresh = newSide(L, mirror, canvas, SIDE_BOX);
+  const fresh = newSide(L, mirror, canvas, SIDE_BOX, long);
   if (fresh) {
     const t = finish(fresh.map);
     t.userData.coat = finish(fresh.coat);
     t.userData.coat.colorSpace = THREE.NoColorSpace;
     return t;
   }
-  const c = canvas(4096, 2048);
+  const c = canvas(long, long / 2);
   if (!c) return null;
   const box = { X0: SIDE_BOX.X0, X1: SIDE_BOX.X1, Y0: SIDE_BOX.Y0, Y1: SIDE_BOX.Y1 };
   const { g, poly, text } = painter(c, box, mirror);

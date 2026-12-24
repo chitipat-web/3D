@@ -11,67 +11,82 @@ const ok = (good, what) => {
 const now = { t: 0 };
 performance.now = () => now.t;
 const PHONE = { width: 844, height: 390, dpr: 3, small: true };
+const TABLET = { width: 1180, height: 820, dpr: 2, small: true };
 const DESK = { width: 1920, height: 950, dpr: 1, small: false };
 const RETINA = { width: 1440, height: 800, dpr: 2, small: false };
 
 // ms for a frame: fixed + per million pixels, shown at the next refresh
-function drive(screen, { fixed = 2, per, hz = 60, seconds = 90, glow = 3, mode = 'auto', later = null, start = 0 }) {
+const pixels = (screen, share) => (screen.width * screen.height * (screen.dpr * share) ** 2) / 1e6;
+function drive(screen, { fixed = 2, per, hz = 60, seconds = 90, rate = 60, sharp = 'auto', hold = true, later = null, share = 1 }) {
   now.t = 1000;
   let step;
   const log = [];
-  const pace = new Pace(ladder(screen), { mode, start, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.ratio, s.glow]); } });
+  const steps = ladder({ ...screen, sharp, hold });
+  const pace = new Pace(steps, { share, rate, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.share]); } });
   const tick = 1000 / hz;
   let late = 0;
   let n = 0;
   let first = null;
+  const due = rate === 30 ? 34 : 19;
   for (; now.t < 1000 + seconds * 1000;) {
     const slow = later && now.t > 1000 + later.at * 1000 ? later.by : 1;
-    const work = (fixed + (per * screen.width * screen.height * step.ratio ** 2) / 1e6 + (step.glow ? glow : 0)) * slow;
-    const dt = Math.max(1, Math.ceil(work / tick - 1e-6)) * tick;
+    const work = (fixed + per * pixels(screen, step.share)) * slow;
+    const dt = Math.max(rate === 30 ? 2 : 1, Math.ceil(work / tick - 1e-6)) * tick;
     now.t += dt;
     pace.frame(dt / 1000);
-    if (dt < 19) first ??= now.t / 1000 - 1;
+    if (dt < due) first ??= now.t / 1000 - 1;
     if (now.t > 11000) {
       n++;
-      if (dt > 19) late++;
+      if (dt > due) late++;
     }
   }
-  return { late: late / n, first, step, log, pace, changes: log.filter(([t]) => t > 30).length };
+  return { late: late / n, first, step, log, pace, steps, changes: log.filter(([t]) => t > 30).length };
 }
-const show = (r) => `ratio ${r.step.ratio.toFixed(2)}${r.step.glow ? ' glow' : ''}, smooth after ${r.first === null ? 'never' : r.first.toFixed(1) + ' s'}, ${(r.late * 100).toFixed(1)}% late, ${r.changes} changes after 30 s`;
+const show = (r) => `share ${r.step.share.toFixed(2)}, smooth after ${r.first === null ? 'never' : r.first.toFixed(1) + ' s'}, ${(r.late * 100).toFixed(1)}% late, ${r.changes} changes after 30 s`;
 
-for (const [name, s] of Object.entries({ PHONE, DESK, RETINA })) console.log(name, ladder(s).map((q) => q.ratio.toFixed(2) + (q.glow ? '*' : '')).join(' '));
-let r = drive(PHONE, { per: 6 });
-ok(r.step.ratio === ladder(PHONE)[0].ratio && r.late === 0, `quick phone keeps the full picture: ${show(r)}`);
+for (const [name, s] of Object.entries({ PHONE, TABLET, DESK, RETINA })) console.log(name, ladder(s).map((q) => q.toFixed(2)).join(' '));
+ok(ladder(PHONE)[0] === 1, 'a phone may have every pixel of its screen');
+ok(ladder(PHONE).every((s, i, l) => !i || (s < l[i - 1] && s > l[i - 1] * 0.9)), 'steps too small to be seen');
+ok(ladder({ ...PHONE, sharp: 0.6 })[0] === 0.6 && ladder({ ...PHONE, sharp: 1 }).at(-1) >= 0.58, 'as asked for, and not much below');
+ok(ladder({ ...PHONE, sharp: 0.8, hold: false }).length === 1, 'or exactly that');
+let r = drive(PHONE, { per: 2 });
+ok(r.step.share === 1 && r.late === 0, `quick phone keeps the full picture: ${show(r)}`);
+r = drive(PHONE, { per: 7, fixed: 3 });
+ok(r.first < 3 && r.late < 0.06 && r.changes < 6 && r.step.share > 0.66, `slower phone gets smooth in under 3 s: ${show(r)}`);
 r = drive(PHONE, { per: 24, fixed: 3 });
-ok(r.first < 3 && r.late < 0.06 && r.changes < 6, `slower phone gets smooth in under 3 s: ${show(r)}`);
-r = drive(PHONE, { per: 9, hz: 120 });
-ok(r.step.ratio === ladder(PHONE)[0].ratio, `120 Hz screen: ${show(r)}`);
-r = drive(PHONE, { per: 5, hz: 30 });
-ok(r.step.ratio > ladder(PHONE)[2].ratio && r.changes <= 12, `held at 30 by a power saver, sharpness is not thrown away: ${show(r)}`);
+ok(r.first < 3 && r.late < 0.06 && r.changes < 6, `old phone, too: ${show(r)}`);
+r = drive(PHONE, { per: 2, hz: 120 });
+ok(r.step.share === 1, `120 Hz screen: ${show(r)}`);
+r = drive(PHONE, { per: 2, hz: 30 });
+ok(r.step.share > 0.85 && r.changes <= 12, `held at 30 by a power saver, sharpness is not thrown away: ${show(r)}`);
+r = drive(PHONE, { per: 7, rate: 30 });
+ok(r.step.share === 1 && r.late === 0, `30 a second leaves time for every pixel: ${show(r)}`);
 r = drive(DESK, { per: 11, fixed: 4 });
 ok(r.first < 4 && r.late < 0.06 && r.changes < 6, `office computer: ${show(r)}`);
-r = drive(RETINA, { per: 3 });
-ok(r.step.glow && r.late === 0, `good laptop: ${show(r)}`);
+r = drive(RETINA, { per: 2 });
+ok(r.step.share === 1 && r.late === 0, `good laptop: ${show(r)}`);
 r = drive(DESK, { per: 5, later: { at: 20, by: 1.7 } });
 ok(r.late < 0.05, `gets warm and slows down on the way: ${show(r)}`);
-r = drive(PHONE, { per: 6, start: 3 });
-ok(r.step.ratio === ladder(PHONE)[0].ratio, `goes back up when there is time to spare: ${show(r)}`);
-r = drive(PHONE, { per: 40, mode: 'sharp' });
-ok(r.log.length === 1, 'sharp: stays as it is');
-r = drive(PHONE, { per: 6, mode: 'smooth' });
-ok(r.step.ratio < ladder(PHONE)[1].ratio, `smooth: ${show(r)}`);
-r = drive(PHONE, { per: 1200, fixed: 20, seconds: 60 });
-ok(r.step === r.pace.steps.at(-1), `far too slow, frames of half a second and more: goes all the way down: ${show(r)}`);
+r = drive(PHONE, { per: 2, share: 0.5 });
+ok(r.step.share === 1, `goes back up when there is time to spare: ${show(r)}`);
+r = drive(PHONE, { per: 40, sharp: 1, hold: false });
+ok(r.log.length === 1, 'without giving way: stays as it is');
+r = drive(PHONE, { per: 12, sharp: 1, fixed: 3 });
+ok(r.step.share >= 0.58, `best picture on a slow phone: not below what was asked for: ${show(r)}`);
+r = drive(PHONE, { per: 400, fixed: 20, seconds: 60 });
+ok(r.step.share === r.steps.at(-1), `far too slow, frames of half a second and more: goes all the way down: ${show(r)}`);
 r = drive(DESK, { per: 1, seconds: 20 });
 ok(Math.abs(r.pace.fps - 60) < 1.5, `counts the frames of a second: ${r.pace.fps.toFixed(1)}`);
-const wait = new Pace(ladder(PHONE), { mode: 'auto', start: 0, apply() {} });
+const wait = new Pace(ladder(PHONE), { apply() {} });
 for (const dt of [0.0002, 5, 0.6, ...Array(70).fill(1 / 60)]) wait.frame(dt);
 ok(wait.at === 0 && Math.abs(wait.fps - 60) < 2, `back from another window: nothing changes, ${wait.fps.toFixed(1)} a second`);
+const kept = new Pace(ladder(PHONE), { share: 0.7, apply() {} });
+kept.load(ladder(PHONE));
+ok(Math.abs(kept.share - 0.7) < 0.05, `turned on its side: stays about as sharp: ${kept.share.toFixed(2)}`);
 
 // ---- 120 pictures a second: the page is called `hz` times a second, and draws
 // twice for each call where its canvas was handed over (src/beat.js)
-function quick(screen, { fixed = 1.5, per, hz = 60, twice = true, mode = 'auto', start = 0, seconds = 60, fast = true, held = null }) {
+function quick(screen, { fixed = 1.5, per, hz = 60, twice = true, sharp = 'auto', hold = true, share = 1, seconds = 60, rate = 120, held = null }) {
   now.t = 1000;
   let alarm = null;
   const real = [globalThis.setTimeout, globalThis.clearTimeout];
@@ -81,20 +96,20 @@ function quick(screen, { fixed = 1.5, per, hz = 60, twice = true, mode = 'auto',
   let was = 1000;
   const log = [];
   const seen = []; // when each picture was ready, and for when it was meant
-  const pace = new Pace(ladder({ ...screen, fast }), { mode, start, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.ratio, !!s.fast]); } });
+  const pace = new Pace(ladder({ ...screen, sharp, hold }), { share, rate, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.share, !!s.fast]); } });
   const beat = new Beat({
     twice,
-    pace: () => (pace.fast ? 'quick' : 'steady'),
+    pace: () => (rate === 30 ? 'slow' : pace.fast ? 'quick' : 'steady'),
     draw(t) {
       const dt = now.t - was;
       was = now.t;
       pace.best = beat.best;
       pace.frame(dt / 1000);
-      now.t += fixed + (per * screen.width * screen.height * step.ratio ** 2) / 1e6;
+      now.t += fixed + per * pixels(screen, step.share);
       seen.push([now.t, t]);
     },
   });
-  for (let n = 1; now.t < 1000 + seconds * 1000;) {
+  for (; now.t < 1000 + seconds * 1000;) {
     const tick = 1000 / (held && now.t > 1000 + held.at * 1000 ? held.hz : hz);
     const call = Math.max(now.t, Math.ceil((now.t + 0.01) / tick) * tick);
     if (alarm && alarm.at < call) {
@@ -106,43 +121,47 @@ function quick(screen, { fixed = 1.5, per, hz = 60, twice = true, mode = 'auto',
       now.t = call;
       beat.call(now.t);
     }
-    n++;
   }
   [globalThis.setTimeout, globalThis.clearTimeout] = real;
   const late = seen.filter(([t]) => t > 21000);
   const steps = late.slice(1).map(([, t], i) => t - late[i][1]);
   const mid = [...steps].sort((a, b) => a - b)[steps.length >> 1];
-  return { step, pace, beat, log, fps: (late.length - 1) / ((late.at(-1)[0] - late[0][0]) / 1000), mid, uneven: steps.filter((x) => Math.abs(x - mid) > 1.5).length / steps.length, changes: log.filter(([t]) => t > 20).length };
+  const turns = log.filter(([, , f], i) => i && f !== log[i - 1][2]).length;
+  return { step, pace, beat, log, turns, fps: (late.length - 1) / ((late.at(-1)[0] - late[0][0]) / 1000), mid, uneven: steps.filter((x) => Math.abs(x - mid) > 1.5).length / steps.length, changes: log.filter(([t]) => t > 20).length };
 }
-const tell = (r) => `${r.fps.toFixed(0)} a second, ratio ${r.step.ratio.toFixed(2)}${r.step.fast ? ' fast' : ''}, ${(r.uneven * 100).toFixed(1)}% uneven, ${r.changes} changes after 20 s`;
-const full = ladder(PHONE)[0].ratio;
-console.log('PHONE fast', ladder({ ...PHONE, fast: true }).map((q) => q.ratio.toFixed(2) + (q.fast ? 'f' : '')).join(' '));
-r = quick(PHONE, { per: 5 });
-ok(r.fps > 118 && r.step.ratio === full && r.uneven === 0, `quick iPhone, called 60 times: ${tell(r)}`);
-r = quick(PHONE, { per: 9 });
-ok(r.fps > 114 && r.step.fast && r.step.ratio < full && r.uneven < 0.03, `gives up some sharpness for it: ${tell(r)}`);
-r = quick(PHONE, { per: 7, fixed: 9 });
-ok(r.fps > 55 && r.fps < 80 && !r.step.fast && r.step.ratio === full && r.uneven < 0.12, `too slow for 120 whatever the picture: 60, at full sharpness: ${tell(r)}`);
-r = quick(PHONE, { per: 5, fast: false });
+const tell = (r) => `${r.fps.toFixed(0)} a second, share ${r.step.share.toFixed(2)}${r.step.fast ? ' fast' : ''}, ${(r.uneven * 100).toFixed(1)}% uneven, ${r.changes} changes after 20 s`;
+r = quick(PHONE, { per: 1.6 });
+ok(r.fps > 118 && r.step.share === 1 && r.uneven === 0, `quick iPhone, called 60 times: ${tell(r)}`);
+r = quick(PHONE, { per: 3 });
+ok(r.fps > 114 && r.step.fast && r.step.share < 1 && r.uneven < 0.03, `gives up some sharpness for it: ${tell(r)}`);
+r = quick(PHONE, { per: 2, fixed: 8.5 });
+ok(Math.abs(r.fps - 60) < 1 && r.step.share === 1 && r.uneven < 0.02 && r.turns < 2, `too slow for 120 whatever the picture: evenly 60, at full sharpness: ${tell(r)}`);
+r = quick(PHONE, { per: 2, rate: 60 });
 ok(Math.abs(r.fps - 60) < 1 && r.uneven === 0, `60 when asked for: ${tell(r)}`);
-r = quick(PHONE, { per: 5, hz: 120, twice: false });
-ok(r.fps > 118 && r.step.ratio === full && r.uneven === 0, `called 120 times: ${tell(r)}`);
-r = quick(PHONE, { per: 5, hz: 120 });
+r = quick(PHONE, { per: 2, rate: 30 });
+ok(Math.abs(r.fps - 30) < 1 && r.uneven === 0, `30 when asked for: ${tell(r)}`);
+r = quick(PHONE, { per: 2, rate: 30, hz: 120, twice: false });
+ok(Math.abs(r.fps - 30) < 1 && r.uneven === 0, `and on a screen that shows 120: ${tell(r)}`);
+r = quick(PHONE, { per: 1.6, hz: 120, twice: false, rate: 'auto' });
+ok(r.fps > 118 && r.step.share === 1 && r.uneven === 0, `called 120 times: ${tell(r)}`);
+r = quick(PHONE, { per: 4.5, hz: 120, twice: false, rate: 'auto' });
+ok(Math.abs(r.fps - 60) < 1 && r.step.share > 0.9 && r.uneven < 0.02, `by itself: rather 60 and sharp than 120 and soft: ${tell(r)}`);
+r = quick(PHONE, { per: 1.6, hz: 120 });
 ok(r.fps > 118 && r.fps < 122, `handed over, but called 120 times: not twice: ${tell(r)}`);
-r = quick(PHONE, { per: 5, hz: 120, twice: false, fast: false });
+r = quick(PHONE, { per: 2, hz: 120, twice: false, rate: 60 });
 ok(Math.abs(r.fps - 60) < 1 && r.uneven < 0.01, `called 120 times, 60 asked for: every other one: ${tell(r)}`);
-r = quick(PHONE, { per: 5, hz: 90, twice: false });
-ok(r.fps > 88 && r.step.ratio === full && r.changes === 0, `90 Hz screen: ${tell(r)}`);
-r = quick(PHONE, { per: 5, hz: 30 });
-ok(r.fps > 58 && r.step.ratio === full, `power saver from the start, called 30 times: ${tell(r)}`);
-r = quick(PHONE, { per: 5, held: { at: 15, hz: 30 } });
+r = quick(PHONE, { per: 2, hz: 144, twice: false, rate: 60 });
+ok(r.fps > 70 && r.fps < 73 && r.uneven < 0.01, `144 Hz screen, 60 asked for: every other one: ${tell(r)}`);
+r = quick(PHONE, { per: 2, hz: 90, twice: false, rate: 'auto' });
+ok(r.fps > 88 && r.step.share === 1 && r.changes === 0, `90 Hz screen: ${tell(r)}`);
+r = quick(PHONE, { per: 1.6, hz: 30 });
+ok(r.fps > 58 && r.step.share === 1, `power saver from the start, called 30 times: ${tell(r)}`);
+r = quick(PHONE, { per: 1.6, held: { at: 15, hz: 30 } });
 ok(r.fps > 58 && r.changes < 12, `power saver on the way: ${tell(r)}`);
-r = quick(PHONE, { per: 5, mode: 'sharp' });
-ok(r.fps > 118 && r.log.length === 1, `sharp, quick enough: ${tell(r)}`);
-r = quick(PHONE, { per: 11, mode: 'sharp' });
-ok(r.fps > 55 && r.log.every(([, q]) => q === full), `sharp, not quick enough: keeps the full picture: ${tell(r)}`);
-r = quick(PHONE, { per: 5, mode: 'smooth' });
-ok(r.fps > 118 && r.step.fast && r.step.ratio < full * 0.75, `smooth: ${tell(r)}`);
+r = quick(PHONE, { per: 1.6, sharp: 1, hold: false });
+ok(r.fps > 118 && r.log.length === 1, `every pixel, quick enough: ${tell(r)}`);
+r = quick(PHONE, { per: 4, sharp: 1, hold: false });
+ok(r.fps > 55 && r.log.every(([, q]) => q === 1), `every pixel, not quick enough: keeps the full picture: ${tell(r)}`);
 
 // ---- the time between two pictures, as the ride gets it: the browser's clock is
 // off by up to a millisecond, and now and then a picture is left out

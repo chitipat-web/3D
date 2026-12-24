@@ -191,7 +191,7 @@ export class Garage {
     this.top = top;
     this.room.add(this.wall, top, ...this.lamps);
 
-    this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+    this.target = new THREE.WebGLRenderTarget(4, 4, { samples: 4, type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const paint = floorPicture(this.tone.paint);
     const m = new THREE.MeshLambertMaterial({ color: 0x363d3f }); // the shine is all in the mirror
     this.uniforms = { gPaint: { value: paint }, gMirror: { value: this.target.texture }, gSize: { value: new THREE.Vector2(1, 1) } };
@@ -207,10 +207,10 @@ export class Garage {
           // what the polish shows: sharp and soft at once, more of it at a flat angle
           vec2 at = gl_FragCoord.xy / gSize;
           float dust = 0.5 + 0.5 * sin( vAt.x * 2.7 + sin( vAt.y * 3.1 ) ) * sin( vAt.y * 2.3 + sin( vAt.x * 1.9 ) );
-          vec2 px = 0.9 / vec2( textureSize( gMirror, 0 ) );
-          float lod = 0.6 + 1.2 * dust;
-          vec3 sharp = 0.5 * ( textureLod( gMirror, at + px * vec2( 0.7, 0.5 ), lod ).rgb + textureLod( gMirror, at - px * vec2( 0.7, 0.5 ), lod ).rgb );
-          vec3 shown = 0.68 * min( sharp, vec3( 3.0 ) ) + 0.22 * min( textureLod( gMirror, at, 4.2 ).rgb, vec3( 3.0 ) );
+          float lod = 0.4 + 1.2 * dust;
+          vec2 px = 0.5 * exp2( lod ) / vec2( textureSize( gMirror, 0 ) ); // four half a pixel off: no steps along the edges
+          vec3 sharp = 0.25 * ( textureLod( gMirror, at + px, lod ).rgb + textureLod( gMirror, at - px, lod ).rgb + textureLod( gMirror, at + vec2( px.x, - px.y ), lod ).rgb + textureLod( gMirror, at - vec2( px.x, - px.y ), lod ).rgb );
+          vec3 shown = 0.68 * min( sharp, vec3( 3.0 ) ) + 0.36 * min( textureLod( gMirror, at, 4.2 ).rgb, vec3( 2.0 ) );
           float flat_ = 1.0 - max( dot( normalize( vViewPosition ), normal ), 0.0 );
           outgoingLight += shown * ( 0.12 + 0.6 * flat_ * flat_ * flat_ ) * ( 1.0 - 0.5 * dot( paint, vec3( 0.33 ) ) );
           outgoingLight *= smoothstep( ${WIDE.toFixed(1)}, 1.2, length( vAt ) ) * 0.8 + 0.2; // a pool of light round the bike
@@ -312,12 +312,12 @@ export class Garage {
   // Draws the hall and the bike upside down, for the floor to show. The camera
   // stays where it is, so that each point of the floor finds its mirror image at
   // its own place on the screen.
-  reflect(renderer, scene, camera, { bike, key, fill, spin = 0 }) {
+  // size: of the picture it is seen in, in pixels
+  reflect(renderer, scene, camera, { size, bike, key, fill, spin = 0 }) {
     const n = this.count++;
     if (!n || n % this.every) return; // the first picture has enough to wait for, and the lamps are still off
-    renderer.getDrawingBufferSize(this.uniforms.gSize.value);
-    const { x, y } = this.uniforms.gSize.value;
-    const k = min(1, (this.small ? 760 : 1100) / max(x, y));
+    const { x, y } = this.uniforms.gSize.value.set(...size);
+    const k = min(1, (this.small ? 900 : 1200) / max(x, y));
     const [w, h] = [max(4, Math.round(x * k)), max(4, Math.round(y * k))];
     if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
     const was = { mask: camera.layers.mask, power: key.intensity, dim: fill.intensity, side: fill.position.clone(), bg: scene.background, y: bike.position.y, shadows: renderer.shadowMap.autoUpdate, due: renderer.shadowMap.needsUpdate, target: renderer.getRenderTarget() };
@@ -336,9 +336,11 @@ export class Garage {
     // three.js works out the rider's pose once a picture, and drawing the shadows
     // counts for the next one: upside down it is a picture of its own
     renderer.info.render.frame++;
+    for (const l of this.lamps) l.material.color.multiplyScalar(0.6); // or their edges come out as steps
     limitGlints(8); // one of them would light up a whole patch of the blurred picture
     renderer.render(scene, camera);
     limitGlints();
+    for (const l of this.lamps) l.material.color.multiplyScalar(1 / 0.6);
     renderer.info.render.frame++;
     renderer.setRenderTarget(was.target);
     scene.environmentRotation.set(0, spin, 0);

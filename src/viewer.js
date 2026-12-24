@@ -19,17 +19,20 @@ import { Home, Shots } from './home.js';
 import { Online } from './online.js';
 import { SPEC, FA, RA, PF, forkAt, useLayout } from './layout.js';
 import { EngineSound } from './engine-sound.js';
-import { LIVERY_FONTS } from './livery.js';
+import { LIVERY_FONTS, sideSize } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
 import { finish } from './ride-air.js';
 import { Ride } from './ride.js';
 import { Pace, ladder } from './ride-pace.js';
-import { Beat, canvases, canHandOver, chosen, choose } from './beat.js';
+import { Beat, canvases, canHandOver } from './beat.js';
+import { Picture } from './picture.js';
+import { settings, set, onSet, detail, shadows, useSmall } from './settings.js';
 import { ClipPanel } from './clip-panel.js';
 import { Rider } from './rider.js';
 import { Kit, GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
 import { PICTURE, startAgain } from './lost.js';
+import { SettingsPage } from './settings-page.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -47,21 +50,24 @@ let page = 'home';
 root.dataset.page = page;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small = hasTouch || matchMedia('(max-width: 760px)').matches;
+useSmall(small);
+if (small) sideSize(3072);
 
 // ---------------------------------------------------------------- renderer
 const stageEl = $('#stage');
 let renderer;
 // view: the canvas on the page; paper: the same, or its inside where it was handed over
-const { view, paper } = canvases(chosen(phoneApp?.fast) === true);
+const { view, paper } = canvases(settings.fps === 120 && savedPicture().fast !== false);
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: paper, antialias: true, powerPreference: 'high-performance' });
+  // (edges are made smooth in the picture itself, see picture.js)
+  renderer = new THREE.WebGLRenderer({ canvas: paper, antialias: false, powerPreference: 'high-performance' });
 } catch (e) { // taken away a moment ago and not given back yet, or never there
   startAgain();
   throw e;
 }
 // checking each shader for mistakes makes the page wait for the graphics card
 renderer.debug.checkShaderErrors = /^(localhost|127\.)/.test(location.hostname);
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, small ? 1.75 : 2));
+const picture = new Picture(renderer);
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -87,7 +93,7 @@ controls.maxPolarAngle = Math.PI * 0.495;
 controls.target.set(0, 0.55, 0);
 controls.autoRotateSpeed = 0.55;
 
-const lights = addStudioLights(scene, { shadowSize: small ? 1024 : 2048 });
+const lights = addStudioLights(scene, { shadowSize: shadows() });
 const floor = createFloor('#cccccc');
 scene.add(floor);
 // where the bike stands: the garage at night, or a plain studio
@@ -180,7 +186,13 @@ function shadeNooks(raw, now) {
 // quality 2: ambient occlusion + bloom, 1: bloom only, 0: plain render
 let quality = small ? 1 : 2;
 
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false }));
+composer.setPixelRatio(1); // sizes are given in pixels, see resize()
+composer.renderToScreen = false;
+// The scene is drawn into the second of its two pictures, always; the first is
+// for what the shade makes of that, and needs no fine edges and no depth.
+composer.renderTarget1.samples = 0;
+composer.renderTarget1.depthBuffer = false;
 const renderPass = new RenderPass(scene, camera);
 const gtao = new GTAOPass(scene, camera, 1, 1);
 gtao.output = GTAOPass.OUTPUT.Default;
@@ -213,6 +225,9 @@ composer.addPass(gtao);
 composer.addPass(bloom);
 const output = new OutputPass();
 finish(output);
+// what it makes is laid over the canvas by picture.js
+const develop = output.render.bind(output);
+output.render = (by, to, from) => develop(by, picture.flat, from);
 composer.addPass(output);
 function applyQuality() {
   gtao.enabled = quality >= 2;
@@ -579,14 +594,29 @@ function fitDistance(dir, target) {
 }
 // ---------------------------------------------------------------- rider
 const RIDER_TOP = [[0.17, 1.5, 0.12], [0.17, 1.5, -0.12], [0.05, 1.35, 0.3], [0.05, 1.35, -0.3], [-0.3, 1.25, 0]].map((p) => new THREE.Vector3(...p));
-function getRider() {
+const RIDER = () => ({ livery: currentLivery, detail: small ? 1.35 : 1 });
+function getRider(made = null) {
   if (!rider) {
-    rider = new Rider({ livery: currentLivery, detail: small ? 1.35 : 1 });
+    rider = made || new Rider(RIDER());
+    rider.setLivery(currentLivery); // it may have changed meanwhile
     rider.group.visible = false;
     bike.add(rider.group);
     garage.notice(rider.group);
   }
   return rider;
+}
+// the same without holding up the pictures
+let calling = null;
+function callRider() {
+  if (rider && !calling) return Promise.resolve(rider);
+  return (calling ??= new Rider({ ...RIDER(), later: true }).finish(() => pause(4)).then(async (made) => {
+    getRider(made);
+    const list = [];
+    made.group.traverse((o) => o.isMesh && list.push(o));
+    await sendAhead(list);
+    calling = null;
+    return rider;
+  }));
 }
 function setRider(on) {
   if (!on && !rider) return;
@@ -807,7 +837,11 @@ let kitGroup = 'exhaust';
 function showGroup(group = kitGroup) {
   kitGroup = group;
   $$('[data-group]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.group === group)));
-  for (const q of kit.items) $('#kit-' + q.id).hidden = q.group !== group;
+  for (const b of $$('#kit-items [data-in]')) {
+    b.hidden = b.dataset.in !== group;
+    const img = b.querySelector('img');
+    if (!b.hidden && pictures && !img.src && pictures[img.alt]) img.src = 'data:image/webp;base64,' + pictures[img.alt];
+  }
   $('#kit-number').hidden = group !== 'body' || !kit.on.has('numbers');
 }
 function fitKit(ids, colors, save = true) {
@@ -829,16 +863,59 @@ function lookAt([d, t, dist]) {
   tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1, t1, start: performance.now(), dur: reducedMotion ? 1 : 900 };
 }
 const KITNOTE = $('#kit-note').textContent;
+// a picture of each piece by itself, made by tools/bake/kit.mjs
+const PIECES = {
+  zx6r: () => import('./baked/kit-zx6r.js'),
+  r6: () => import('./baked/kit-r6.js'),
+  cbr600rr: () => import('./baked/kit-cbr600rr.js'),
+};
+let pictures = null;
+function pieceCard(id, shown, group, name, words) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'kit-' + id;
+  b.className = 'piece';
+  b.dataset.in = group;
+  const [img, n, s] = ['img', 'b', 'small'].map((t) => document.createElement(t));
+  Object.assign(img, { alt: shown, width: 360, height: 224, decoding: 'async', draggable: false });
+  img.setAttribute('aria-hidden', 'true');
+  n.textContent = name;
+  s.textContent = words;
+  b.append(img, n, s);
+  return b;
+}
+// Parts that were never on the bike are made and sent to the graphics card one
+// after the other, with pictures in between; then all go on at once.
+let dressing = 0;
+async function dress(button, ids, colors) {
+  const turn = ++dressing;
+  const mine = kit;
+  const current = () => turn === dressing && kit === mine;
+  for (const b of $$('.piece.busy')) b.classList.toggle('busy', false);
+  const wait = ids.filter((id) => !mine.parts.has(id));
+  if (wait.length) button.classList.add('busy');
+  for (const id of wait) {
+    await pause(12);
+    if (!current()) return false;
+    const made = mine.make(id);
+    if (made.length) await sendAhead(made);
+    if (!current()) return false;
+  }
+  button.classList.toggle('busy', false);
+  fitKit(ids, colors);
+  return true;
+}
 // the buttons for what fits this bike, with what was fitted to it last time
 function showItems() {
   const note = $('#kit-note');
   const number = $('#kit-number');
   note.textContent = KITNOTE;
+  dressing++;
   $('#kit-groups').replaceChildren();
   $('#kit-items').replaceChildren(number);
-  if (!kit.items.some((q) => q.group === kitGroup)) kitGroup = kit.items[0].group;
-  for (const [id, name] of Object.entries(GROUPS)) {
-    if (!kit.items.some((q) => q.group === id)) continue;
+  if (!kit.items.some((q) => q.group === kitGroup) && kitGroup !== 'sets') kitGroup = kit.items[0].group;
+  for (const [id, name] of [['sets', 'ชุดพร้อม'], ...Object.entries(GROUPS)]) {
+    if (id !== 'sets' && !kit.items.some((q) => q.group === id)) continue;
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.group = id;
@@ -846,22 +923,32 @@ function showItems() {
     b.addEventListener('click', () => {
       showGroup(id);
       $('#kit-items').scrollLeft = 0;
+      $('.kit-side').scrollTop = 0;
       b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reducedMotion ? 'auto' : 'smooth' });
     });
     $('#kit-groups').append(b);
   }
+  for (const [id, s] of [...Object.entries(SETS), ['none', null]]) {
+    const ids = s ? s.on.filter((q) => kit.items.some((o) => o.id === q)) : [];
+    const b = pieceCard(id, 'set-' + id, 'sets', s ? s.name : 'รถเดิม', s ? `${ids.length} ชิ้น` : 'ถอดของแต่งทั้งหมด');
+    b.dataset.set = id;
+    b.addEventListener('click', async () => {
+      if (!(await dress(b, ids, s ? { color: s.color, wheel: s.wheel } : { wheel: 'stock' }))) return;
+      note.textContent = s ? `ใส่${s.name}แล้ว ${kit.on.size} ชิ้น` : 'กลับเป็นรถเดิมจากโรงงาน';
+      if (!currentView) goTo('front34');
+    });
+    number.before(b);
+  }
   for (const item of kit.items) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.id = 'kit-' + item.id;
+    const b = pieceCard(item.id, item.id, item.group, item.name, effectText(item.id));
     b.dataset.kit = item.id;
-    b.textContent = item.name;
+    b.title = item.note;
     b.setAttribute('aria-pressed', 'false');
-    b.addEventListener('click', () => {
+    b.addEventListener('click', async () => {
       const on = !kit.on.has(item.id);
-      fitKit(on ? [...kit.on, item.id] : [...kit.on].filter((q) => q !== item.id));
-      note.textContent = on ? `${item.name}: ${item.note} · ${effectText(item.id)}` : `ถอด${item.name}แล้ว`;
       if (on) lookAt(item.see);
+      if (!(await dress(b, on ? [...kit.on, item.id] : [...kit.on].filter((q) => q !== item.id)))) return;
+      note.textContent = on ? `${item.name}: ${item.note} · ${effectText(item.id)}` : `ถอด${item.name}แล้ว`;
     });
     number.before(b);
   }
@@ -871,6 +958,11 @@ function showItems() {
   } catch {}
   number.querySelector('input').value = kit.number;
   showKit();
+  pictures = null;
+  PIECES[kind.id]().then(({ default: q }) => {
+    pictures = q;
+    showGroup();
+  }, () => {}); // the names do without
 }
 {
   const note = $('#kit-note');
@@ -880,13 +972,6 @@ function showItems() {
     if (no.value) fitKit([...kit.on], { number: no.value });
   });
   no.addEventListener('blur', () => (no.value = kit.number));
-  $$('[data-set]').forEach((b) => b.addEventListener('click', () => {
-    const s = SETS[b.dataset.set];
-    if (s) fitKit(s.on, { color: s.color, wheel: s.wheel });
-    else fitKit([], { wheel: 'stock' });
-    note.textContent = s ? `ใส่${s.name}แล้ว ${kit.on.size} ชิ้น` : 'กลับเป็นรถเดิมจากโรงงาน';
-    if (!currentView) goTo('front34');
-  }));
   for (const [sel, list, key, field] of [['#kit-anod', ANOD, 'anod', 'color'], ['#kit-wheel', WHEELS, 'wheel', 'wheel']]) for (const [id, c] of Object.entries(list)) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -908,6 +993,7 @@ function showItems() {
 // dock tabs
 const tabs = [...$$('[role="tab"][aria-controls^="panel-"]')];
 function selectTab(tab) {
+  root.dataset.tab = tab.id.slice(4);
   tabs.forEach((t) => {
     const on = t === tab;
     t.setAttribute('aria-selected', String(on));
@@ -1007,7 +1093,7 @@ const explodeBtn = $('#toggle-explode');
 $('#toggle-rider').addEventListener('click', () => {
   if (rider) return setRider(!riderOn);
   say('กำลังให้คนขี่ขึ้นรถ…');
-  setTimeout(() => setRider(true), 60);
+  callRider().then(() => ride.active || ride.loading || setRider(true));
 });
 function putTogether() {
   explodeK = explodeTarget = 0;
@@ -1070,6 +1156,16 @@ let wanted = kind.id; // the last one asked for
 let swap = null; // a promise while it is on its way
 let building = false; // nothing to draw meanwhile
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// Programs and pictures of new parts, ready before the parts are shown.
+async function sendAhead(list) {
+  const back = renderer.getRenderTarget();
+  renderer.setRenderTarget(quality > 0 ? composer.renderTarget1 : picture.target);
+  const made = renderer.compileAsync({ traverse: (f) => list.forEach(f), traverseVisible() {} }, camera, scene).catch(() => {});
+  renderer.setRenderTarget(back);
+  await Promise.race([made, pause(1500)]);
+  const seen = new Set(list.flatMap((o) => o.material).flatMap((m) => [m.map, m.bumpMap, m.normalMap, m.emissiveMap, m.roughnessMap]));
+  for (const t of seen) if (t?.image) renderer.initTexture(t);
+}
 function chooseBike(id) {
   if (!isBike(id) || !ride || ride.active || ride.loading || clip?.filming) return Promise.resolve();
   wanted = id;
@@ -1087,7 +1183,7 @@ async function bringIn() {
       building = true;
       const rest = mount(wanted);
       const target = renderer.getRenderTarget();
-      renderer.setRenderTarget(quality > 0 ? composer.renderTarget1 : null);
+      renderer.setRenderTarget(quality > 0 ? composer.renderTarget1 : picture.target);
       const made = renderer.compileAsync(scene, camera).catch(() => {});
       renderer.setRenderTarget(target);
       await Promise.race([made, pause(5000)]);
@@ -1262,14 +1358,18 @@ async function offer(filename, blob, tell = say) {
 }
 
 function renderFrame() {
-  if (garage.group.parent) garage.reflect(renderer, scene, camera, { bike, key: lights.key, fill: lights.fill });
+  if (garage.group.parent) garage.reflect(renderer, scene, camera, { size: quality > 0 ? [picture.flat.width, picture.flat.height] : picture.pixels, bike, key: lights.key, fill: lights.fill });
   // as long as nothing moves but the camera, the shadows can stay as they are
   const { shadowMap } = renderer;
   shadowMap.autoUpdate = ride.active || ride.loading;
   if (shadowMap.autoUpdate) shape = NaN;
   else shadowMap.needsUpdate = moved();
-  if (quality > 0) composer.render();
-  else renderer.render(scene, camera);
+  if (quality > 0 && !ride.active && !ride.loading) {
+    composer.readBuffer = composer.renderTarget2;
+    composer.writeBuffer = composer.renderTarget1;
+    composer.render();
+    picture.show(picture.flat.texture, picture.flat.width, picture.flat.height);
+  } else picture.draw(scene, camera);
 }
 $('#save-png').addEventListener('click', () => {
   renderFrame();
@@ -1378,6 +1478,7 @@ const WARM = 29; // a layer for what is being made ready
     scene, camera, canvas: view, renderer, bike, kind, lights, floor, engine, small, reducedMotion,
     hooks: {
       getRider,
+      callRider,
       // what the bike wears, and something else for a moment (src/race.js)
       look: () => ({ bike: kind.id, paint: currentLivery, kit: [...kit.on], color: kit.color, wheel: kit.wheel, number: kit.number }),
       dress({ paint, kit: on, color, wheel, number }) {
@@ -1395,7 +1496,7 @@ const WARM = 29; // a layer for what is being made ready
         showFigures();
       },
       onEnter() {
-        before = { quality, ratio: renderer.getPixelRatio(), lights: lightsOn };
+        before = { share: picture.share, lights: lightsOn };
         garage.group.removeFromParent();
         renderer.shadowMap.autoUpdate = true;
         beam.visible = false; // too faint to matter in daylight
@@ -1408,7 +1509,6 @@ const WARM = 29; // a layer for what is being made ready
         setRotate(false);
         controls.enabled = false;
         setLights(true);
-        Object.assign(bloom, { strength: 0.2, radius: 0.3, threshold: 4.5 }); // sun glints need less glow than studio lamps
       },
       // the rest of it, unless the phone is too slow for that
       async shade() {
@@ -1418,10 +1518,12 @@ const WARM = 29; // a layer for what is being made ready
       // Everything the ride can show goes to the graphics card now: compiled,
       // uploaded and drawn once, in or out of view.
       async warm(tell) {
-        if (pace) pace.load(steps());
-        else pace = new Pace(steps(), { ...savedPicture(), apply: usePicture });
-        showFast();
-        showPicture();
+        giveBack();
+        const { share = 1, fast } = savedPicture();
+        const how = { share, rate: fast === false && settings.fps !== 30 ? 60 : rate() };
+        if (pace) pace.load(steps(), how);
+        else pace = new Pace(steps(), { ...how, apply: usePicture });
+        resize();
         // only what the ride draws, not the full bike it stands in for
         const list = [];
         const seen = (o) => {
@@ -1452,9 +1554,8 @@ const WARM = 29; // a layer for what is being made ready
             told(Math.min(1, (i + some) / list.length));
           }
         };
-        const glow = quality > 0;
-        await compile(glow ? composer.renderTarget1 : null, performance.now() + 15000, (k) => tell(0.6 * k));
-        if (glow) compile(null, performance.now() + 15000); // in case the glow has to go later on
+        const to = picture.target;
+        await compile(to, performance.now() + 15000, (k) => tell(0.6 * k));
         tell(0.6);
         await new Promise((r) => setTimeout(r));
         // then sent over and drawn, some at a time as well, on a layer of their own
@@ -1463,9 +1564,7 @@ const WARM = 29; // a layer for what is being made ready
         scene.traverse((o) => o.isLight && lamps.push(o));
         for (const o of lamps) o.layers.enable(WARM);
         const drawable = list.filter((o) => o.geometry);
-        const to = glow ? composer.renderTarget1 : null;
-        const whole = to?.viewport.clone();
-        if (to) to.viewport.set(0, 0, 64, 64); // the shapes count here, not the pixels
+        to.viewport.set(0, 0, 64, 64); // the shapes count here, not the pixels
         renderer.shadowMap.autoUpdate = false; // the shadows come with the last one
         const some = Math.max(8, Math.ceil(drawable.length / 12));
         for (let i = 0; i < drawable.length; i += some) {
@@ -1486,7 +1585,6 @@ const WARM = 29; // a layer for what is being made ready
           tell(0.6 + 0.36 * Math.min(1, (i + some) / drawable.length));
           await new Promise((r) => setTimeout(r));
         }
-        if (to) to.viewport.copy(whole);
         renderer.shadowMap.autoUpdate = true;
         for (const o of lamps) o.layers.disable(WARM);
         renderFrame();
@@ -1496,9 +1594,8 @@ const WARM = 29; // a layer for what is being made ready
       onExit() {
         controls.enabled = true;
         beam.visible = true;
-        quality = before.quality;
-        applyQuality();
-        setRatio(before.ratio);
+        savePicture();
+        picture.share = before.share;
         setLights(before.lights);
         if (ignition && !idling) toggleEngine();
         if (M.gauge) M.gauge.set({ speed: 0, gear: 'N' });
@@ -1514,6 +1611,7 @@ const WARM = 29; // a layer for what is being made ready
         $(next ? '#net-home' : '#ride-start').focus({ preventScroll: true });
       },
       onBest: (at) => online?.best(at).catch(() => {}),
+      tall: () => picture.pixels[1], // of what is being drawn
     },
   });
   home = new Home({ ride, kit: () => kit });
@@ -1555,86 +1653,90 @@ const WARM = 29; // a layer for what is being made ready
   for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => button.setAttribute('aria-pressed', String(filled())));
 }
 // ---- sharpness while riding: by itself, or as chosen
-const PICTURES = { auto: 'อัตโนมัติ', smooth: 'ลื่นสุด', sharp: 'คมสุด' };
 let pace = null;
 let clip = null; // makes videos of the replay
 // 120 pictures a second: as chosen, or where the browser does so by itself
 const beat = new Beat({
   draw: frame,
-  pace: () => (!ride.active || clip.filming ? 'free' : pace.fast ? 'quick' : 'steady'),
+  pace: () => (clip.filming ? 'free' : settings.fps === 30 ? 'slow' : ride.active && pace.fast ? 'quick' : 'steady'),
   twice: paper !== view,
 });
-const canFast = () => beat.native || beat.twice || canHandOver();
-const fast = () => (beat.native || beat.twice) && chosen(phoneApp?.fast) !== false;
-const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, fast: fast() });
+const rate = () => (settings.fps !== 'auto' ? settings.fps : beat.native ? 'auto' : 60);
+const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp, hold: settings.hold });
+// how sharp the last ride could be: the next one begins there
 function savedPicture() {
   try {
     const s = JSON.parse(localStorage.getItem(PICTURE));
-    if (s && PICTURES[s.mode]) return { mode: s.mode, start: Math.max(0, s.at | 0) };
+    if (s && s.share > 0) return { share: Math.min(1, s.share), fast: s.fast };
   } catch {}
   return {};
 }
-function usePicture({ ratio, glow }) {
-  quality = glow ? 1 : 0;
-  applyQuality();
-  setRatio(ratio);
-}
-function showPicture() {
-  $('#ride-picture-name').textContent = PICTURES[pace.mode];
+function savePicture(again = false) {
   try {
-    localStorage.setItem(PICTURE, JSON.stringify({ mode: pace.mode, at: pace.at }));
+    const fast = again || !pace || pace.rate === 60 || pace.rate === 30 ? undefined : pace.fast;
+    localStorage.setItem(PICTURE, JSON.stringify({ share: +(pace?.share ?? savedPicture().share ?? 1).toFixed(3), fast }));
   } catch {}
 }
-$('#ride-picture').addEventListener('click', (e) => {
-  const list = Object.keys(PICTURES);
-  pace.load(pace.steps, 0, list[(list.indexOf(pace.mode) + 1) % list.length]);
-  showPicture();
-  e.currentTarget.blur();
-});
-const OPENED = 'zx6r-fast-opened';
+function usePicture({ share }) {
+  picture.share = share;
+}
+// the garage has a glow, a shade and a mirror on top: not quite as many pixels
+const studioShare = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp })[0] * (small && settings.sharp === 'auto' ? 0.84 : 1);
+function applySettings(names) {
+  const has = (...list) => list.some((k) => names.has(k));
+  if (has('edges')) {
+    picture.edges = settings.edges;
+    composer.renderTarget2.samples = settings.edges;
+    composer.renderTarget2.dispose();
+  }
+  picture.crisp = settings.crisp;
+  picture.glow = settings.glow ? 0.45 : 0;
+  if (has('shadow')) {
+    const { shadow } = lights.key;
+    shadow.mapSize.setScalar(shadows());
+    shadow.map?.dispose();
+    shadow.map = null;
+    shape = NaN;
+  }
+  if (has('volume', 'engine', 'wind', 'others')) engine.level({ volume: settings.volume, engine: settings.engine, wind: settings.wind, others: settings.others });
+  const panel = $('#ride');
+  panel.style.setProperty('--hand', settings.size);
+  panel.style.setProperty('--clear', settings.clear);
+  panel.dataset.steer = settings.steer;
+  panel.dataset.gas = settings.gas;
+  panel.toggleAttribute('data-swap', settings.swap);
+  panel.toggleAttribute('data-no-map', !settings.map);
+  if (!settings.count) $('#ride-fps').textContent = '';
+  if (has('fps', 'sharp', 'hold')) {
+    if (has('fps')) savePicture(true); // 120 may be tried again
+    if (ride.active) pace.load(steps(), { share: has('sharp') ? 1 : pace.share, rate: rate() });
+    else if (!ride.loading) {
+      picture.share = studioShare();
+      sizeStudio();
+    }
+    // the canvas can be handed over only before the first picture
+    if (has('fps') && settings.fps === 120 && !beat.native && !beat.twice && canHandOver()) {
+      if (ride.active) say('จะวาด 120 เฟรมเมื่อเปิดเกมครั้งหน้า');
+      else {
+        say('กำลังเปิดใหม่ให้วาดได้ 120 เฟรม', true);
+        setTimeout(() => location.reload(), 1200);
+      }
+    }
+  }
+}
+onSet(applySettings);
 let screenQuick = false;
 function askScreen(on) { // the iPhone app keeps the screen itself at 120
   if (on !== screenQuick) phoneApp?.quick?.((screenQuick = on));
-}
-function showFast() {
-  $('#ride-fast').hidden = !canFast();
-  $('#ride-fast-name').textContent = fast() ? Math.round(1000 / beat.best) : 60;
-  askScreen(fast() && pace.fast);
-}
-$('#ride-fast').addEventListener('click', (e) => {
-  e.currentTarget.blur();
-  const on = !fast();
-  const kept = choose(on);
-  // the canvas can be handed over only before the first picture
-  if (on && !fast()) {
-    if (!kept) return say('หน้านี้จำค่าไม่ได้ เปิด 120 เฟรมได้จากเว็บหลักหรือแอป', true);
-    say('กำลังเปิดใหม่ให้วาดได้ 120 เฟรม', true);
-    try {
-      sessionStorage.setItem(OPENED, '1');
-    } catch {}
-    setTimeout(() => location.reload(), 1200);
-    return;
-  }
-  pace.load(steps(), 0);
-  showFast();
-  showPicture();
-});
-function setRatio(r) {
-  renderer.setPixelRatio(r);
-  resize();
 }
 
 paper.addEventListener('webglcontextlost', () => engine.ctx?.suspend());
 
 // ---- a video of the replay: the picture gets the size of the video meanwhile
+// and every pixel of it, whatever the ride can afford
 function sizeTo(w, h) {
-  quality = small ? 0 : 1;
-  applyQuality();
-  renderer.setPixelRatio(1);
-  renderer.setSize(w, h, false);
-  composer.setPixelRatio(1);
-  composer.setSize(w, h);
-  gtao.setSize(Math.round(w * 0.75), Math.round(h * 0.75));
+  picture.share = 1;
+  picture.size(w, h, 1);
   camera.aspect = w / h;
 }
 clip = new ClipPanel({
@@ -1645,10 +1747,13 @@ clip = new ClipPanel({
     ears: (take) => placeEars(ride.view === 'rider', take),
     size(w, h) {
       if (w) sizeTo(w, h);
-      else if (ride.active) usePicture(pace.steps[pace.at]);
+      else {
+        picture.share = pace.share;
+        resize();
+      }
     },
     // having trouble to keep up as it is
-    light: () => pace.at > 0 && pace.at === pace.steps.length - 1,
+    light: () => pace.share < 0.36,
   },
 });
 ride.bar.clip = clip;
@@ -1673,16 +1778,26 @@ function lookForEmpty() { // straight after drawing
   console.warn('the canvas stayed empty: asking for another');
   paper.width++;
   renderer.state.reset();
+  picture.sized = false;
   resize();
+}
+// the garage has its glow, its shade and its mirror on top: fewer pixels do there
+function sizeStudio() {
+  const [w, h] = picture.pixels;
+  composer.setSize(w, h);
+  picture.flat.setSize(w, h);
+  if (quality > 1) gtao.setSize(Math.round(w * 0.75), Math.round(h * 0.75));
+  else for (const t of [composer.renderTarget1, gtao]) t.setSize(4, 4); // not used
+}
+// the ride needs none of these, and a phone has better use for the memory
+function giveBack() {
+  for (const t of [composer, picture.flat, gtao]) t.setSize(4, 4);
 }
 function resize() {
   const w = stageEl.clientWidth;
   const h = stageEl.clientHeight;
-  renderer.setSize(w, h, false);
-  const pr = renderer.getPixelRatio();
-  composer.setPixelRatio(pr);
-  composer.setSize(w, h);
-  gtao.setSize(Math.round(w * pr * 0.75), Math.round(h * pr * 0.75));
+  picture.size(w, h, devicePixelRatio || 1);
+  if (!ride || !(ride.active || ride.loading)) sizeStudio();
   labelRenderer.setSize(w, h);
   camera.aspect = w / h;
   sinceResize = 0;
@@ -1693,10 +1808,12 @@ function resize() {
   if (currentView) goTo(currentView, true);
   else if (shots.on) shots.measure();
 }
+applySettings(new Set(['edges', 'volume', 'engine', 'wind', 'others']));
+picture.share = studioShare();
 new ResizeObserver(() => {
   if (clip?.filming) return; // put right afterwards
   if (ride && ride.active) pace.load(steps()); // turned on its side: other steps
-  else resize();
+  resize();
 }).observe(stageEl);
 resize();
 controls.addEventListener('start', () => (currentView = null));
@@ -1736,10 +1853,8 @@ function frame(t) {
     pace.frame(raw);
     if (now - shown > 1000) {
       shown = now;
-      if (fast() !== pace.quick > 0) pace.load(steps(), 0); // only now known to be quick
-      showFast();
-      $('#ride-fps').textContent = pace.fps ? Math.round(pace.fps) : '';
-      if (pace.at !== pace.kept) showPicture((pace.kept = pace.at));
+      askScreen(pace.fast);
+      if (settings.count) $('#ride-fps').textContent = pace.fps ? `${Math.round(pace.fps)} fps · ${Math.round(pace.share * 100)}%` : '';
     }
     return;
   }
@@ -1791,6 +1906,10 @@ function lampsOn(k) {
   if (hall > 0.8 && !lightsOn) setLights(true);
   if (garage.group.parent) applyTheme();
 }
+function shareStudio(share) {
+  picture.share = share;
+  sizeStudio();
+}
 // adaptive quality in the studio: step down when frames are consistently slow
 function lighter(dt, now) {
   frames++;
@@ -1798,11 +1917,11 @@ function lighter(dt, now) {
   checked++;
   if (dt > 0.034) slowFrames++;
   if (now - lastQualityCheck > 2000) {
-    const ratio = renderer.getPixelRatio();
-    if (slowFrames > 30 && quality > 0) {
+    if (slowFrames > 30 && picture.share > 0.5) shareStudio(picture.share * 0.85);
+    else if (slowFrames > 30 && quality > 0) {
       quality--;
       applyQuality();
-    } else if (slowFrames > 30 && ratio > 1) setRatio(Math.max(1, ratio * 0.8));
+    } else if (slowFrames > 30 && picture.share > 0.26) shareStudio(picture.share * 0.85);
     slowFrames = checked = 0;
     lastQualityCheck = now;
   }
@@ -1813,14 +1932,28 @@ hallFrom = performance.now();
 shots.start();
 root.classList.add('ready');
 setUpApp({ say, busy: () => ride.active || ride.loading });
-try {
-  if (sessionStorage.getItem(OPENED)) say(beat.twice ? 'เปิด 120 เฟรมแล้ว กด “ขี่รถ” ได้เลย' : 'เครื่องนี้วาดได้ 60 เฟรม');
-  sessionStorage.removeItem(OPENED);
-} catch {}
+
+// ---------------------------------------------------------------- settings
+const setPage = new SettingsPage({
+  touch: hasTouch,
+  riding: () => ride.active,
+  game: ride.options(),
+  opened(on) {
+    root.classList.toggle('settings-open', on);
+    ride.rest(on);
+  },
+  now() {
+    const [w, h] = picture.pixels;
+    const n = (x) => x.toLocaleString('en-US');
+    return `ตอนนี้วาด ${n(w)} × ${n(h)} จุด (${Math.round(picture.share * 100)}% ของจอ)${ride.active && pace.fps ? ` · ${Math.round(pace.fps)} เฟรม/วินาที` : ''}`;
+  },
+});
+$('#open-settings').addEventListener('click', () => setPage.open());
+$('#ride-settings').addEventListener('click', () => setPage.open());
 // the phone's back button: true when there was something here to close
 if (phoneApp) {
   window.zx6rBack = () => {
-    if (ride.loading || clip.back()) return true;
+    if (setPage.close() || ride.loading || clip.back()) return true;
     if (ride.show) {
       ride.unwatch();
       return true;
@@ -1842,7 +1975,7 @@ if (phoneApp) {
   };
 }
 Object.defineProperty(window, '__bike', { get: () => bike, configurable: true });
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, get kit() { return kit; }, fitKit, get kind() { return kind.id; }, choose: (id) => chooseBike(id), get online() { return online; }, get pace() { return pace; }, beat, paper, garage, home, shots, get nooks() { return nooks; }, showNooks, openPage, scene, camera, controls, floor, lampsOn,
+window.__viewer = { renderFrame, settingsPage: setPage, composer, gtao, bloom, renderer, picture, settings, set, setQuality: (q) => ((quality = q), applyQuality(), sizeStudio()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, get kit() { return kit; }, fitKit, get kind() { return kind.id; }, choose: (id) => chooseBike(id), get online() { return online; }, get pace() { return pace; }, beat, paper, garage, home, shots, get nooks() { return nooks; }, showNooks, openPage, scene, camera, controls, floor, lampsOn,
   free: () => [free.left, free.top, free.right, free.bottom],
   // where the bike is on the screen
   fitted() {

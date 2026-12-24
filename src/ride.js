@@ -19,6 +19,8 @@ import { bodyPose, newBody } from './rider-pose.js';
 import { chainLinks } from './frame.js';
 import { Film, act, actor, fallCamera, onAir, placeCameras } from './replay.js';
 import { ReplayBar } from './replay-bar.js';
+import { Hands } from './hands.js';
+import { settings, detail } from './settings.js';
 
 const $ = (sel) => document.querySelector(sel);
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -127,7 +129,6 @@ export class Ride {
       this.old[''] ||= +localStorage.getItem(OLD_BEST) || 0;
     } catch {} // storage can be blocked
     this.keys = new Set();
-    this.touch = { throttle: 0, brake: 0, steer: 0 };
     this.hand = { throttle: 0, brake: 0 }; // how far the keys have squeezed
     this.orbit = { yaw: 0, pitch: 0, zoom: 1, idle: 9 };
     this.#wire();
@@ -143,7 +144,8 @@ export class Ride {
   // materials keep the programs that both of them use.
   #circuit() {
     const old = this.world;
-    if (old?.userData.track === this.track) return null;
+    const fine = detail(); // see settings.js
+    if (old?.userData.track === this.track && old.userData.fine === fine) return null;
     if (old) {
       old.removeFromParent();
       this.casts.dispose();
@@ -153,9 +155,9 @@ export class Ride {
         for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture) t.dispose();
       });
     }
-    this.world = createWorld(this.track, { small: this.small });
-    this.world.userData.track = this.track;
-    this.casts = new Shade(this.renderer, this.track, this.world, { small: this.small });
+    this.world = createWorld(this.track, { small: fine < 2, fine: fine > 0 });
+    Object.assign(this.world.userData, { track: this.track, fine });
+    this.casts = new Shade(this.renderer, this.track, this.world, { fine });
     this.drawnLook = null;
     this.crew = null;
     this.pilots = {};
@@ -443,6 +445,9 @@ export class Ride {
     this.hooks.onEnter();
     await this.hooks.shade();
     const old = this.#build();
+    tell(0.4);
+    await paint();
+    await this.hooks.callRider();
     tell(0.45);
     await paint();
     this.#mount();
@@ -517,7 +522,7 @@ export class Ride {
     this.keys.clear();
     this.keyTurn = 0;
     this.hand = { throttle: 0, brake: 0 };
-    this.touch = { throttle: 0, brake: 0, steer: 0 };
+    this.hands.drop();
     this.setView('chase');
     this.#setAuto(false);
     $('#ride-hint').classList.remove('gone');
@@ -685,61 +690,20 @@ export class Ride {
     window.addEventListener('keyup', (e) => {
       if (KEY[e.code]) this.keys.delete(KEY[e.code]);
     });
+    const pad = $('#ride-steer');
+    this.hands = new Hands({
+      pad, knob: $('#ride-knob'), pedals: $('.ride-pedals'), gas: $('#ride-gas'), brake: $('#ride-brake'),
+      real: () => this.sim.real,
+      used: () => this.sim.auto && this.active && this.#setAuto(false),
+    });
     const drop = () => {
       this.keys.clear();
-      this.touch = { throttle: 0, brake: 0, steer: 0 };
-      for (const el of document.querySelectorAll('.pedal')) {
-        el.classList.remove('held');
-        el.style.removeProperty('--press');
-      }
-      this.#knob(0);
+      this.hands.drop();
     };
     this.letGo = drop;
     window.addEventListener('blur', drop);
     document.addEventListener('visibilitychange', () => document.hidden && drop());
 
-    // pedals and steering pad, each following its own finger
-    for (const [sel, name] of [['#ride-gas', 'throttle'], ['#ride-brake', 'brake']]) {
-      const el = $(sel);
-      const set = (v) => {
-        this.touch[name] = v;
-        el.classList.toggle('held', !!v);
-        el.style.setProperty('--press', v);
-        if (v && this.sim.auto) this.#setAuto(false);
-      };
-      el.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        el.setPointerCapture(e.pointerId);
-        press(e);
-      });
-      // in realistic mode: the higher up the pedal, the harder
-      const press = (e) => {
-        const r = el.getBoundingClientRect();
-        set(this.sim.real ? clamp(0.2 + ((r.bottom - e.clientY) / r.height - 0.1) * 1.35, 0.2, 1) : 1);
-      };
-      el.addEventListener('pointermove', (e) => el.hasPointerCapture(e.pointerId) && press(e));
-      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, () => set(0));
-      el.addEventListener('contextmenu', (e) => e.preventDefault());
-    }
-    const pad = $('#ride-steer');
-    const steer = (e) => {
-      const r = pad.getBoundingClientRect();
-      const s = clamp((e.clientX - r.left - r.width / 2) / (r.width * 0.4), -1, 1);
-      this.touch.steer = Math.sign(s) * Math.abs(s) ** 1.35;
-      this.#knob(s);
-      if (this.sim.auto) this.#setAuto(false);
-    };
-    pad.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      pad.setPointerCapture(e.pointerId);
-      steer(e);
-    });
-    pad.addEventListener('pointermove', (e) => pad.hasPointerCapture(e.pointerId) && steer(e));
-    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, () => {
-      this.touch.steer = 0;
-      this.#knob(0);
-    });
-    pad.addEventListener('contextmenu', (e) => e.preventDefault());
     // two quick taps and a hold: an iPhone brings up its glass for picking text,
     // even where none can be picked, unless the page keeps the touch for itself
     for (const el of [pad, $('.ride-pedals'), this.canvas]) el.addEventListener('touchstart', (e) => {
@@ -797,10 +761,6 @@ export class Ride {
     this.bar = new ReplayBar(this, this.canvas);
   }
 
-  #knob(s) {
-    $('#ride-knob').style.transform = `translate(calc(-50% + ${(s * 52).toFixed(1)}px), -50%)`;
-  }
-
   #setAuto(on) {
     this.sim.auto = on;
     if (!on && this.watching) this.setView('chase');
@@ -819,6 +779,29 @@ export class Ride {
     this.rider.group.visible = on;
     this.ghost.rider.visible = on;
     $('#ride-rider').setAttribute('aria-pressed', String(on));
+  }
+
+  // what the settings page can change: each with its value, set, and a list
+  options() {
+    return {
+      mode: { value: () => (this.sim.real ? 'real' : 'easy'), set: (v) => !this.race && this.setMode(v === 'real') },
+      aids: { value: () => this.sim.aids, set: (v) => this.setAids(v) },
+      light: { value: () => this.look, set: (v) => this.setLight(v), list: () => Object.entries(LOOKS).map(([id, q]) => [id, q.name]) },
+      rider: { value: () => this.withRider, set: (v) => (this.active ? this.#setRider(v) : (this.withRider = v)) },
+    };
+  }
+
+  // Stands still while the settings are open; not in a race, which goes on.
+  rest(on) {
+    this.#menu(false);
+    this.letGo();
+    this.resting = on && this.active && !this.race && !this.show;
+    // the bike moves out from behind the settings
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    const box = on && this.active && document.querySelector('.set-box')?.getBoundingClientRect();
+    if (box && w > h && box.left > w * 0.25) this.camera.setViewOffset(w, h, (w - box.left) / 2, 0, w, h);
+    else this.camera.clearViewOffset();
+    if (this.active) this.engine.muted = this.resting ? true : this.quiet ?? false;
   }
 
   // after the finish: it rides on by itself
@@ -901,8 +884,11 @@ export class Ride {
       return;
     }
     const { sim } = this;
-    this.beat = performance.now() * 0.001;
+    if (this.resting) dt = 0;
+    else this.beat = performance.now() * 0.001;
     if (this.hold) dt = this.#ready(dt);
+    const { hands } = this;
+    hands.update(Math.min(dt || 1 / 60, 0.1));
     const has = (k) => (this.keys.has(k) ? 1 : 0);
     // Keys are all or nothing: in realistic mode the hand takes a moment to
     // squeeze, and Shift holds it half way.
@@ -910,10 +896,10 @@ export class Ride {
       const to = has(key) * (sim.real && has('half') ? 0.5 : 1);
       const now = this.hand[k];
       this.hand[k] = sim.real ? (to > now ? Math.min(to, now + 2.6 * dt) : Math.max(to, now - 7 * dt)) : to;
-      sim.input[k] = Math.max(this.hand[k], this.touch[k]);
+      sim.input[k] = Math.max(this.hand[k], hands[k]);
     }
-    this.keyTurn = keySteer(this.keyTurn, has('right') - has('left'), Math.min(dt, 0.25));
-    sim.input.steer = clamp(this.keyTurn + this.touch.steer, -1, 1);
+    this.keyTurn = keySteer(this.keyTurn, clamp(has('right') - has('left') + hands.dir, -1, 1), Math.min(dt, 0.25), settings.turn);
+    sim.input.steer = clamp(this.keyTurn + hands.steer, -1, 1);
     const { best, lap } = sim;
     this.race?.before();
     if (dt > 0) sim.step(Math.min(dt, 0.25));
@@ -1020,8 +1006,8 @@ export class Ride {
 
   // counting down before the bike moves on
   #ready(dt) {
-    const { touch, keys } = this;
-    this.hold = touch.throttle || touch.brake || touch.steer || keys.size ? 0 : Math.max(0, this.hold - dt);
+    const { hands, keys } = this;
+    this.hold = hands.any || keys.size ? 0 : Math.max(0, this.hold - dt);
     const n = Math.ceil(this.hold);
     if (n !== this.told) $('#ride-count').textContent = (this.told = n) || '';
     return this.hold ? 0 : dt;
@@ -1258,8 +1244,7 @@ export class Ride {
       if (front > 0.12) effects.rub('front', at(FA.x, 0), vel, front, 'road', dt);
       squeal = Math.max(rear, front, clamp((Math.max(L.use.f, L.use.r) - 0.9) * 2.5, 0, 0.3));
     }
-    const { height } = this.renderer.domElement;
-    effects.update(dt, height / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
+    effects.update(dt, this.hooks.tall() / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
     this.engine.drive = { rpm: sim.rpm, load: sim.thr, speed: v, cut: sim.shiftT > 0, off: !!fall, squeal, scrape };
   }
 
@@ -1484,7 +1469,7 @@ export class Ride {
       pos.y = Math.max(this.#ground(pos.x, pos.z) + 0.16, pos.y);
       if (!calm && (this.view === 'chase' || (this.view === 'both' && !this.facing))) {
         const t = this.beat;
-        const s = speed * speed * 0.007 + (sim.off && sim.v > 4 ? 0.02 : 0) + sim.hit * 0.08;
+        const s = speed * speed * 0.003 + (sim.off && sim.v > 4 ? 0.02 : 0) + sim.hit * 0.08;
         pos.add(v3(Math.sin(t * 31) * s, Math.sin(t * 43 + 1) * s, Math.sin(t * 37 + 2) * s));
       }
       if (tall) fov += 8;

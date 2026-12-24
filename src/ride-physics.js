@@ -4,13 +4,14 @@
 // +Z right. Metres, seconds, radians.
 import * as THREE from 'three';
 import { BIKES, bikeOf } from './bikes.js';
-import { G, Limits, fallStep, startFall } from './ride-real.js';
+import { G, Limits, fallStep, startFall, urge } from './ride-real.js';
 import { COURSES } from './ride-courses.js';
 import { footing, heightAt, layGround, layVerges, surface, wallAt } from './ride-ground.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const smooth = (x, a, b) => ((x = clamp((x - a) / (b - a), 0, 1)), x * x * (3 - 2 * x));
 
 const TYRE_R = 0.312; // rolling radius of the rear tyre, 180/55 ZR17 on all of them
 export const RIDER = 85; // 75 kg in leathers, boots and helmet
@@ -218,8 +219,8 @@ export class Track {
 
 // Steering from two keys: builds up while held, so a tap leans the bike a
 // little and holding it leans all the way.
-export function keySteer(now, dir, dt) {
-  const rate = dir === 0 || dir * now < 0 ? 5.5 : 2.1;
+export function keySteer(now, dir, dt, quick = 1) {
+  const rate = dir === 0 || dir * now < 0 ? 5.5 : 2.1 * quick;
   return now + clamp(dir - now, -rate * dt, rate * dt);
 }
 
@@ -353,8 +354,11 @@ export class RideSim {
     this.spin = { f: 0, r: 0 };
     this.dist = 0;
     this.pos = track.locate(this.x, this.z);
+    this.felt = { bank: 0, weight: 1 };
     this.#stand();
     this.off = false;
+    this.loose = 0; // how much of that the leaning has felt so far, 0..1
+    this.kept = 0; // how much the bike holds the road by itself, 0..1
     this.ground = 'road'; // what is under the wheels (footing in ride-ground.js)
     this.lapTime = 0;
     this.lapOn = false;
@@ -409,19 +413,25 @@ export class RideSim {
   // side: + to the right, where banking helps in one direction
   kLimit(side = Math.sign(this.steer.x)) {
     const v = Math.max(0.5, this.v);
-    const { weight, bank } = this.road;
-    const lat = Math.min(MAX_LEAN_G * this.spec.grip, 2.5 + 0.85 * v) * (weight + this.press * v * v) * (this.off ? 0.5 : 1) + G * bank * side;
+    const { weight, bank } = this.felt;
+    const lat = Math.min(MAX_LEAN_G * this.spec.grip, 2.5 + 0.85 * v) * (weight + this.press * v * v) * (1 - 0.5 * this.loose) + G * bank * side;
     return Math.min(1 / 3.4, Math.max(1, lat) / (v * v));
   }
 
   // The road under the bike, seen the way it is going: height y, slope (+ up)
   // and bank (+ falls away to the right) in rad, and the weight on the tyres
   // against that on level ground.
-  #stand() {
+  #stand(dt) {
     const r = this.track.surface(this.pos, (this.under ??= {}));
     const { slope, bank } = this.heading(this.yaw);
     const press = this.v * this.v * (r.hollow * Math.cos(this.yaw - this.pos.yaw) ** 2 + this.kappa * Math.sin(bank));
-    this.road = { y: r.y, slope, bank, weight: Math.max(0.15, Math.cos(slope) * Math.cos(bank) + press / G) };
+    const weight = Math.max(0.15, Math.cos(slope) * Math.cos(bank) + press / G);
+    this.road = { y: r.y, slope, bank, weight };
+    // as bike and rider answer to it: not to every wrinkle at once
+    const f = dt ? 1 - Math.exp(-dt / 0.07) : 1;
+    const { felt } = this;
+    felt.bank += (bank - felt.bank) * f;
+    felt.weight += (weight - felt.weight) * f;
   }
 
   // slope and bank of the road here for something pointing along `yaw`
@@ -509,7 +519,7 @@ export class RideSim {
     this.v = nv;
 
     // --- steering: the input asks for a share of the tightest line
-    this.#bars(this.#wish(u, this.kLimit()), dt);
+    this.#bars(this.#wish(u, this.kLimit(), dt), dt);
     this.kappa = this.steer.x * this.kLimit();
     this.#lean(this.#balance(this.kappa * nv * nv), dt);
     this.#move(dt, nv);
@@ -523,7 +533,7 @@ export class RideSim {
     const { limits } = this;
     const v = this.v;
     const kMax = this.kLimit();
-    const s = this.#wish(u, kMax);
+    const s = this.#wish(u, kMax, dt);
     this.#bars(s, dt);
     const slow = v < 5;
     if (slow) limits.follow(this.#balance(this.steer.x * kMax * v * v), dt);
@@ -548,27 +558,32 @@ export class RideSim {
   }
 
   // where the rider wants to go, as a share of the tightest line
-  #wish(u, kMax) {
+  #wish(u, kMax, dt) {
     const { track, v } = this;
     const s = clamp(u.steer, -1, 1);
-    if (!this.auto && Math.abs(s) < 0.04 && !this.off && v > 8) {
-      // hands off on a straight: hold the road's direction
-      const p = this.pos;
-      const ahead = track.k[track.at(p.i + Math.round((v * 0.6) / track.step))];
-      if (Math.abs(ahead) < 1 / 260 && Math.abs(p.k) < 1 / 260) return clamp((wrap(this.yaw - p.yaw) * 0.022 + p.k) / kMax, -0.3, 0.3);
-    }
-    return s;
+    if (this.auto) return s;
+    // hands off on a straight: it holds the road's direction, and leaves that to
+    // the rider little by little as the bars are turned or a bend comes up
+    const p = this.pos;
+    const bend = Math.max(Math.abs(p.k), Math.abs(track.k[track.at(p.i + Math.round((v * 0.6) / track.step))]));
+    const alone = this.off || v < 8 ? 0 : (1 - smooth(Math.abs(s), 0.01, 0.12)) * (1 - smooth(bend, 1 / 420, 1 / 250));
+    this.kept += (alone - this.kept) * (1 - Math.exp(-dt * (alone > this.kept ? 9 : 12)));
+    if (this.kept < 0.002) return s;
+    return s + this.kept * (clamp((wrap(this.yaw - p.yaw) * 0.022 + p.k) / kMax, -0.3, 0.3) - s);
   }
 
   #bars(s, dt) {
-    const w = (9.5 - 3.2 * clamp(this.v / 70, 0, 1)) * this.spec.turn; // a fast bike rolls into a corner more slowly
-    spring(this.steer, s, w, 1, dt);
-    this.steer.x = clamp(this.steer.x, -1, 1);
+    const b = this.steer;
+    const fast = clamp(this.v / 70, 0, 1);
+    const { turn } = this.spec;
+    b.a = urge(s - b.x, b.v, b.a || 0, { quick: 9.5, stop: 22, top: (2.7 - 0.1 * fast) * turn, gain: 22, most: 18 * turn, lag: 0.035 }, dt);
+    b.v += b.a * dt;
+    b.x = clamp(b.x + b.v * dt, -1, 1);
   }
 
   // lean from upright that balances a turn of `lat` m/s2 on this road
   #balance(lat) {
-    const { bank, weight } = this.road;
+    const { bank, weight } = this.felt;
     return Math.atan((lat - G * Math.sin(bank)) / (G * weight)) + bank;
   }
 
@@ -593,6 +608,7 @@ export class RideSim {
     const p = track.locate(this.x, this.z, this.pos.i);
     this.ground = footing(track, p);
     this.off = this.ground === 'grass' || this.ground === 'gravel';
+    this.loose += ((this.off ? 1 : 0) - this.loose) * (1 - Math.exp(-dt * 7));
     this.hit = Math.max(0, this.hit - dt);
     const wall = track.wall(p.i, p.off) - 0.8;
     if (Math.abs(p.off) > wall) {
@@ -617,7 +633,7 @@ export class RideSim {
 
     this.from = this.pos.i;
     this.pos = p;
-    this.#stand();
+    this.#stand(dt);
   }
 
   #laps(dt, nv) {

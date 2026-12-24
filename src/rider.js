@@ -695,7 +695,8 @@ function mirrored(g) {
 // ---------------------------------------------------------------- assembly
 export class Rider {
   // detail: 1 is full, larger is coarser
-  constructor({ livery = 'krt', detail = 1 } = {}) {
+  // later: not all at once, which takes a phone about a second; see finish()
+  constructor({ livery = 'krt', detail = 1, later = false } = {}) {
     this.group = new THREE.Group();
     this.group.name = 'Rider';
     this.rest = solvePose(REST, 'zx6r'); // the same body on every bike
@@ -710,8 +711,18 @@ export class Rider {
     this.byName = Object.fromEntries(BONES.map((n, i) => [n, this.bones[i]]));
     this.skeleton = new THREE.Skeleton(this.bones, BONES.map((n) => this.rest.F[n].clone().invert()));
     this.#materials();
-    this.#build(detail);
+    this.steps = this.#build(detail);
+    this.wants = livery;
+    if (later) return;
+    for (const _ of this.steps);
     this.setLivery(livery);
+  }
+
+  // one piece after the other, with a breath in between
+  async finish(breathe) {
+    for (const _ of this.steps) await breathe();
+    this.setLivery(this.wants);
+    return this;
   }
 
   #materials() {
@@ -740,7 +751,7 @@ export class Rider {
     return m;
   }
 
-  #build(detail) {
+  *#build(detail) {
     const { J, F } = this.rest;
     const { jacket, pants } = suitParts(this.rest);
     const col = (n, i) => v3(0, 0, 0).setFromMatrixColumn(F[n], i);
@@ -768,8 +779,10 @@ export class Rider {
     const m = this.mat;
     const jg = skin(jacket, [torso, armCurve('R', 1), armCurve('L', -1)], [[-0.42, 0.78, -0.42], [0.36, 1.42, 0.42]], h, (d, x, y, z) => smax(d - 0.003, -plane(x, y, z), 0.008), folds(['elbow', 0.075, 0.0032], ['shoulder', 0.1, 0.0022], ['spine', 0.14, 0.002]));
     this.jacket = skinMesh(jg, [m.torso, m.armR, m.armL], 'Jacket');
+    yield;
     const pg = skin(pants, [torso, legCurve('R', 1), legCurve('L', -1)], [[-0.6, 0.45, -0.42], [0.06, 1.2, 0.42]], h, (d, x, y, z) => smax(d, plane(x, y, z) - 0.06, 0.01), folds(['knee', 0.09, 0.0026], ['hip', 0.13, 0.0011]));
     this.pants = skinMesh(pg, [m.hip, m.legR, m.legL], 'Trousers');
+    yield;
 
     // armour cut from the suit's own surface, so that it lies flat on it
     const plate = (field, centre, radius, squash, thick, mat, boneName, name, lift = 0.002) => {
@@ -797,6 +810,7 @@ export class Rider {
       // knee: the slider puck on its outer side
       const outK = col('shin' + n, 2).multiplyScalar(s).addScaledVector(col('shin' + n, 1), 0.55).normalize();
       plate(pf, at('shin' + n, 0.018, 0, 0).addScaledVector(outK, 0.064), 0.031, [1.5, 1, 1], 0.0095, m.slider, 'shin' + n, 'KneeSlider', 0.006);
+      yield;
     }
 
     // gloves, with gauntlets on the forearm
@@ -808,6 +822,7 @@ export class Rider {
     this.#add(guard, m.hard, 'handR', 'KnuckleGuardRight');
     this.#add(left[0], m.glove, 'handL', 'GloveLeft');
     this.#add(left[1], m.hard, 'handL', 'KnuckleGuardLeft');
+    yield;
     const L = BODY.foreArm;
     for (const [n, name] of [['R', 'Right'], ['L', 'Left']]) {
       const cuffPart = limb(v3(L - 0.105, 0, 0), v3(L - 0.004, 0, 0), [0.0525, 0.0495], [0.0385, 0.036], Z, { cap: 0.012 });
@@ -815,6 +830,7 @@ export class Rider {
       tint(cuff, (x) => (Math.abs(x - (L - 0.035)) < 0.007 ? '#34383b' : x < L - 0.1045 ? '#050505' : pal.base));
       this.#add(cuff, m.glove, 'fore' + n, 'Gauntlet' + name);
     }
+    yield;
 
     // boots: foot, and shaft up the shin
     const { boot, under, guard: toe } = bootGeometry(0.0042 * detail);
@@ -825,6 +841,7 @@ export class Rider {
     this.#add(mirrored(boot), m.boot, 'footL', 'BootLeft');
     this.#add(mirrored(under), m.rubber, 'footL', 'SoleLeft');
     this.#add(mirrored(toe), m.hard, 'footL', 'BootGuardLeft');
+    yield;
     const S = BODY.shin;
     this.bootBands = [];
     for (const [n, name] of [['R', 'Right'], ['L', 'Left']]) {
@@ -834,6 +851,8 @@ export class Rider {
       this.#add(tint(g, (x, y) => (x < S - 0.2345 ? '#050505' : x < S - 0.222 ? '#2c3033' : pal.base)), m.boot, 'shin' + n, 'BootShaft' + name);
       this.#add(surface((x, y, z) => smax(Math.abs(f(x, y, z) - 0.0015) - 0.0035, ((Math.abs(x - (S - 0.137)) / 0.082) ** 4 + (z / 0.034) ** 4 + (y < 0 ? 9 : 0)) ** 0.25 * 0.03 - 0.03, 0.004), [S - 0.235, 0, -0.06], [S - 0.01, 0.085, 0.06], 0.005 * detail), m.hard, 'shin' + n, 'BootPlate' + name);
     }
+
+    yield;
 
     // helmet
     const { shell, visor, seal, roll, pivots, vent } = helmetParts(0.005 * detail);

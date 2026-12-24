@@ -50,6 +50,7 @@ export class EngineSound {
     // stopped by a fall, squeal: sliding tyres, scrape: metal on the road, 0..1 }
     this.drive = null;
     this.muted = false;
+    this.levels = { volume: 1, engine: 1, wind: 1, others: 1 }; // as set by the player, 0–1
     this.open = 0; // aftermarket exhaust: how loud, 1 for a slip-on
     this.bike = BIKES.zx6r;
     this.revs = new RevModel(this.bike);
@@ -172,7 +173,8 @@ export class EngineSound {
     shaper.curve = curve;
     shaper.oversample = '2x';
     const pre = gain(0.25);
-    mix.connect(pre).connect(shaper).connect(master);
+    this.own = gain(this.levels.engine);
+    mix.connect(pre).connect(shaper).connect(this.own).connect(master);
 
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -9;
@@ -180,7 +182,7 @@ export class EngineSound {
     comp.ratio.value = 8;
     comp.attack.value = 0.002;
     comp.release.value = 0.12;
-    const out = gain(0.82); // bangs slip past the compressor: leave them room
+    const out = gain(0.82 * this.levels.volume); // bangs slip past the compressor: leave them room
     this.out = out;
     comp.connect(out).connect(ctx.destination);
     master.connect(filterChain(filter('highpass', 28), comp));
@@ -239,8 +241,22 @@ export class EngineSound {
       return;
     }
     if (!this.master || !this.loops) return;
-    this.crowd ??= new Crowd(this.ctx, this.master, this.loops, (knob, v, tau) => this.#aim(knob, v, tau));
+    if (!this.theirs) {
+      this.theirs = this.ctx.createGain();
+      this.theirs.gain.value = this.levels.others;
+      this.theirs.connect(this.master);
+    }
+    this.crowd ??= new Crowd(this.ctx, this.theirs, this.loops, (knob, v, tau) => this.#aim(knob, v, tau));
     this.crowd.hear(this.running ? bikes : [], this.helmet);
+  }
+
+  // how loud everything is: { volume, engine, wind, others }, 0–1
+  level(more) {
+    Object.assign(this.levels, more);
+    const { volume, engine, others } = this.levels;
+    if (this.out) this.#aim(this.out.gain, 0.82 * volume, 0.05);
+    if (this.own) this.#aim(this.own.gain, engine, 0.05);
+    if (this.theirs) this.#aim(this.theirs.gain, others, 0.05);
   }
 
   get now() {
@@ -298,17 +314,18 @@ export class EngineSound {
     this.send({ ...q });
     const air = this.drive && !this.muted ? Math.min(1, this.drive.speed / 72) : 0;
     const gust = 1 + 0.22 * Math.sin(t * 1.7) * Math.sin(t * 0.61 + 1) + 0.12 * Math.sin(t * 5.3);
-    this.#aim(this.windGain.gain, (this.helmet ? 0.85 : 0.4) * air ** 1.7 * gust, 0.12);
+    const loud = this.levels.wind;
+    this.#aim(this.windGain.gain, loud * (this.helmet ? 0.85 : 0.4) * air ** 1.7 * gust, 0.12);
     this.#aim(this.wind.frequency, (this.helmet ? 180 : 320) + 1100 * air * gust, 0.12);
-    this.#aim(this.tyreGain.gain, 0.09 * air, 0.1);
+    this.#aim(this.tyreGain.gain, loud * 0.09 * air, 0.1);
     this.#aim(this.tyre.frequency, 450 + 700 * air, 0.1);
     const { squeal = 0, scrape = 0 } = this.muted ? {} : this.drive || {};
-    this.#aim(this.squealGain.gain, 1.5 * squeal, 0.05);
+    this.#aim(this.squealGain.gain, loud * 1.5 * squeal, 0.05);
     if (squeal) {
       const pitch = 1 - 0.12 * squeal + 0.05 * Math.sin(t * 9.1) * Math.sin(t * 3.7);
       this.squeal.forEach((f, i) => this.#aim(f.frequency, [980, 1530][i] * pitch, 0.04));
     }
-    this.#aim(this.scrapeGain.gain, scrape * (0.55 + 0.3 * Math.sin(t * 23) * Math.sin(t * 7.3 + 1) + 0.15 * Math.sin(t * 61)), 0.02);
+    this.#aim(this.scrapeGain.gain, loud * scrape * (0.55 + 0.3 * Math.sin(t * 23) * Math.sin(t * 7.3 + 1) + 0.15 * Math.sin(t * 61)), 0.02);
     this.#aim(this.master.gain, this.muted ? 0 : 0.9, 0.03);
     return this.rpm;
   }
@@ -328,6 +345,7 @@ export class SoundTake extends EngineSound {
     this.open = like.open;
     this.bike = like.bike;
     this.loops = like.loops;
+    Object.assign(this.levels, like.levels, { volume: 1 });
     this.running = true;
     this.revs.state = 'run';
     this.at = 0; // seconds worked out so far

@@ -772,7 +772,17 @@ export class Kit {
       if (this.onAdd) this.onAdd(m, parent);
     }
     this.parts.set(item.id, list);
-    if (item.id === 'damper') this.steer(this.angle);
+  }
+
+  // Makes the parts of an item ahead, out of sight, so that fitting several does
+  // not hold up the pictures. Gives the new meshes, none if they were there.
+  make(id) {
+    const item = this.items.find((q) => q.id === id);
+    if (!item || this.parts.has(id)) return [];
+    this.#build(item);
+    const list = this.parts.get(id);
+    for (const m of list) m.visible = m.userData.fit = false;
+    return list;
   }
 
   // fit exactly these items; { color, wheel, number } are optional
@@ -807,6 +817,7 @@ export class Kit {
       o.userData.off = off.has(o.name);
       if (o.userData.off) o.visible = false;
     });
+    this.steer(this.angle);
     this.#paint();
   }
 

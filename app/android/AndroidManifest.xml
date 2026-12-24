@@ -25,7 +25,7 @@
         android:name=".MainActivity"
         android:exported="true"
         android:launchMode="singleTask"
-        android:screenOrientation="fullUser"
+        android:screenOrientation="userLandscape"
         android:resizeableActivity="true"
         android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|touchscreen">
       <intent-filter>

@@ -8,6 +8,7 @@ const MU = 1.25; // warm sports tyres on dry tarmac: a lean of about 51 degrees
 const LOCKED = 0.65; // share of the grip a locked wheel keeps: 0.7-0.9 against a peak of 1.2 in TRL's tests
 const GRASS = 0.42; // share of that on the grass
 const BODY = 2.2; // how hard body weight alone rolls the bike, rad/s2
+const LAG = 0.06; // s for the arms and the tyres to build up a push
 const DOWN = 1.32; // lying on its side, rad
 const { abs, atan, cos, exp, hypot, max, min, sign, sin, sqrt, tan } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
@@ -15,6 +16,17 @@ const left = (hold, used) => sqrt(max(0, hold * hold - used * used)); // of a ci
 
 // share of the best grip at a tyre temperature, C
 export const warmth = (t) => 1 - (t < 85 ? 0.12 * ((85 - t) / 50) ** 2 : t > 105 ? Math.min(0.14, 0.1 * ((t - 105) / 40) ** 2) : 0);
+
+// How a rider and the tyres bring something to where it should be: they do not
+// push at once with all they have, but build it up within `lag` seconds, and let
+// go in time to come to rest there. err: how far it still is, rate: how fast it
+// is moving, was: the push so far. Gives the push now, per s2.
+export function urge(err, rate, was, { quick, stop, top, gain, most, lag }, dt) {
+  const r = rate + lag * was; // what it comes to with the push already there
+  const e = err - lag * rate;
+  const to = sign(e) * min(quick * abs(e), sqrt(stop * abs(e)), top);
+  return was + (clamp(gain * (to - r), -most, most) - was) * (1 - exp(-dt / lag));
+}
 
 export class Limits {
   constructor() {
@@ -26,6 +38,7 @@ export class Limits {
   reset() {
     this.tilt = 0; // lean of bike and rider together, rad
     this.tiltRate = 0;
+    this.effort = 0; // of the rider and the tyres to change it, rad/s2
     this.load = { x: 0, v: 0 }; // push the suspension has taken up, m/s2
     this.push = 0;
     this.pitch = 0; // + front wheel up, - rear wheel up, rad
@@ -118,9 +131,8 @@ export class Limits {
     const want = clamp(atan((steer * kMax * v * v - fall) / g), -most, most);
     const { turn } = sim.spec;
     const fast = (2.1 - 0.8 * clamp(v / 70, 0, 1)) * turn; // rad/s, a fast bike resists more
-    const err = want - lean;
-    const rate = min(4.2 * abs(err), sqrt(5 * abs(err)), fast); // slows down in time to stop there
-    let roll = clamp(13 * (sign(err) * rate - this.tiltRate), -9 * turn, 9 * turn);
+    this.effort = urge(want - lean, this.tiltRate, this.effort, { quick: 4.4, stop: 5.5, top: fast, gain: 13, most: 9 * turn, lag: LAG }, dt);
+    let roll = this.effort;
     const body = clamp(roll, -BODY, BODY);
     const side = sign(lean) || 1;
     const up = side * (body - roll); // > 0: the tyres help to pick it up
@@ -197,8 +209,10 @@ export class Limits {
 
   // steady state for a bike that is going slowly, where the bars do the steering
   follow(lean, dt) {
-    this.tiltRate = clamp((lean - this.tilt) / dt, -4, 4);
-    this.tilt = lean;
+    const by = (lean - this.tilt) * (1 - exp(-dt / 0.05));
+    this.tiltRate = by / dt;
+    this.effort = 0;
+    this.tilt += by;
   }
 }
 

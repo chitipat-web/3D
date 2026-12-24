@@ -82,13 +82,14 @@ for (const [k, [v, t]] of Object.entries(worst)) ok(v <= LIMIT[k], `${k}: at mos
 ok(knocks.length < 12, `left out: ${knocks.length} knocks`);
 ok(live === JSON.stringify([sim.x, sim.z, sim.v, sim.lean, sim.pos, sim.under, sim.road, sim.limits, sim.spin, sim.front]), 'the real bike stays as it was');
 
-// played through evenly: no jumps, except over the cut after the fall
+// played through evenly: no jumps, except over the cut after the fall and
+// where the barrier takes the speed off between two pictures
 let step = [0, 0];
 let last = null;
 const cut = notes.findIndex((m, i) => i && notes[i - 1].down && !m.down);
 for (let t = film.start; t < film.end; t += 1 / 240) {
   act(who, film, t, 1 / 240);
-  if (last && Math.abs(t - notes[cut].t) > 0.05) {
+  if (last && Math.abs(t - notes[cut].t) > 0.05 && !knocks.some((k) => Math.abs(t - k) < 0.05)) {
     const s = Math.abs(Math.hypot(who.x - last.x, who.z - last.z) - (who.v + last.v) / 480);
     if (s > step[0]) step = [s, t];
   }

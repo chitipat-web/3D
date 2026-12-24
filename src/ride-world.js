@@ -11,7 +11,39 @@ import { buildTrackside } from './ride-trackside.js';
 import { createHills, grounded } from './ride-air.js';
 import { plant } from './ride-trees.js';
 
-export function createWorld(track, { small = false } = {}) {
+// A crack in the road closed with tar: a thin line that wanders, with several
+// points for every step of the track so that it bends and has no corners.
+// at(t) gives the place across the road and half the width.
+function sealed(track, from, steps, at) {
+  const FINE = 5;
+  const n = steps * FINE;
+  const pos = [];
+  const uv = [];
+  const col = [];
+  const idx = [];
+  for (let k = 0; k <= n; k++) {
+    const [c, w] = at(k / n);
+    const j = Math.min(from + steps - 1, from + Math.floor(k / FINE));
+    const u = from + k / FINE - j;
+    for (const [d, e] of [[c - w, 0], [c + w, 1]]) {
+      const [a, b] = [track.point(j, d), track.point(j + 1, d)];
+      pos.push(a[0] + (b[0] - a[0]) * u, 0.0015 + track.height(j, d) * (1 - u) + track.height(j + 1, d) * u, a[1] + (b[1] - a[1]) * u);
+      uv.push(e, k);
+      col.push(1, 1, 1, 1);
+    }
+    if (k) idx.push(2 * k - 2, 2 * k - 1, 2 * k, 2 * k - 1, 2 * k + 1, 2 * k);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+// small: fewer trees, tufts and corners, for a phone; fine: sharp surfaces all the same
+export function createWorld(track, { small = false, fine = !small } = {}) {
   reseed(20190636);
   const world = new THREE.Group();
   world.name = 'Circuit';
@@ -22,7 +54,7 @@ export function createWorld(track, { small = false } = {}) {
     world.add(o);
     return o;
   };
-  const TS = small ? 512 : 1024;
+  const TS = fine ? 1024 : 512;
 
   // ---- grass: a shoulder along both sides of the road, as it was built, and
   // the country beyond it on a grid, which dips out of sight under the shoulder
@@ -148,8 +180,14 @@ export function createWorld(track, { small = false } = {}) {
         const [w, l] = [span(0.7, 1.7), Math.round(span(1, 4))];
         g.push(ribbon(track, [[Math.max(-5.5, d - w), 0.001, 0, [1, 1, 1, 0.5]], [Math.min(5.5, d + w), 0.001, 1, [1, 1, 1, 0.5]]], { from: i, to: i + l }));
       } else {
-        const [f, q] = [span(0.2, 0.7), span(0, 9)];
-        g.push(ribbon(track, (j) => { const c = Math.max(-5.4, Math.min(5.4, d + (noise2(j * f, q) - 0.5) * 2.6)); return [[c - 0.035, 0.0015, 0, [1, 1, 1, 1]], [c + 0.035, 0.0015, 1, [1, 1, 1, 1]]]; }, { from: i, to: i + Math.round(span(5, 26)) }));
+        const [f, q] = [span(0.05, 0.16), span(0, 9)];
+        const n = Math.round(span(5, 26));
+        g.push(sealed(track, i, n, (t) => {
+          const j = i + t * n;
+          const c = d + (noise2(j * f, q) - 0.5) * 2.4 + (noise2(j * 1.3, q + 3) - 0.5) * 0.16 + (noise2(j * 5.1, q + 6) - 0.5) * 0.04;
+          const w = (0.011 + 0.014 * noise2(j * 2.3, q + 1)) * smooth(Math.min(1, Math.min(t, 1 - t) * n * 0.7));
+          return [Math.max(-5.4, Math.min(5.4, c)), w];
+        }));
       }
     }
     add(mergeGeometries(g), offset(std({ color: '#1b1b1d', vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, roughness: 0.92 }), -2, -4), 'Repairs', { receive: true });
@@ -253,7 +291,7 @@ export function createWorld(track, { small = false } = {}) {
     o.matrixAutoUpdate = false;
     o.updateMatrix();
     // sharpness of the ground far ahead, one of the dearer things to draw
-    if (o.material?.map) o.material.map.anisotropy = Math.min(o.material.map.anisotropy, small ? 4 : 8);
+    if (o.material?.map) o.material.map.anisotropy = Math.min(o.material.map.anisotropy, fine ? 8 : 4);
     // three.js draws a see-through sheet with two sides twice, and works out its
     // program anew each time; here all of them are flat
     if (o.material?.transparent && o.material.side === THREE.DoubleSide) o.material.forceSinglePass = true;

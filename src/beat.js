@@ -1,12 +1,11 @@
-// The beat the ride is drawn to: 60 pictures a second, or as many as the screen
-// can show, up to 120.
+// The beat the ride is drawn to: 60 pictures a second, 30 to spare a phone, or as
+// many as the screen can show, up to 120.
 //
 // An iPhone calls a web page only 60 times a second, in every browser and in
 // apps, also where its screen shows 120 (https://bugs.webkit.org/show_bug.cgi?id=294338).
 // But a canvas that was handed over with transferControlToOffscreen goes to the
 // screen without waiting for the next call. So there the page draws twice: once
 // when it is called, and once more half way to the next call.
-const FAST = 'zx6r-fast'; // key of the saved choice
 const RATES = [144, 120, 90, 60, 30].map((n) => 1000 / n);
 const nice = (ms) => RATES.find((r) => Math.abs(ms / r - 1) < 0.1) ?? ms; // some clocks tick in whole ms
 
@@ -24,26 +23,6 @@ function works() {
   return !!gl;
 }
 
-let now = null; // for a page that may not keep anything
-// as chosen, or else where the phone app knows of a quick screen; null: not known
-export function chosen(screen = 0) {
-  let saved = now;
-  try {
-    saved = localStorage.getItem(FAST) ?? now;
-  } catch {}
-  return saved === null ? (screen >= 90 ? true : null) : saved === '1';
-}
-// true when it is also kept for the next time
-export function choose(on) {
-  now = on ? '1' : '0';
-  try {
-    localStorage.setItem(FAST, now);
-    return localStorage.getItem(FAST) !== null;
-  } catch {
-    return false;
-  }
-}
-
 // { view: what is on the page, paper: what is drawn on }
 export function canvases(fast) {
   const view = document.createElement('canvas');
@@ -57,8 +36,8 @@ export function canvases(fast) {
 }
 
 export class Beat {
-  // draw(time in ms); pace(): 'quick', 'steady' for 60, or 'free' for whenever
-  // the browser calls. twice: the canvas was handed over
+  // draw(time in ms); pace(): 'quick', 'steady' for 60, 'slow' for 30, or 'free'
+  // for whenever the browser calls. twice: the canvas was handed over
   constructor({ draw, pace, twice }) {
     Object.assign(this, { draw, pace, twice });
     this.gap = Infinity; // ms between two calls, when nothing holds them up
@@ -81,16 +60,24 @@ export class Beat {
     return Math.max(QUICK, this.twice && !this.native ? gap / 2 : gap);
   }
 
+  // Draws half way to the next call as well: for 120, or for 60 while a power
+  // saver holds the calls at 30.
+  half(pace = this.pace()) {
+    return this.twice && !this.native && (pace === 'quick' || (pace === 'steady' && this.lately > 25));
+  }
+
   // the browser calls
   call(t) {
     clearTimeout(this.timer);
     this.#measure(t - this.last);
     this.last = t;
     const pace = this.pace();
-    if (this.native && pace === 'steady' && ++this.passed < Math.round(SIXTY / this.gap)) return;
+    // some calls are left out: every other one for 60 on a screen that shows 120
+    const every = pace === 'slow' ? 2 * SIXTY : pace === 'steady' ? SIXTY : 0;
+    if (every && ++this.passed < Math.floor(every / this.lately + 0.2)) return;
     this.passed = 0;
     this.draw(t);
-    if (!this.twice || this.native || pace !== 'quick') return;
+    if (!this.half(pace)) return;
     const gap = this.lately;
     const at = t + gap / 2;
     this.timer = setTimeout(() => {
@@ -106,7 +93,7 @@ export class Beat {
   even(t) {
     const gap = t - this.seen;
     this.seen = t;
-    const beat = this.twice && !this.native && this.pace() === 'quick' ? this.lately / 2 : this.lately;
+    const beat = this.half() ? this.lately / 2 : this.lately;
     const steps = Math.max(1, Math.round(gap / beat)) * beat;
     this.over += gap - steps;
     if (!(gap > 0 && gap < 250) || Math.abs(this.over) > beat * 0.6) {

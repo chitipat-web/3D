@@ -12,12 +12,14 @@ const flat = new THREE.PlaneGeometry(2, 2);
 const screen = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 export class Shade {
-  constructor(renderer, track, world, { small = false } = {}) {
+  // fine: 0 coarse, 1, or 2 as fine as can be
+  constructor(renderer, track, world, { fine = 2 } = {}) {
+    const small = fine < 2;
     this.renderer = renderer;
     const [x0, x1, z0, z1] = [Math.min(...track.x), Math.max(...track.x), Math.min(...track.z), Math.max(...track.z)];
     this.box = new THREE.Vector4(x0 - MARGIN, z0 - MARGIN, 1 / (x1 - x0 + 2 * MARGIN), 1 / (z1 - z0 + 2 * MARGIN));
     // as fine on every circuit, as far as graphics cards go
-    const w = Math.min(small ? 3584 : 6144, renderer.capabilities.maxTextureSize, Math.round(((x1 - x0 + 2 * MARGIN) * (small ? 2.24 : 4.48)) / 64) * 64);
+    const w = Math.min([3584, 4608, 6144][fine], renderer.capabilities.maxTextureSize, Math.round(((x1 - x0 + 2 * MARGIN) * [2.24, 3.36, 4.48][fine]) / 64) * 64);
     this.size = [w, Math.round((w * this.box.z) / this.box.w / 64) * 64];
     this.small = small;
     this.ground = [];
@@ -132,7 +134,7 @@ export class Shade {
         gl_FragColor = vec4( mix( 1.0, s, inside ), mix( 1.0, 0.4 + 0.6 * f, inside ), 1.0, 1.0 );
       }`.replace('SPREAD', (small ? 3 : 6).toFixed(1));
     const uniforms = { sun: { value: sun.texture }, foot: { value: foot.texture }, px: { value: new THREE.Vector2(1 / w, 1 / h) } };
-    this.map ??= target(w, h, { format: THREE.RGFormat, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4 });
+    this.map ??= target(w, h, { format: THREE.RGFormat, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: small ? 4 : 8 });
     this.#pass(this.map, both, uniforms);
 
     // and a small one to read here
