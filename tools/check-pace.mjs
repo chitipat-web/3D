@@ -198,4 +198,25 @@ for (const [name, o] of Object.entries({ 'iPhone, 60 calls in whole ms': { hz: 6
   const q = even(o);
   ok(q.off < 0.12 && q.off <= q.was && Math.abs(q.drift) < 9, `${name}: steps off by ${q.off.toFixed(3)} ms, by the browser's clock ${q.was.toFixed(3)}; ${q.drift.toFixed(1)} ms out after 17 s`);
 }
+
+// pictures that fail: the next ones come all the same, and somebody is told once
+{
+  const { error } = console;
+  let said = 0;
+  console.error = () => said++;
+  let [n, told, broken] = [0, 0, false];
+  const beat = new Beat({ draw() { n++; if (broken) throw new Error('on purpose'); }, pace: () => 'free', twice: false, stuck: () => told++ });
+  let t = 0;
+  const run = (k) => { for (let i = 0; i < k; i++) beat.call((t += 1000 / 60)); };
+  run(5);
+  broken = true;
+  run(1);
+  broken = false;
+  run(5);
+  ok(n === 11 && !told && said === 1, `one picture fails: ${n} of 11 were drawn, ${told ? 'told' : 'no alarm'}`);
+  broken = true;
+  run(100);
+  console.error = error;
+  ok(told === 1 && said === 4, `all of them fail: told ${told} time, ${said - 1} errors written`);
+}
 process.exit(bad ? 1 : 0);

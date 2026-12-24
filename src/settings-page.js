@@ -82,6 +82,7 @@ export class SettingsPage {
   }
 
   open(at = this.at) {
+    if (this.on) return this.#go(at);
     this.from = document.activeElement;
     this.box.hidden = false;
     this.#go(at);

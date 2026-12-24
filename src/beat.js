@@ -37,9 +37,22 @@ export function canvases(fast) {
 
 export class Beat {
   // draw(time in ms); pace(): 'quick', 'steady' for 60, 'slow' for 30, or 'free'
-  // for whenever the browser calls. twice: the canvas was handed over
-  constructor({ draw, pace, twice }) {
-    Object.assign(this, { draw, pace, twice });
+  // for whenever the browser calls. twice: the canvas was handed over.
+  // stuck(error): one picture after another has failed
+  constructor({ draw, pace, twice, stuck }) {
+    Object.assign(this, { pace, twice });
+    let bad = 0;
+    // A picture that fails must not be the last one: three.js asks for the next
+    // call only once this one is through.
+    this.draw = (t) => {
+      try {
+        draw(t);
+        bad = 0;
+      } catch (e) {
+        if (++bad < 4) console.error(e);
+        if (bad === 30) stuck(e);
+      }
+    };
     this.gap = Infinity; // ms between two calls, when nothing holds them up
     this.lately = SIXTY; // and as they come now
     this.gaps = [];

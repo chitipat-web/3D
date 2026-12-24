@@ -93,9 +93,12 @@ export class EngineSound {
       this.ctx = ctx;
       this.building = this.build(ctx);
       // no engine droning on from a tab nobody looks at
-      document.addEventListener('visibilitychange', () => (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => {}));
+      const on = () => document.hidden || ctx.state === 'running' || ctx.state === 'closed' || ctx.resume().catch(() => {});
+      document.addEventListener('visibilitychange', () => (document.hidden ? ctx.suspend().catch(() => {}) : on()));
+      // a call or an alarm takes the sound away on an iPhone, and nobody gives it back
+      for (const ev of ['pointerup', 'touchend']) window.addEventListener(ev, on, { capture: true, passive: true });
     }
-    if (this.ctx.state === 'suspended') await this.ctx.resume();
+    if (this.ctx.state !== 'running') await this.ctx.resume();
     await this.building;
   }
 

@@ -390,7 +390,11 @@ export class LightBike {
       if (inside) m.customDepthMaterial = this.deep;
       m.layers.set(SHADOW);
     }
-    for (const [o] of this.full) o.layers.set(HIDDEN);
+    // the full ones, off the graphics card until they are drawn again
+    for (const [o] of this.full) {
+      o.layers.set(HIDDEN);
+      o.geometry.dispose();
+    }
     tell(1);
   }
 

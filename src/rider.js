@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { solvePose, BODY, BONES, BALL } from './rider-pose.js';
 import { bikeOfPaint } from './bikes.js';
 import { limb, limbDistance, union, smin, smax, surface } from './sdf.js';
+import { scrap } from './scrap.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const { smoothstep } = THREE.MathUtils;
@@ -375,7 +376,9 @@ class Leather {
   textures() {
     const map = suitTexture(this.c.canvas);
     map.colorSpace = THREE.SRGBColorSpace;
-    return { map, bumpMap: suitTexture(this.b.canvas) };
+    const bumpMap = suitTexture(this.b.canvas);
+    bumpMap.format = THREE.RedFormat; // it is grey
+    return { map, bumpMap };
   }
 }
 
@@ -870,7 +873,7 @@ export class Rider {
     this.livery = name;
     const set = (mat, tex) => {
       for (const [k, t] of Object.entries(tex)) {
-        if (mat[k]) mat[k].dispose();
+        scrap(mat[k]);
         mat[k] = t;
       }
       mat.needsUpdate = true;

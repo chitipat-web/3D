@@ -5,6 +5,7 @@
 // made anew: a canvas that changes its size makes a phone stumble.
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { dropDepth } from './scrap.js';
 
 const vertexShader = 'varying vec2 vUv;\nvoid main() {\n  vUv = uv;\n  gl_Position = vec4( position.xy, 0.0, 1.0 );\n}';
 const pass = (fragmentShader, uniforms, more = {}) => new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms, depthTest: false, depthWrite: false, toneMapped: false, ...more }));
@@ -171,7 +172,7 @@ export class Picture {
       this.size0 = this.own.map((n) => Math.max(1, Math.ceil(n * this.room)));
       t.width = t.height = 0; // so that it is taken for another size, whatever part was in use
       t.setSize(...this.size0);
-      this.renderer.initRenderTarget(t);
+      dropDepth(this.renderer, t);
     }
     const [w, h] = this.pixels;
     t.viewport.set(0, 0, w, h);

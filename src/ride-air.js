@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { edit } from './ride-mesh.js';
 import { unpack } from './ride-baked.js';
 import { noise2 } from './ride-ground.js';
+import { dropDepth } from './scrap.js';
 
 const { cos, sin, hypot, PI, max, min } = Math;
 const smoothstep = (a, b, x) => ((t) => t * t * (3 - 2 * t))(min(1, max(0, (x - a) / (b - a))));
@@ -185,15 +186,16 @@ export function outdoorEnvironment(renderer) {
     env.add(g);
   }
   const pm = new THREE.PMREMGenerator(renderer);
-  const t = pm.fromScene(env, 0.01, 0.1, 100).texture;
+  const t = pm.fromScene(env, 0.01, 0.1, 100);
   pm.dispose();
+  dropDepth(renderer, t);
   env.traverse((o) => {
     if (o.isMesh) {
       o.geometry.dispose();
       o.material.dispose();
     }
   });
-  return t;
+  return t.texture;
 }
 
 // From now on the light is like this. Lamps and reflections are up to the ride.

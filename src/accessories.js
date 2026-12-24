@@ -11,6 +11,7 @@ import { merge } from './geom.js';
 import { TYRE, tyrePicture } from './chassis.js';
 import { FA, RA, withLayout } from './layout.js';
 import { bikeOf } from './bikes.js';
+import { scrap } from './scrap.js';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const phys = (o) => new THREE.MeshPhysicalMaterial(o);
@@ -846,7 +847,7 @@ export class Kit {
     if (!text || text === this.number) return;
     this.number = text;
     if (!this.A) return;
-    this.A.number.map?.dispose();
+    scrap(this.A.number.map);
     this.A.number.map = number(text);
   }
 

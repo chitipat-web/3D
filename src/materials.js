@@ -1,5 +1,6 @@
 // Material library and liveries for the ZX-6R model.
 import * as THREE from 'three';
+import { scrap } from './scrap.js';
 
 export const LIVERIES = {
   krt: {
@@ -413,8 +414,8 @@ export function applyLivery(M, livery, textures) {
       const t = textures[key](L);
       if (t) {
         if (M[key].map) {
-          M[key].map.userData.coat?.dispose();
-          M[key].map.dispose();
+          scrap(M[key].map.userData.coat);
+          scrap(M[key].map);
         }
         M[key].map = t;
         // the nose texture is mostly the primary colour; keep its finish

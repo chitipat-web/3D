@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { MARKS as K } from './cbr-marks.js';
 import { paint, setPaint, artwork, setArt, boxUV } from './sport-paint.js';
+import { scrap } from './scrap.js';
 
 export const BOX = { side: [-0.02, 0.62, 0.32, 0.8], belly: [-0.42, 0.4, 0.12, 0.42], cowl: [0.42, 0.78, 0.62, 0.86], nose: [0.36, 0.8, 0.72, 1.1], tank: [-0.24, 0.2, 0.68, 1.0], tail: [-0.98, 0.0, 0.56, 1.05] };
 export const UV = Object.fromEntries(Object.entries(BOX).map(([k, b]) => [k, boxUV(b)]));
@@ -153,7 +154,7 @@ export function applyCBRLivery(M, id) {
   // inside it
   const satin = L.id === 'cbrblack' ? null : artwork(BOX.nose, 500, '#ffffff', ({ poly }) => poly(K.nK, '#101010'));
   if (satin) satin.colorSpace = THREE.NoColorSpace;
-  M.nose.clearcoatMap?.dispose();
+  scrap(M.nose.clearcoatMap);
   M.nose.clearcoatMap = satin;
   M.nose.needsUpdate = true;
   return L;

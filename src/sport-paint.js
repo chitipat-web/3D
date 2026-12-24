@@ -2,6 +2,7 @@
 // plain or with artwork drawn at runtime over a side projection of its box.
 import * as THREE from 'three';
 import { paintShader } from './materials.js';
+import { scrap } from './scrap.js';
 
 export const boxUV = (b) => (p) => [(p[0] - b[0]) / (b[1] - b[0]), (p[1] - b[2]) / (b[3] - b[2])];
 export function paint(name, o = {}) {
@@ -64,7 +65,7 @@ export function artwork(box, ppm, base, draw, flip = false) {
 export function setArt(M, art) {
   for (const [k, t] of Object.entries(art)) {
     const m = M[k];
-    if (m.map && m.map !== t) m.map.dispose();
+    if (m.map !== t) scrap(m.map);
     m.map = t;
     if (t) m.color.set('#ffffff');
     m.needsUpdate = true;

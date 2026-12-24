@@ -14,6 +14,7 @@ import { Tumble } from './rider-fall.js';
 import { SUN, grounded, outdoors } from './ride-air.js';
 import { edit } from './ride-mesh.js';
 import { nookish } from './nooks.js';
+import { empty, scrap } from './scrap.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -125,10 +126,13 @@ function tone(texture) {
       half.width = Math.max(8, sw >> 1);
       half.height = Math.max(8, sh >> 1);
       half.getContext('2d').drawImage(from, 0, 0, half.width, half.height);
+      if (from !== texture.image) empty(from);
       [from, sw, sh] = [half, half.width, half.height];
     }
     g.drawImage(from, 0, 0, 8, 8);
+    if (from !== texture.image) empty(from);
     const d = g.getImageData(0, 0, 8, 8).data;
+    empty(c);
     const s = [0, 0, 0];
     for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) s[k] += d[i + k] / 255 / 64;
     tones.set(texture, new THREE.Color().setRGB(...s, THREE.SRGBColorSpace));
@@ -321,7 +325,7 @@ export function modelOf({ bike, rider, light }) {
         look.color.set(0xffffff);
         const host = under && M[under[1]];
         if (host) look.surf = lookOf(host, '', M).surf;
-        (inside ? cloth : sheet).use(map, got.uv, inside ? { 512: 236, 1536: 560 }[map.image.width] || 640 : under ? 420 : ppm ? (map.image.width / ppm) * 520 : map.image.width > 2000 ? 1500 : 200, host ? `#${host.color.getHexString()}` : null);
+        (inside ? cloth : sheet).use(map, got.uv, inside ? { 512: 236, 768: 380, 1536: 560 }[map.image.width] || 640 : under ? 420 : ppm ? (map.image.width / ppm) * 520 : map.image.width > 2000 ? 1500 : 200, host ? `#${host.color.getHexString()}` : null);
       } else if (map) look.color.multiply(tone(map));
       if (screen) glass.push({ g: reduce(got, FINE), matrix, look });
       else (inside ? suit : parts[frame]).push({ g: reduce(got, inside ? FINE * 0.8 : FINE), matrix, look, bone });
@@ -350,8 +354,8 @@ export function modelOf({ bike, rider, light }) {
 export function drop(model) {
   if (--model.users > 0) return;
   for (const n of ['Body', 'Front', 'Rear', 'Rider', 'Glass']) model[n]?.forEach((g) => g.dispose());
-  model.map.dispose();
-  model.cloth.dispose();
+  scrap(model.map);
+  scrap(model.cloth);
 }
 
 // ---------------------------------------------------------------- a name
@@ -582,7 +586,7 @@ export class Rival {
     this.group.removeFromParent();
     this.riderGroup.removeFromParent();
     this.skeleton.dispose();
-    this.tag.material.map.dispose();
+    scrap(this.tag.material.map);
     this.tag.material.dispose();
     for (const m of this.mats) m.dispose();
     drop(this.model);

@@ -6,6 +6,7 @@ import { R6_LIVERIES, applyR6Livery } from './r6-paint.js';
 import { buildCBR600RR } from './cbr.js';
 import { CBR_LIVERIES, applyCBRLivery } from './cbr-paint.js';
 import { bikeOf } from './bikes.js';
+import { scrap } from './scrap.js';
 
 const MODELS = {
   zx6r: { build: buildZX6R, paints: LIVERIES, paint: setLivery },
@@ -48,8 +49,7 @@ export function scrapPaint(root, kit) {
     if (!m?.isMaterial || had.has(m)) return;
     had.add(m);
     for (const t of Object.values(m)) if (t instanceof THREE.Texture) {
-      t.dispose();
-      if (t.image instanceof HTMLCanvasElement) t.image.width = t.image.height = 1;
+      scrap(t);
     }
     m.dispose();
   };

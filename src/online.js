@@ -41,9 +41,10 @@ const nameOf = (s) => [...String(s).replace(/[<>\p{C}]/gu, '').replace(/\s+/g, '
 
 export class Online {
   // open(page): goes there; ride(race): into the circuit; look(): what the bike
-  // wears; sound(): keeps the sound ready, straight from a tap
-  constructor({ ride, open, start, look, sound }) {
-    Object.assign(this, { ride, open, start, look, sound });
+  // wears; sound(): keeps the sound ready, straight from a tap; busy(): a ride is
+  // about to begin
+  constructor({ ride, open, start, look, sound, busy }) {
+    Object.assign(this, { ride, open, start, look, sound, busy });
     this.room = null;
     this.race = null;
     this.tab = 'solo';
@@ -279,7 +280,7 @@ export class Online {
   async #race(view) {
     const { ride } = this;
     this.run = view.run;
-    while (ride.loading) await new Promise((r) => setTimeout(r, 100));
+    while (ride.loading || this.busy()) await new Promise((r) => setTimeout(r, 100));
     if (ride.active) ride.exit(); // still at the one before
     if (!this.room || this.run !== view.run) return;
     const race = (this.race = new Race({ line: this.line, room: this.room, alone: this.solo }));
@@ -288,7 +289,8 @@ export class Online {
     ride.sim.real = view.race.real;
     await this.start(race);
     if (this.race !== race || !ride.active) return;
-    if (race.lost) {
+    if (!this.room) ride.exit(); // the line went for good on the way in: no lights would come
+    else if (race.lost) {
       ride.exit();
       this.#why(WHY.late);
     } else this.line?.send({ t: 'here', run: race.run });

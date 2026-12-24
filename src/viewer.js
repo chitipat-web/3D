@@ -32,6 +32,7 @@ import { Rider } from './rider.js';
 import { Kit, GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
 import { PICTURE, startAgain } from './lost.js';
+import { dropDepth } from './scrap.js';
 import { SettingsPage } from './settings-page.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
@@ -59,8 +60,9 @@ let renderer;
 // view: the canvas on the page; paper: the same, or its inside where it was handed over
 const { view, paper } = canvases(settings.fps === 120 && savedPicture().fast !== false);
 try {
-  // (edges are made smooth in the picture itself, see picture.js)
-  renderer = new THREE.WebGLRenderer({ canvas: paper, antialias: false, powerPreference: 'high-performance' });
+  // (edges are made smooth in the picture itself, see picture.js, and nothing
+  // solid is ever drawn straight onto the canvas)
+  renderer = new THREE.WebGLRenderer({ canvas: paper, antialias: false, depth: false, powerPreference: 'high-performance' });
 } catch (e) { // taken away a moment ago and not given back yet, or never there
   startAgain();
   throw e;
@@ -220,6 +222,7 @@ gtao.restoreVisibility = function () {
 };
 // threshold sits above the lit floor/paint (HDR), so only LEDs and hot specular highlights glow
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.3, 4.5);
+for (const t of [bloom.renderTargetBright, ...bloom.renderTargetsHorizontal, ...bloom.renderTargetsVertical]) t.depthBuffer = false;
 composer.addPass(renderPass);
 composer.addPass(gtao);
 composer.addPass(bloom);
@@ -720,6 +723,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') throttleOff();
 });
+window.addEventListener('blur', throttleOff); // the key comes up elsewhere
 // What is heard depends on where the camera is: the exhaust from behind, the
 // intake from the front, the machine close up. Points are on the bike.
 const hears = () => PAGES[kind.id].hear.map((p) => new THREE.Vector3(...p));
@@ -1156,6 +1160,19 @@ let wanted = kind.id; // the last one asked for
 let swap = null; // a promise while it is on its way
 let building = false; // nothing to draw meanwhile
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// Until the graphics card is through with what it was given, a few seconds at
+// most. A page that piles up work for it gets cut off by a phone, and stutters
+// at the first pictures.
+async function caughtUp() {
+  const gl = renderer.getContext();
+  const mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!mark) return; // the card is gone
+  gl.flush();
+  const until = performance.now() + 5000;
+  do await pause(4);
+  while (performance.now() < until && !gl.isContextLost() && gl.getSyncParameter(mark, gl.SYNC_STATUS) !== gl.SIGNALED);
+  gl.deleteSync(mark);
+}
 // Programs and pictures of new parts, ready before the parts are shown.
 async function sendAhead(list) {
   const back = renderer.getRenderTarget();
@@ -1498,6 +1515,8 @@ const WARM = 29; // a layer for what is being made ready
       onEnter() {
         before = { share: picture.share, lights: lightsOn };
         garage.group.removeFromParent();
+        garage.rest();
+        giveBack(); // first: a race needs a lot of room while it is made ready
         renderer.shadowMap.autoUpdate = true;
         beam.visible = false; // too faint to matter in daylight
         setHotspots(false);
@@ -1513,12 +1532,12 @@ const WARM = 29; // a layer for what is being made ready
       // the rest of it, unless the phone is too slow for that
       async shade() {
         if (await nooks.finish(1500)) nooksFrom ||= 1;
+        else nooks.stop(); // from the start again another time: it holds a lot of memory
         showNooks(nooksFrom ? 1 : 0);
       },
       // Everything the ride can show goes to the graphics card now: compiled,
       // uploaded and drawn once, in or out of view.
       async warm(tell) {
-        giveBack();
         const { share = 1, fast } = savedPicture();
         const how = { share, rate: fast === false && settings.fps !== 30 ? 60 : rate() };
         if (pace) pace.load(steps(), how);
@@ -1583,11 +1602,12 @@ const WARM = 29; // a layer for what is being made ready
             o.layers.disable(WARM);
           }
           tell(0.6 + 0.36 * Math.min(1, (i + some) / drawable.length));
-          await new Promise((r) => setTimeout(r));
+          await caughtUp();
         }
         renderer.shadowMap.autoUpdate = true;
         for (const o of lamps) o.layers.disable(WARM);
         renderFrame();
+        await caughtUp();
         clock.getDelta();
         tell(1);
       },
@@ -1641,7 +1661,7 @@ const WARM = 29; // a layer for what is being made ready
     });
   };
   $('#ride-start').addEventListener('click', () => start());
-  online = new Online({ ride, start, open: openPage, look: () => ride.hooks.look(), sound: () => engine.unlock() });
+  online = new Online({ ride, start, open: openPage, look: () => ride.hooks.look(), sound: () => engine.unlock(), busy: () => starting });
   if (Online.on) root.dataset.net = 'on';
   if (online.invited) openPage('online');
   const button = $('#ride-full');
@@ -1660,6 +1680,7 @@ const beat = new Beat({
   draw: frame,
   pace: () => (clip.filming ? 'free' : settings.fps === 30 ? 'slow' : ride.active && pace.fast ? 'quick' : 'steady'),
   twice: paper !== view,
+  stuck: startAgain,
 });
 const rate = () => (settings.fps !== 'auto' ? settings.fps : beat.native ? 'auto' : 60);
 const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp, hold: settings.hold });
@@ -1785,6 +1806,7 @@ function lookForEmpty() { // straight after drawing
 function sizeStudio() {
   const [w, h] = picture.pixels;
   composer.setSize(w, h);
+  dropDepth(renderer, composer.renderTarget2);
   picture.flat.setSize(w, h);
   if (quality > 1) gtao.setSize(Math.round(w * 0.75), Math.round(h * 0.75));
   else for (const t of [composer.renderTarget1, gtao]) t.setSize(4, 4); // not used

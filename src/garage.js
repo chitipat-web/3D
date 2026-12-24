@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { limitGlints } from './nooks.js';
+import { dropDepth, scrap } from './scrap.js';
 
 const MIRROR = 28; // the layer of what shows in the floor
 const HIGH = 3.5; // the ceiling
@@ -238,8 +239,7 @@ export class Garage {
   words(kind, lettered = true) {
     const tone = toneOf(kind);
     const swap = (old, t) => {
-      old.dispose();
-      old.image.width = old.image.height = 1;
+      scrap(old);
       return t;
     };
     const { material } = this.wall;
@@ -279,6 +279,7 @@ export class Garage {
     const pm = new THREE.PMREMGenerator(renderer);
     this.env = pm.fromScene(s, 0.006, 0.1, 60, { size: 512 });
     pm.dispose();
+    dropDepth(renderer, this.env);
     const lamps = [this.tubes, this.lime, this.white].map((o) => o.geometry);
     for (const o of s.children) {
       if (!lamps.includes(o.geometry)) o.geometry.dispose();
@@ -299,6 +300,13 @@ export class Garage {
     return a;
   }
 
+  // Nobody in here for a while: what only the hall needs, off the graphics card.
+  // It comes back by itself.
+  rest() {
+    for (const t of [this.target, this.wall.material.map, this.uniforms.gPaint.value]) t.dispose();
+    this.away = true;
+  }
+
   // everything of the bike that is large enough to show in the floor
   notice(...things) {
     for (const t of things) t?.traverse((o) => {
@@ -315,11 +323,13 @@ export class Garage {
   // size: of the picture it is seen in, in pixels
   reflect(renderer, scene, camera, { size, bike, key, fill, spin = 0 }) {
     const n = this.count++;
-    if (!n || n % this.every) return; // the first picture has enough to wait for, and the lamps are still off
+    if (!n || (n % this.every && !this.away)) return; // the first picture has enough to wait for, and the lamps are still off
+    this.away = false;
     const { x, y } = this.uniforms.gSize.value.set(...size);
     const k = min(1, (this.small ? 900 : 1200) / max(x, y));
     const [w, h] = [max(4, Math.round(x * k)), max(4, Math.round(y * k))];
     if (this.target.width !== w || this.target.height !== h) this.target.setSize(w, h);
+    dropDepth(renderer, this.target);
     const was = { mask: camera.layers.mask, power: key.intensity, dim: fill.intensity, side: fill.position.clone(), bg: scene.background, y: bike.position.y, shadows: renderer.shadowMap.autoUpdate, due: renderer.shadowMap.needsUpdate, target: renderer.getRenderTarget() };
     camera.layers.set(MIRROR);
     // the shadows of the hall do not fit upside down: the other lamp stands in
