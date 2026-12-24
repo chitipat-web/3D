@@ -54,6 +54,15 @@ if (await until('the bike', () => $('html.ready'))) {
       ok(seen.size > 30, 'drawn through a canvas that was handed over: ' + seen.size + ' colours on the page');
     }
     await w(4000 * slow);
+    // the other light of the day, and back
+    for (const back of [false, true]) {
+      const was = V.ride.look;
+      const t = performance.now();
+      $('#ride-light').click();
+      const ms = Math.round(performance.now() - t);
+      await w(1500 * slow);
+      ok(V.ride.look !== was && V.ride.casts.seen.d.some((v) => v < 60) && V.ride.casts.seen.d.some((v) => v > 250), (back ? 'and back' : 'other light') + ': ' + V.ride.look + ' after ' + ms + ' ms');
+    }
     $('#ride-replay').click();
     const from = V.ride.show?.t;
     await w(3000 * slow);

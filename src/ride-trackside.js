@@ -3,12 +3,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './geom.js';
 import { PIT, country, shoulder } from './ride-ground.js';
-import { box, offset, pillow, ribbon, std, tinted } from './ride-mesh.js';
+import { box, indoors, offset, pillow, ribbon, std, tinted } from './ride-mesh.js';
 import { banner, canvas, concrete, crowd, garage, rnd, smooth, span, texture, tyres, wire } from './ride-textures.js';
 
-export const SUN = new THREE.Vector3(-0.4, 0.68, 0.62).normalize();
-// where the shadow of something 1 m high falls
-const CAST = [-SUN.x / SUN.y, -SUN.z / SUN.y];
 const { atan, atan2, cos, floor, hypot, max, min, PI, round, sin } = Math;
 
 const GREEN = '#54b31a';
@@ -114,14 +111,6 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     add(mergeGeometries(RUNS.map(([s, a, b]) => ribbon(track, (i) => beam.map(([d, y], j) => [s * (rail(i, s) + d), y, j / 13]), { from: a, to: b, tile: 4, every, ground: lie }))), std({ color: '#b4babf', roughness: 0.44, metalness: 0.75, side: THREE.DoubleSide, envMapIntensity: 1 }), 'Rails', { receive: true });
     const posts = RUNS.flatMap(([s, a, b]) => along((i) => s * (rail(i, s) + 0.11), a, b, small ? 6 : 4));
     instances(new THREE.BoxGeometry(0.1, 1.05, 0.14).translate(0, 0.46, 0), std({ color: '#7d8286', roughness: 0.6, metalness: 0.5 }), posts, 'RailPosts');
-    // its shadow on the grass
-    add(mergeGeometries(RUNS.map(([s, a, b]) => ribbon(track, (i) => {
-      const j = track.at(i);
-      const c = CAST[0] * sin(track.yaw[j]) + CAST[1] * cos(track.yaw[j]);
-      const d = s * rail(i, s);
-      const r = [[d, 0.014, 0, [1, 1, 1, 1]], [d + c * 0.8, 0.014, 0, [1, 1, 1, 1]], [d + c * 1.02 + Math.sign(c) * 0.06, 0.014, 0, [1, 1, 1, 0]]];
-      return c > 0 ? r : r.reverse();
-    }, { from: a, to: b, every, ground: lie }))), offset(new THREE.MeshBasicMaterial({ color: '#0b0f0a', vertexColors: true, transparent: true, opacity: 0.46, depthWrite: false }), -2, -14), 'BarrierShadows');
   }
 
   // ---- tyre walls, with a cap where they begin and end
@@ -261,9 +250,6 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     add(mergeGeometries(parts), paint, 'Bridge', { to: g });
     const len = min(W - 6, 34);
     add(mergeGeometries([-1, 1].map((e) => plane(len, 2.02, e * 1.53, (lo + hi) / 2 + 0.05, mid, (e * PI) / 2))), std({ map: banner('Kawasaki   NINJA ZX-6R', GREEN, '#ffffff', 2048, 120), roughness: 0.6 }), 'BridgeBoards', { to: g });
-    const ahead = ((CAST[0] * cos(track.yaw[i]) - CAST[1] * sin(track.yaw[i])) * 6.6) / step;
-    const f = round(i + ahead);
-    add(ribbon(track, () => Array.from({ length: 11 }, (_, k) => [-13 + k * 2.6, 0.004, 0]), { from: f - 1, to: f + 1, ground: lie }), offset(new THREE.MeshBasicMaterial({ color: '#0c0f14', transparent: true, opacity: 0.5, depthWrite: false }), -2, -16), 'BridgeShadow');
   }
 
   // ---- stands of people. Local axes: x along the rows, z away from the road.
@@ -380,8 +366,6 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     for (let k = 0; k < 5; k++) for (const y of [4.26, 4.64]) lamps.push(new THREE.CircleGeometry(0.15, 14).rotateY(-PI / 2).translate(-0.385, y, -1.32 + k * 0.66));
     put(mergeGeometries(lamps), std({ color: '#5a0f0c', roughness: 0.3, emissive: '#3a0402' }), 'StartLights');
 
-    const shade = offset(new THREE.MeshBasicMaterial({ color: '#0c0f14', transparent: true, opacity: 0.5, depthWrite: false }), -2, -18);
-    put(mergeGeometries([flat(0.9, 19.4, 3.5, -4.3, 0.006), flat(194, 7.9, 15, 19.6, 0.02), flat(174, 1, 9.6, 9.75, 0.02)]), shade, 'BuildingShadows');
   }
 
   // ---- grandstand on the left
@@ -460,9 +444,11 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     const inside = [];
     const shutters = [];
     const lights = [];
+    const rooms = []; // where the sun does not reach
     const wall = '#dcdfe0';
-    for (let k = 0; k <= bays; k++) parts.push(tinted(box(0.6, 4.4, 0.7, x0 + k * bw, 2.2, FRONT + 0.35), wall), tinted(box(0.2, 4.4, deep, x0 + k * bw, 2.2, FRONT + deep / 2), '#c7cbcd'));
-    parts.push(tinted(box(L, 0.12, deep, mid, 4.34, FRONT + deep / 2), '#aeb3b6'), tinted(box(L, 0.03, deep, mid, 0.03, FRONT + deep / 2), '#6b7074'));
+    for (let k = 0; k <= bays; k++) parts.push(tinted(box(0.6, 4.4, 0.7, x0 + k * bw, 2.2, FRONT + 0.35), wall));
+    for (let k = 0; k <= bays; k++) rooms.push(tinted(box(0.2, 4.4, deep, x0 + k * bw, 2.2, FRONT + deep / 2 + 0.3), '#c7cbcd'));
+    rooms.push(tinted(box(L, 0.12, deep, mid, 4.34, FRONT + deep / 2), '#aeb3b6'), tinted(box(L, 0.03, deep, mid, 0.03, FRONT + deep / 2), '#6b7074'));
     for (let k = 0; k < bays; k++) {
       const x = x0 + (k + 0.5) * bw;
       if ((k * 7) % 5 < 3) {
@@ -471,10 +457,10 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
         for (let q = 0; q < 4; q++) u.setX(q, (u.getX(q) + (k % 4)) / 4);
         inside.push(p);
         for (const z of [2, 5]) lights.push(new THREE.PlaneGeometry(bw - 2.4, 0.22).rotateX(PI / 2).translate(x, 4.25, FRONT + z));
-        if (k % 2) parts.push(...person(x - 1.6, 0.05, FRONT + 1.2, team[k % 6], DARK, span(-0.8, 0.8)), ...person(x + 1.2, 0.05, FRONT + 2.4, team[k % 6], DARK, span(-2, 2)));
+        if (k % 2) rooms.push(...person(x - 1.6, 0.05, FRONT + 1.2, team[k % 6], DARK, span(-0.8, 0.8)), ...person(x + 1.2, 0.05, FRONT + 2.4, team[k % 6], DARK, span(-2, 2)));
         // tyres and a tool trolley by the door
-        for (let q = 0; q < 3; q++) parts.push(tinted(new THREE.CylinderGeometry(0.31, 0.31, 0.19, 12).translate(x + 2.7, 0.12 + q * 0.2, FRONT + 0.9), '#141517'));
-        parts.push(tinted(box(0.9, 1, 0.5, x - 2.7, 0.52, FRONT + 1.1), k % 3 ? '#a32020' : '#3a3f44'));
+        for (let q = 0; q < 3; q++) rooms.push(tinted(new THREE.CylinderGeometry(0.31, 0.31, 0.19, 12).translate(x + 2.7, 0.12 + q * 0.2, FRONT + 0.9), '#141517'));
+        rooms.push(tinted(box(0.9, 1, 0.5, x - 2.7, 0.52, FRONT + 1.1), k % 3 ? '#a32020' : '#3a3f44'));
       } else shutters.push(plane(bw - 0.6, 4.3, x, 2.15, FRONT + 0.3, PI));
       // the team's name over the door
       parts.push(tinted(box(bw - 0.7, 0.5, 0.08, x, 4.72, FRONT - 0.03), team[(k * 5) % 6]));
@@ -492,10 +478,11 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     parts.push(tinted(box(12, 17, 12, tx, 8.5, FRONT + 6.4), '#e3e6e7'), tinted(box(13.4, 0.35, 13.4, tx, 17.1, FRONT + 6.4), '#f0f2f2'), tinted(box(12.1, 0.5, 12.1, tx, 13, FRONT + 6.4), GREEN));
     for (const e of [-3, 0, 3]) parts.push(tinted(tube(0.05, 5, tx + e, 19.6, FRONT + 6, 6), '#a5abaf'));
     put(mergeGeometries(parts), std({ vertexColors: true, roughness: 0.66, side: THREE.DoubleSide }), 'PitBuilding');
+    put(mergeGeometries(rooms), indoors(std({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide })), 'PitRooms');
     const glass = [plane(L, 3.1, mid, 6.75, FRONT + 1.5, PI)];
     for (const y of [15, 10.6, 7.6, 4.6]) glass.push(plane(11, y > 14 ? 2.7 : 1.5, tx, y, FRONT + 0.36, PI), plane(11, y > 14 ? 2.7 : 1.5, tx - 6.04, y, FRONT + 6.4, -PI / 2), plane(11, y > 14 ? 2.7 : 1.5, tx + 6.04, y, FRONT + 6.4, PI / 2));
     put(mergeGeometries(glass), std({ color: '#26333b', roughness: 0.08, metalness: 0.5, envMapIntensity: 1.5 }), 'PitGlass');
-    put(mergeGeometries(inside), new THREE.MeshStandardMaterial({ map: garage(), emissive: '#ffffff', emissiveMap: garage(), emissiveIntensity: 0.34, roughness: 0.8 }), 'GarageInside');
+    put(mergeGeometries(inside), indoors(std({ map: garage(), emissive: '#ffffff', emissiveMap: garage(), emissiveIntensity: 0.3, roughness: 0.8 })), 'GarageInside');
     put(mergeGeometries(lights), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.25, 2.3) }), 'GarageLights');
     const [sc, sg] = canvas(128, 128);
     for (let y = 0; y < 128; y += 8) {

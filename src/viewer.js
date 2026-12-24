@@ -14,6 +14,7 @@ import { SPEC, FA, RA, PF, forkAt } from './layout.js';
 import { EngineSound } from './engine-sound.js';
 import { LIVERY_FONTS } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
+import { finish } from './ride-air.js';
 import { Ride } from './ride.js';
 import { Pace, ladder } from './ride-pace.js';
 import { Beat, canvases, canHandOver, chosen, choose } from './beat.js';
@@ -145,7 +146,9 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.3, 4.5);
 composer.addPass(renderPass);
 composer.addPass(gtao);
 composer.addPass(bloom);
-composer.addPass(new OutputPass());
+const output = new OutputPass();
+finish(output);
+composer.addPass(output);
 function applyQuality() {
   gtao.enabled = quality >= 2;
   bloom.enabled = quality >= 1;
