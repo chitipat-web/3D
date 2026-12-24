@@ -5,13 +5,19 @@
 name: TestFlight
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Mac ที่ใช้สร้าง (ตั้งแต่ เม.ย. 2027 Apple รับเฉพาะ xcode-27)
+        type: choice
+        options: [xcode-27, macos-26-intel]
+        default: xcode-27
 permissions:
   contents: read
 concurrency:
   group: testflight
 jobs:
   send:
-    runs-on: xcode-27 # from April 2027 Apple takes nothing older
+    runs-on: ${{ inputs.mac }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
