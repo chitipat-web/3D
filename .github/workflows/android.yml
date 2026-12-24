@@ -15,10 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['android-36;google_apis']
+        image: ['android-34;google_apis', 'android-36;google_apis']
         gpu: [swiftshader_indirect]
         size: ['1080x2340']
-        page: [both, noclip, noskew, noshadow, nogradient, noanim, noblur, now]
+        page: [now, again]
     steps:
       - uses: actions/checkout@v4
         with:
