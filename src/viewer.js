@@ -571,7 +571,8 @@ function placeEars(rider) {
   earFwd.setFromMatrixColumn(bike.matrixWorld, 0).normalize();
   const s = HEAR.map((p) => {
     earAt.copy(p).applyMatrix4(bike.matrixWorld).sub(camera.position);
-    const d = Math.max(0.3, earAt.length());
+    let d = Math.max(0.3, earAt.length());
+    if (ride?.apart && d > 7) d = 7 * (d / 7) ** 0.5; // microphones all along the road
     return { d, pan: earAt.dot(earRight) / d, ahead: -earAt.dot(earFwd) / d };
   });
   // high notes leave the silencer backwards, and the intake forwards
@@ -1285,6 +1286,10 @@ setUpApp({ say, busy: () => ride.active || ride.loading });
 if (phoneApp) {
   window.zx6rBack = () => {
     if (ride.loading) return true;
+    if (ride.show) {
+      ride.unwatch();
+      return true;
+    }
     if (ride.active) {
       ride.exit();
       return true;

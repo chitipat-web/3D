@@ -11,6 +11,8 @@ import { Effects } from './ride-effects.js';
 import { Tumble } from './rider-fall.js';
 import { createWorld, createSky, outdoorEnvironment, SUN, FOG } from './ride-world.js';
 import { chainLinks, CHAIN_RR } from './frame.js';
+import { Film, act, actor, fallCamera, onAir, placeCameras } from './replay.js';
+import { ReplayBar } from './replay-bar.js';
 
 const $ = (sel) => document.querySelector(sel);
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -18,8 +20,9 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 const CAMERAS = ['chase', 'both', 'side', 'front', 'rider'];
+const REPLAY_CAMERAS = ['tv', 'heli', 'chase', 'side', 'front', 'rider'];
 const RIDER_LIFT = { chase: 0.5, both: 0.5, side: 0.16, front: 0.16, rider: 0 };
-const CAMERA_NAMES = { chase: 'ตามหลัง', both: 'สองคัน', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่' };
+const CAMERA_NAMES = { chase: 'ตามหลัง', both: 'สองคัน', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่', tv: 'ถ่ายทอดสด', heli: 'โดรน' };
 const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Controls'];
 const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
 const LAPS = 'zx6r-ride-laps-4'; // best laps, one for each mode and set of accessories
@@ -54,7 +57,8 @@ const FALLS = {
 // under braking, off the inside of the seat in corners, and a foot on the
 // ground at a standstill. body: what is remembered between frames.
 const newBody = () => ({ tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 });
-function bodyPose(body, { v, thr, brk, lean, bank = 0, kappa, squat = 0, steer = 0 }, dt, calm) {
+// t: a clock for breathing and shaking
+function bodyPose(body, { v, thr, brk, lean, bank = 0, kappa, squat = 0, steer = 0 }, dt, calm, t) {
   const ease = (k, to, rate) => (body[k] += (to - body[k]) * (1 - Math.exp(-dt * rate)));
   const straight = 1 - smoothstep(Math.abs(lean), 0.12, 0.5);
   const still = v < 1.4 && thr < 0.05;
@@ -66,7 +70,6 @@ function bodyPose(body, { v, thr, brk, lean, bank = 0, kappa, squat = 0, steer =
   body.hang.x = clamp(body.hang.x + body.hang.v * dt, -1.05, 1.05);
   ease('roll', -lean * 0.5, 7);
   ease('yaw', -clamp(kappa * (6 + v * 0.55), -0.6, 0.6), 7);
-  const t = performance.now() * 0.001;
   const shake = calm ? 0 : clamp(v / 70, 0, 1);
   return {
     tuck: body.tuck,
@@ -118,6 +121,9 @@ export class Ride {
     this.body = newBody();
     this.pick = null; // the ghost chosen: 'stock', 'mine', 'off', or null for no choice yet
     this.paths = new WeakMap(); // lap -> its LapPath
+    this.film = new Film();
+    this.show = null; // while a replay is on: see watch()
+    this.beat = 0; // clock for everything that trembles, s
     this.setup = ''; // accessories fitted, '' = stock
     this.laps = {}; // 'mode|set-up' -> { t: seconds, s: times along the lap, o: line, lead }
     this.old = {}; // 'mode|set-up' or set-up -> seconds, on the bike and track of before
@@ -309,6 +315,7 @@ export class Ride {
   #grid() {
     const { sim, hooks: { kit } } = this;
     this.#upright();
+    this.film.jump();
     const key = setupKey(kit.on);
     if (key !== this.setup || this.raced !== sim.real) sim.last = null;
     this.setup = key;
@@ -423,6 +430,8 @@ export class Ride {
     this.ghost.addRider(this.rider);
     this.body = newBody();
     this.#setRider(this.withRider);
+    this.film.clear();
+    this.hold = 0;
     this.sim.auto = false;
     this.#grid();
     this.setAids(this.sim.aids);
@@ -442,6 +451,7 @@ export class Ride {
 
   exit() {
     if (!this.active) return;
+    this.unwatch();
     this.active = false;
     const { camera, bike } = this;
     this.#upright();
@@ -497,6 +507,10 @@ export class Ride {
     const KEY = { ArrowUp: 'up', KeyW: 'up', Space: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ShiftLeft: 'half', ShiftRight: 'half' };
     window.addEventListener('keydown', (e) => {
       if (!this.active || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (this.show) {
+        if (this.bar.key(e)) e.preventDefault();
+        return;
+      }
       const k = KEY[e.code];
       if (k) {
         e.preventDefault();
@@ -507,6 +521,7 @@ export class Ride {
       else if (!e.repeat && e.code === 'KeyG') this.nextGhost();
       else if (!e.repeat && e.code === 'KeyM') this.setMode(!this.sim.real);
       else if (!e.repeat && e.code === 'KeyT' && this.sim.real) this.setAids(!this.sim.aids);
+      else if (!e.repeat && e.code === 'KeyV') this.watch();
       else if (!e.repeat && e.code === 'Escape') this.exit();
     });
     window.addEventListener('keyup', (e) => {
@@ -521,6 +536,7 @@ export class Ride {
       }
       this.#knob(0);
     };
+    this.letGo = drop;
     window.addEventListener('blur', drop);
     document.addEventListener('visibilitychange', () => document.hidden && drop());
 
@@ -603,6 +619,8 @@ export class Ride {
         this.watching = true;
       }
     });
+    button('#ride-replay', () => this.watch());
+    button('#ride-watch', () => this.watch(this.offer.from));
     button('#ride-rider', () => this.#setRider(!this.withRider));
     button('#ride-back', () => this.back());
     button('#ride-mode', () => this.setMode(!this.sim.real));
@@ -612,6 +630,7 @@ export class Ride {
       this.engine.muted = !this.engine.muted;
       $('#ride-mute').setAttribute('aria-pressed', String(!this.engine.muted));
     });
+    this.bar = new ReplayBar(this, this.canvas);
   }
 
   #knob(s) {
@@ -641,11 +660,11 @@ export class Ride {
     this.view = v;
     this.watching = false;
     this.orbit.yaw = this.orbit.pitch = 0;
-    $('#ride-cam-name').textContent = CAMERA_NAMES[v];
+    for (const el of document.querySelectorAll('.cam-name')) el.textContent = CAMERA_NAMES[v];
   }
 
   nextView() {
-    const list = CAMERAS.filter((v) => v !== 'both' || this.pick !== 'off');
+    const list = this.show ? REPLAY_CAMERAS : CAMERAS.filter((v) => v !== 'both' || this.pick !== 'off');
     this.setView(list[(list.indexOf(this.view) + 1) % list.length]);
   }
 
@@ -665,18 +684,20 @@ export class Ride {
     this.tumble = new Tumble(this.rider, this.rider.group.matrixWorld, f, sim.yaw, sim.v);
     this.scene.add(this.rider.group);
     this.fallView = { cut: this.view === 'rider', from: this.camera.position.clone().sub(this.rig.position), side: f.side };
+    Object.assign(this.lights.key.shadow.camera, { left: -4.5, right: 4.5, top: 4.5, bottom: -4.5 });
+    this.lights.key.shadow.camera.updateProjectionMatrix();
+    if (this.show) return;
     this.crashes++;
     const [what, why] = FALLS[f.kind];
     this.#put('#ride-fall-what', what);
     this.#put('#ride-fall-why', why);
     this.#put('#ride-fall-tip', this.crashes % 4 === 3 ? 'ถ้ายากไป กดปุ่มโหมดเพื่อเปลี่ยนเป็น “ขี่ง่าย”' : '');
     $('#ride-fall').hidden = false;
-    Object.assign(this.lights.key.shadow.camera, { left: -4.5, right: 4.5, top: 4.5, bottom: -4.5 });
-    this.lights.key.shadow.camera.updateProjectionMatrix();
+    this.#suggest(this.film.t - 6);
   }
 
   // back on it
-  #upright() {
+  #upright(cut = false) {
     if (!this.fallen) return;
     this.fallen = null;
     this.tumble.home.add(this.rider.group);
@@ -688,6 +709,7 @@ export class Ride {
     $('#ride-fall').hidden = true;
     Object.assign(this.lights.key.shadow.camera, { left: -1.8, right: 1.8, top: 1.8, bottom: -1.8 });
     this.lights.key.shadow.camera.updateProjectionMatrix();
+    if (cut) return;
     // the picture dips to black over the jump
     const fade = $('#ride-fade');
     fade.classList.remove('dip');
@@ -697,7 +719,13 @@ export class Ride {
 
   // ---------------------------------------------------------------- per frame
   update(dt) {
+    if (this.show) {
+      this.#replay(dt);
+      return;
+    }
     const { sim } = this;
+    this.beat = performance.now() * 0.001;
+    if (this.hold) dt = this.#ready(dt);
     const has = (k) => (this.keys.has(k) ? 1 : 0);
     // Keys are all or nothing: in realistic mode the hand takes a moment to
     // squeeze, and Shift holds it half way.
@@ -711,8 +739,8 @@ export class Ride {
     sim.input.steer = clamp(this.keyTurn + this.touch.steer, -1, 1);
     const { best, lap } = sim;
     if (dt > 0) sim.step(Math.min(dt, 0.25));
-    if (sim.fall && sim.fall !== this.fallen) this.#thrown();
-    else if (!sim.fall && this.fallen) this.#upright();
+    if (!sim.fall && this.fallen) this.film.jump();
+    this.#falls();
     if (sim.lap !== lap && this.rival) {
       // the result of the lap stays up for a moment
       const g = sim.last - this.rival.lap.s[this.rival.lap.s.length - 1];
@@ -722,6 +750,7 @@ export class Ride {
       $('#ride-result').dataset.sign = g < 0 ? 'ahead' : 'behind';
       this.held = 5;
     }
+    if (sim.lap !== lap) this.#suggest(this.film.t - sim.last);
     if (this.held && !(this.held = Math.max(0, this.held - dt))) this.#put('#ride-result', '');
     if (sim.best !== best) {
       const key = this.#key();
@@ -736,12 +765,189 @@ export class Ride {
     }
     this.#pose();
     this.#marks(Math.min(dt, 0.1));
-    if (this.tumble) this.tumble.update(Math.min(dt, 0.1), sim.off, (p) => this.#fence(p, 1.15), (x, z) => this.#ground(x, z));
-    else if (this.withRider) this.rider.pose(bodyPose(this.body, { v: sim.v, thr: sim.thr, brk: sim.brk, lean: sim.lean, bank: sim.road.bank, kappa: sim.kappa, squat: sim.rear.x, steer: this.bars }, Math.min(dt, 0.1), this.reducedMotion));
+    if (this.tumble) this.#slide(Math.min(dt, 0.1));
+    else if (this.withRider) this.#sit(Math.min(dt, 0.1));
     this.#haunt(Math.min(dt, 0.25));
+    if (dt > 0) this.film.add(sim, Math.min(dt, 0.25), this.ghostTime === null || this.pick === 'off' ? null : { lap: this.ghostLap, tail: this.tail, who: this.tinted, t: this.ghostTime });
     this.#look(Math.min(dt, 0.1));
     this.#hud();
     this.frame++;
+    if (this.offer && this.film.t > this.offer.until) this.#suggest(null);
+  }
+
+  #falls() {
+    const { sim } = this;
+    if (sim.fall && sim.fall !== this.fallen) this.#thrown();
+    else if (!sim.fall && this.fallen) this.#upright();
+  }
+
+  // the rider in the seat
+  #sit(dt) {
+    const { sim } = this;
+    this.rider.pose(bodyPose(this.body, { v: sim.v, thr: sim.thr, brk: sim.brk, lean: sim.lean, bank: sim.road.bank, kappa: sim.kappa, squat: sim.rear.x, steer: this.bars }, dt, this.reducedMotion, this.beat));
+  }
+
+  // ---------------------------------------------------------------- replay
+  // For a while after a fall or a lap: a button to see it again, from there.
+  #suggest(from) {
+    this.offer = from === null ? null : { from, until: this.film.t + 9 };
+    $('#ride-watch').hidden = !this.offer;
+  }
+
+  // See the last minutes again, starting at `from` in the film's time; if that
+  // is left out, from the start of this lap, or of the one before.
+  watch(from = null) {
+    const { film, sim } = this;
+    if (!this.active || this.show || film.end - film.start < 1.5) return;
+    if (from === null) from = [...film.laps].reverse().map((q) => q.t).find((t) => t < film.end - 6) ?? film.start;
+    this.#suggest(null);
+    this.#menu(false);
+    this.letGo();
+    this.crew ??= placeCameras(this.track);
+    this.actor = actor(sim);
+    from = clamp(from, film.start, film.end);
+    this.show = { t: from, from, playing: true, rate: 1, seek: true, view: this.view };
+    this.orbit = { yaw: 0, pitch: 0, zoom: 1, idle: 9 };
+    this.setView(this.filmView || 'tv');
+    this.bar.open();
+  }
+
+  // back to riding, just where it was left
+  unwatch() {
+    if (!this.show) return;
+    const { sim, show } = this;
+    this.filmView = this.view;
+    this.#upright(true);
+    this.show = null;
+    this.bar.close();
+    this.orbit = { yaw: 0, pitch: 0, zoom: 1, idle: 9 };
+    this.setView(show.view === 'both' && this.pick === 'off' ? 'chase' : show.view);
+    if (sim.fall) sim.recover();
+    this.film.jump();
+    this.effects.clear();
+    this.body = newBody();
+    this.#settle(sim);
+    this.camYaw = sim.yaw;
+    this.camLean = sim.lean;
+    this.ghostTime = null;
+    this.tail = null;
+    // at speed there is a moment to get hold of the bars again
+    this.hold = sim.auto || sim.v < 3 ? 0 : 3;
+  }
+
+  // counting down before the bike moves on
+  #ready(dt) {
+    const { touch, keys } = this;
+    this.hold = touch.throttle || touch.brake || touch.steer || keys.size ? 0 : Math.max(0, this.hold - dt);
+    const n = Math.ceil(this.hold);
+    if (n !== this.told) $('#ride-count').textContent = (this.told = n) || '';
+    return this.hold ? 0 : dt;
+  }
+
+  // the rider as after sitting like this for a while
+  #settle(sim, body = this.body) {
+    const s = { v: sim.v, thr: sim.thr, brk: sim.brk, lean: sim.lean, bank: sim.road?.bank ?? sim.bank, kappa: sim.kappa };
+    for (let i = 0; i < 50; i++) bodyPose(body, s, 1 / 25, true, 0);
+  }
+
+  // Which part of the film is on: a fall is slowed down at full speed.
+  #tempo() {
+    const { show, film } = this;
+    if (show.rate !== 1) return show.rate;
+    const f = film.falls.find((q) => show.t > q.t - 1 && show.t < q.t + 2.4);
+    if (!f) return 1;
+    const d = show.t - f.t;
+    return 1 - 0.68 * smoothstep(d, -1, -0.4) * (1 - smoothstep(d, 1.5, 2.4));
+  }
+
+  #replay(dt) {
+    const { show, film } = this;
+    show.pace = show.playing ? this.#tempo() : 0;
+    const from = show.t;
+    if (!show.seek) show.t = Math.min(film.end, show.t + Math.min(dt, 0.1) * show.pace);
+    const step = show.t - from;
+    if (show.playing && show.t >= film.end) show.playing = false;
+    this.beat = show.t;
+    const live = this.sim;
+    this.sim = this.actor;
+    try {
+      const s = act(this.sim, film, show.t, step);
+      if (show.seek) this.#cue();
+      this.#falls();
+      this.#pose();
+      this.#marks(step);
+      if (this.tumble) this.#slide(step);
+      else if (this.withRider) this.#sit(step);
+      const g = film.ghosts[s.ghost];
+      this.#spectre(g ? { ...g, t: s.ghostT } : null, step, show.seek);
+      this.#look(step, show.seek);
+      this.#hud();
+      this.#mic();
+    } finally {
+      this.sim = live;
+    }
+    show.seek = false;
+    this.frame++;
+    this.bar.tell(show, film, dt);
+  }
+
+  // Somewhere else in the film at once: everything that moves on from one
+  // picture to the next starts afresh.
+  #cue() {
+    const { show, film, sim } = this;
+    this.#upright(true);
+    this.effects.clear();
+    this.body = newBody();
+    this.ghost.restart();
+    const { fall } = sim;
+    if (fall) {
+      // from where it went wrong up to here
+      const to = show.t;
+      const t0 = film.falls.find((q) => q.fall === fall).t;
+      act(sim, film, t0 - 0.02);
+      this.#settle(sim);
+      this.#pose();
+      if (this.withRider) this.#sit(0);
+      act(sim, film, t0 + 0.034);
+      this.#falls();
+      for (let t = t0; t < to - 1e-6; t += 1 / 40) {
+        act(sim, film, Math.min(to, t + 1 / 40));
+        this.#pose();
+        this.#slide(Math.min(1 / 40, to - t));
+      }
+      act(sim, film, to);
+    } else this.#settle(sim);
+    this.camYaw = sim.yaw;
+    this.camLean = fall ? 0 : sim.lean;
+  }
+
+  // the rider on the ground, apart from the bike
+  #slide(dt) {
+    this.tumble.update(dt, this.sim.off, (p) => this.#fence(p, 1.15), (x, z) => this.#ground(x, z));
+  }
+
+  // What a microphone by the road hears: the pitch falls as the bike goes past,
+  // and drops along with a slowed-down picture.
+  #mic() {
+    const { show, sim, camera, engine } = this;
+    const d = engine.drive;
+    if (!show.pace) {
+      engine.drive = { rpm: 0, load: 0, speed: 0, cut: true, off: true };
+      return;
+    }
+    let shift = show.pace;
+    if (this.apart) {
+      const to = tmp.set(camera.position.x - sim.x, camera.position.y - sim.road.y, camera.position.z - sim.z).normalize();
+      shift *= 343 / (343 - sim.v * (Math.cos(sim.yaw) * to.x - Math.sin(sim.yaw) * to.z));
+      d.speed *= 0.3; // no wind in the ears
+    }
+    d.rpm *= shift;
+    d.squeal *= show.pace;
+  }
+
+  // the picture is taken from beside the road, not from the bike
+  get apart() {
+    return !!this.show && (this.view === 'tv' || this.view === 'heli');
   }
 
   #pose() {
@@ -791,7 +997,7 @@ export class Ride {
     const pitch = (Yf - fy - (Yr - ry)) / (fx - rx);
     this.sprung.rotation.z = pitch;
     this.sprung.position.y = Yr - ry * Math.cos(pitch) - rx * Math.sin(pitch);
-    if (sim.rpm > 200 && !this.reducedMotion) this.sprung.position.y += Math.sin(performance.now() * 0.12) * 0.0004;
+    if (sim.rpm > 200 && !this.reducedMotion) this.sprung.position.y += Math.sin(this.beat * 120) * 0.0004;
     this.bars = sim.steerAngle + (this.reducedMotion ? 0 : sim.shake.x);
     this.steerHead.quaternion.setFromAxisAngle(SD, -this.bars);
     this.hooks.kit.steer(-this.bars); // a steering damper follows
@@ -872,7 +1078,94 @@ export class Ride {
     for (const o of this.hooks.kit.spokes()) o.visible = b < 0.6;
   }
 
-  #look(dt) {
+  // From beside the road, or the air above it: [position, target, fov, near].
+  #broadcast(dt, jump) {
+    const { sim, view, orbit, beat: t } = this;
+    const { fall } = sim;
+    const calm = this.reducedMotion;
+    const aspect = this.camera.aspect;
+    const mid = v3(sim.x, sim.road.y + (this.withRider ? 0.72 : 0.55), sim.z);
+    let room = Math.max(2.9, 3.3 / aspect); // metres of the scene from top to bottom
+    let apart = 0; // rider and bike
+    if (fall && this.withRider) {
+      const p = this.tumble.pos;
+      apart = Math.hypot(p.x - sim.x, p.z - sim.z);
+      mid.lerp(tmp.set(p.x, this.#ground(p.x, p.z) + 0.3, p.z), 0.5);
+      room = Math.max(room, 2.6 + apart * 0.75, (2.6 + apart) / aspect);
+    } else if (this.ghost.group.visible) {
+      // the other bike too, as long as they are close
+      const g = this.ghost.group.position;
+      const d = Math.hypot(g.x - sim.x, g.z - sim.z);
+      const pair = 1 - smoothstep(d, 5, 12);
+      mid.lerp(tmp.set(g.x, mid.y, g.z), 0.4 * pair);
+      room += (Math.min(d, 12) * 0.45 * pair) / Math.min(1, aspect);
+    }
+    room *= orbit.zoom;
+    if (view === 'heli') {
+      // round it in wide arcs, a little behind most of the time
+      let a = this.camYaw + 0.95 * Math.sin(t * 0.21 + 0.6);
+      if (fall) {
+        // over to the side of the road, away from the barrier
+        const { yaw, off } = sim.pos;
+        const s = Math.sign(off);
+        a += wrap(Math.atan2(-Math.cos(yaw) * s, Math.sin(yaw) * s) + 0.5 - a) * smoothstep(fall.t, 0, 1.6);
+      }
+      a += orbit.yaw;
+      const p = clamp(0.5 + 0.13 * Math.sin(t * 0.13) + orbit.pitch, 0.12, 1.4);
+      const d = 11.5 * Math.max(1, 0.75 / aspect) * orbit.zoom + (fall ? (apart * 0.9) / Math.min(1, aspect) : sim.v * 0.05);
+      const pos = mid.clone().add(v3(-Math.cos(a) * Math.cos(p) * d, Math.sin(p) * d, Math.sin(a) * Math.cos(p) * d));
+      this.#fence(pos, 1.2); // nothing stands on this side of the barriers
+      pos.y = Math.max(pos.y, this.#ground(pos.x, pos.z) + 1);
+      return [pos, mid.addScaledVector(v3(Math.cos(sim.yaw), 0, -Math.sin(sim.yaw)), fall ? 0 : 1.2), aspect < 0.8 ? 56 : 42, 0.5];
+    }
+    const cam = this.#fallCam() ?? onAir(this.crew, this.track, sim.pos.i);
+    const pos = v3(cam.x, cam.y, cam.z);
+    const cut = jump || cam !== this.onAir;
+    this.onAir = cam;
+    const to = mid.sub(pos);
+    const d = Math.max(1.5, to.length());
+    let yaw = Math.atan2(-to.z, to.x);
+    let pitch = Math.asin(clamp(to.y / d, -1, 1));
+    // wide when far off, so that the place is seen, and never closer than the lens can
+    const fov = clamp((2 * Math.atan((room + d * 0.028) / 2 / d) * 180) / Math.PI, 4, 68);
+    const tv = (this.tv ??= {});
+    if (cut) Object.assign(tv, { yaw, pitch, fov, lag: 0, drop: 0 });
+    tv.fov += (fov - tv.fov) * (1 - Math.exp(-dt * 6));
+    tv.fov = clamp(tv.fov, fov * 0.8, fov * 1.25);
+    const rad = (tv.fov * Math.PI) / 180;
+    if (dt > 0) {
+      // whoever holds it is always a little late
+      const k = 1 - Math.exp(-dt * 5);
+      tv.lag += (clamp(wrap(yaw - tv.yaw) / dt * -0.05, -0.09 * rad, 0.09 * rad) - tv.lag) * k;
+      tv.drop += (clamp((pitch - tv.pitch) / dt * -0.05, -0.05 * rad, 0.05 * rad) - tv.drop) * k;
+    }
+    Object.assign(tv, { yaw, pitch });
+    const hand = calm ? 0 : 0.011 * rad;
+    yaw += (calm ? 0 : tv.lag) + hand * (Math.sin(t * 1.3) + 0.6 * Math.sin(t * 2.9 + 1));
+    pitch += (calm ? 0 : tv.drop) + hand * (Math.sin(t * 1.7 + 2) + 0.5 * Math.sin(t * 3.7));
+    return [pos, pos.clone().add(v3(Math.cos(pitch) * Math.cos(yaw), Math.sin(pitch), -Math.cos(pitch) * Math.sin(yaw))), tv.fov, 0.4];
+  }
+
+  // Around a fall one camera follows all of it; null at other times.
+  #fallCam() {
+    const { film, show, track } = this;
+    const q = film.falls.find((f) => show.t > f.t - 1.3 && show.t < (f.up ?? Infinity));
+    if (!q) return null;
+    if (show.fell !== q) {
+      const path = [];
+      const p = {};
+      for (let t = Math.max(film.start, q.t - 1.3); t <= Math.min(film.end, q.t + 5); t += 0.35) {
+        film.at(t, p);
+        if (t > q.t + 0.1 && p.fall < 0) break; // up again
+        path.push({ x: p.x, z: p.z, i: p.i });
+      }
+      show.fell = q;
+      show.fallCam = path.length ? fallCamera(track, path) : null;
+    }
+    return show.fallCam;
+  }
+
+  #look(dt, jump = false) {
     const { sim, camera, orbit } = this;
     const calm = this.reducedMotion;
     const speed = clamp(sim.v / 72, 0, 1);
@@ -903,7 +1196,10 @@ export class Ride {
     const ds = this.view === 'both' && this.ghost.group.visible && Math.abs(this.ghost.ds) < 45 ? this.ghost.ds : 0;
     this.facing = sim.auto && ds < (this.facing ? -0.6 : -2.4);
     this.dropped = lerp(this.dropped || 0, clamp(-ds, 0, 15), 1 - Math.exp(-dt * 2.5));
-    if (fall) {
+    if (this.apart) {
+      [pos, target, fov, near] = this.#broadcast(dt, jump);
+      rollBy = 0;
+    } else if (fall) {
       // both of them in the picture, as they slide apart
       const { cut, from, side } = this.fallView;
       const mid = at.clone();
@@ -993,7 +1289,7 @@ export class Ride {
       if (over > 0) pos.addScaledVector(right(spot.yaw), -Math.sign(spot.off) * over);
       pos.y = Math.max(this.#ground(pos.x, pos.z) + 0.16, pos.y);
       if (!calm && (this.view === 'chase' || (this.view === 'both' && !this.facing))) {
-        const t = performance.now() * 0.001;
+        const t = this.beat;
         const s = speed * speed * 0.007 + (sim.off && sim.v > 4 ? 0.02 : 0) + sim.hit * 0.08;
         pos.add(v3(Math.sin(t * 31) * s, Math.sin(t * 43 + 1) * s, Math.sin(t * 37 + 2) * s));
       }
@@ -1103,18 +1399,29 @@ export class Ride {
       this.ghostTime = now + this.slip;
     }
     Object.assign(this, { ghostLap: lap, wasOn: sim.lapOn, wasLap: sim.lap });
-    if (this.tinted !== who) {
-      this.tinted = who;
-      ghost.uniforms.tint.value.set(GHOSTS[who].tint);
-      this.them.style.fill = $('#ride-near').style.color = GHOSTS[who].tint;
+    this.#spectre(on && this.ghostTime !== null ? { lap, tail: this.tail, who, t: this.ghostTime } : null, dt);
+  }
+
+  // Puts the ghost where it is t seconds into its lap; g: null for no ghost.
+  #spectre(g, dt, jump = false) {
+    const { sim, ghost } = this;
+    if (g && this.tinted !== g.who) {
+      this.tinted = g.who;
+      ghost.uniforms.tint.value.set(GHOSTS[g.who].tint);
+      this.them.style.fill = $('#ride-near').style.color = GHOSTS[g.who].tint;
     }
-    const t = this.ghostTime;
-    const p = t === null ? null : t < 0 && this.tail ? this.paths.get(this.tail).at(this.tail.t + t) : path.at(t);
+    const t = g ? g.t : null;
+    const path = g && this.paths.get(g.lap);
+    const p = t === null ? null : t < 0 && g.tail ? this.paths.get(g.tail).at(g.tail.t + t) : path.at(t);
     // past its own finish it fades away
-    const want = !on || !p ? 0 : 1 - smoothstep(t, lap.t + 0.7, lap.t + 1.7);
+    const want = !p ? 0 : 1 - smoothstep(t, g.lap.t + 0.7, g.lap.t + 1.7);
+    if (jump && p) {
+      ghost.shown = want;
+      this.#settle({ v: p.v, thr: 1, brk: 0, lean: p.lean, bank: p.bank, kappa: p.k }, (ghost.pace = newBody()));
+    }
     ghost.update(p, sim, this.camera, want, dt);
     const seen = ghost.group.visible;
-    if (seen && this.withRider) ghost.pose(bodyPose(ghost.pace ??= newBody(), { v: p.v, thr: ghost.a > -0.5 && p.v > 0 ? 1 : 0, brk: clamp(-(ghost.a + 1.5) / 6, 0, 1), lean: p.lean, bank: p.bank, kappa: p.k }, dt, this.reducedMotion));
+    if (seen && this.withRider) ghost.pose(bodyPose(ghost.pace ??= newBody(), { v: p.v, thr: ghost.a > -0.5 && p.v > 0 ? 1 : 0, brk: clamp(-(ghost.a + 1.5) / 6, 0, 1), lean: p.lean, bank: p.bank, kappa: p.k }, dt, this.reducedMotion, this.beat));
     if (seen !== this.seen) this.them.style.display = (this.seen = seen) ? '' : 'none';
     if (seen) {
       this.them.setAttribute('cx', p.x.toFixed(0));

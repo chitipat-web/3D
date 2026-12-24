@@ -19,9 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest has a graphics card and sound, but often no machine is free:
-        # only when asked for from the Actions tab
-        mac: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-latest", "macos-15-intel", "macos-26-intel"]' || '["macos-15-intel", "macos-26-intel"]') }}
+        # xcode-27: what goes to TestFlight is built there too. The other two are
+        # older Macs and iPhones; macos-15-intel only when asked for from the Actions tab
+        mac: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["xcode-27", "macos-26-intel", "macos-15-intel"]' || '["xcode-27", "macos-26-intel"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

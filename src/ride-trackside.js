@@ -173,12 +173,14 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
         if ((row * 7 + (s > 0 ? 3 : 0)) % 5 > 2 || j % 4 === 3) return;
         if (s < 0 && (w < 92 || w > track.length - 80)) return;
         k = (row * 3 + (s > 0 ? 1 : 0)) % kinds.length;
-        lists[k].push(new THREE.PlaneGeometry(9, 1.06).rotateZ(-s * q.pitch).rotateY(q.yaw + (s > 0 ? PI : 0)).translate(q.x, q.y + 1.72, q.z));
+        const board = () => new THREE.PlaneGeometry(9, 1.06);
+        const stand = (g) => g.rotateZ(-s * q.pitch).rotateY(q.yaw + (s > 0 ? PI : 0)).translate(q.x, q.y + 1.72, q.z);
+        lists[k].push(stand(board()));
+        legs.push(stand(board().rotateY(PI))); // bare from behind
         for (const e of [-3.6, 3.6]) legs.push(new THREE.BoxGeometry(0.08, 2.3, 0.08).translate(q.x + cos(q.yaw) * e + sin(q.yaw) * s * 0.06, q.y + 1.05 + e * sin(q.pitch), q.z - sin(q.yaw) * e + cos(q.yaw) * s * 0.06));
       });
     }
-    lists.forEach((l, j) => l.length && add(mergeGeometries(l), std({ map: kinds[j], roughness: 0.65, side: THREE.DoubleSide }), 'Boards' + j));
-    add(mergeGeometries(legs), std({ color: '#6d7276', roughness: 0.6, metalness: 0.4 }), 'BoardLegs');
+    lists.forEach((l, j) => l.length && add(mergeGeometries(l), std({ map: kinds[j], roughness: 0.65 }), 'Boards' + j));
     // distance to the corner, where bikes brake hard
     for (const d of [200, 150, 100, 50]) {
       const g = [];
@@ -191,11 +193,14 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
           const o = s * (rail(i, s) + 0.3);
           const [x, z] = track.point(i, o);
           const y = lie(i, o);
-          g.push(new THREE.PlaneGeometry(1.2, 0.86).rotateY(track.yaw[i] - PI / 2).translate(x, y + 2.8, z), new THREE.BoxGeometry(0.07, 3, 0.07).translate(x + cos(track.yaw[i]) * 0.05, y + 1.4, z - sin(track.yaw[i]) * 0.05));
+          const sign = (turn) => new THREE.PlaneGeometry(1.2, 0.86).rotateY(track.yaw[i] - PI / 2 + turn).translate(x, y + 2.8, z);
+          legs.push(sign(PI));
+          g.push(sign(0), new THREE.BoxGeometry(0.07, 3, 0.07).translate(x + cos(track.yaw[i]) * 0.05, y + 1.4, z - sin(track.yaw[i]) * 0.05));
         }
       }
-      if (g.length) add(mergeGeometries(g), std({ map: banner(String(d), '#f1f0ea', '#15171a', 256, 192), roughness: 0.7, side: THREE.DoubleSide }), 'Distance' + d);
+      if (g.length) add(mergeGeometries(g), std({ map: banner(String(d), '#f1f0ea', '#15171a', 256, 192), roughness: 0.7 }), 'Distance' + d);
     }
+    add(mergeGeometries(legs), std({ color: '#6d7276', roughness: 0.6, metalness: 0.4 }), 'BoardLegs');
   }
 
   // ---- marshal posts: a shelter, a light panel and two marshals

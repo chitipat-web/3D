@@ -272,8 +272,18 @@ export class Ghost {
     this.spin = (this.spin + p.v * dt) % 1000;
     this.turn[0].rotation.z = -this.spin / R_FRONT;
     this.turn[1].rotation.z = -this.spin / R_REAR;
-    // never a wall in front of the camera
-    const d = Math.hypot(camera.position.x - group.position.x, camera.position.z - group.position.z);
-    this.uniforms.strength.value = this.shown * (0.12 + 0.88 * smoothstep(d, 1.1, 3));
+    // never a wall in front of the camera, also not of one with a long lens
+    const { x, z } = camera.position;
+    const [gx, gz, bx, bz] = [group.position.x - x, group.position.z - z, sim.x - x, sim.z - z];
+    const d = Math.hypot(gx, gz);
+    const frame = 2 * d * Math.tan((camera.fov * Math.PI) / 360); // metres from top to bottom, there
+    let clear = smoothstep(d, 1.1, 3) * smoothstep(frame, 1.2, 2.6);
+    // nor over the bike itself, when it is between that and the camera
+    const far = Math.hypot(bx, bz) || 1;
+    const along = (gx * bx + gz * bz) / far;
+    const wide = 0.7 + (1.5 * Math.abs(bx * Math.sin(sim.yaw) + bz * Math.cos(sim.yaw))) / far; // seen from the side
+    const across = Math.abs(gx * bz - gz * bx) / far;
+    clear *= 1 - 0.8 * smoothstep(far - along, 0.4, 1.1) * smoothstep(along, 0, 1) * (1 - smoothstep(across, wide * 0.55, wide));
+    this.uniforms.strength.value = this.shown * (0.12 + 0.88 * clear);
   }
 }

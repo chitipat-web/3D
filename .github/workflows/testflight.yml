@@ -11,7 +11,7 @@ concurrency:
   group: testflight
 jobs:
   send:
-    runs-on: macos-26-intel # Apple takes nothing older than Xcode 26
+    runs-on: xcode-27 # from April 2027 Apple takes nothing older
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4

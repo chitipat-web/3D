@@ -35,6 +35,15 @@ if (await until('the bike', () => $('html.ready'))) {
     ok(V.ride.sim.v * 3.6 > 30, 'rides: ' + Math.round(V.ride.sim.v * 3.6) + ' km/h, ' + $('#ride-fps').textContent + ' pictures a second here');
     console.log('sound: ' + V.engine.mode + ' ' + V.engine.ctx?.state);
     await w(4000 * slow);
+    $('#ride-replay').click();
+    const from = V.ride.show?.t;
+    await w(3000 * slow);
+    console.log('STEP replay');
+    ok(V.ride.show?.t > from && $('#film').offsetHeight > 0 && $('#ride-gas').offsetHeight === 0, 'plays it again: ' + from?.toFixed(1) + ' s to ' + V.ride.show?.t.toFixed(1) + ' s');
+    await w(3000 * slow);
+    $('#film-close').click();
+    ok(!V.ride.show && $('#film').hidden, 'and rides on');
+    await w(1000);
     $('#ride-exit').click();
     await w(1500);
     ok(!V.ride.active, 'back in the studio');
