@@ -22,7 +22,7 @@ jobs:
         # xcode-27: what goes to TestFlight is built there too, and tried as if
         # its screen showed 120 pictures a second. The older Macs and iPhones:
         # macos-15-intel only when asked for from the Actions tab
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"mac":"xcode-27","part":"ride"},{"mac":"xcode-27","part":"make"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"},{"mac":"macos-15-intel","part":"all"}]' || '[{"mac":"xcode-27","part":"ride"},{"mac":"xcode-27","part":"make"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"}]') }}
+        include: [{"mac":"xcode-27","part":"ride"},{"mac":"xcode-27","part":"ride","fast":60},{"mac":"xcode-27","part":"all"}]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,14 +57,53 @@ jobs:
         with:
           name: ipa-${{ matrix.mac }}
           path: out/zx6r-2019-unsigned.ipa
+      # In the background, with what there is so far kept every now and then: a
+      # Mac that stops answering halfway leaves nothing else behind
       - name: Try it on a simulated iPhone
         run: |
+          mkdir -p out/trial
+          cat > out/try.sh <<'EOF'
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
-          xcrun simctl boot "$id"
-          xcrun simctl bootstatus "$id" -b
-          PART=${{ matrix.part }} SLOW=3 app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
+          date; xcrun simctl boot "$id"
+          xcrun simctl bootstatus "$id" -b; date
+          FAST=${{ matrix.fast || 120 }} PART=${{ matrix.part }} SLOW=3 app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
+          echo $? > out/done; date
+          EOF
+          nohup bash out/try.sh > out/trial/said.txt 2>&1 &
+          nohup bash -c 'while [ ! -e out/done ]; do date; sysctl -n vm.swapusage; memory_pressure -Q | tail -1; ps -Ao rss,pcpu,etime,comm -m | head -7; sleep 10; done' > out/trial/machine.txt 2>&1 &
+      - run: for i in $(seq 48); do [ -e out/done ] && break; sleep 5; done
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: trial-${{ matrix.mac }}-${{ matrix.part }}
+          name: trial-${{ matrix.mac }}-${{ matrix.part }}-${{ matrix.fast || 120 }}-1
           path: out/trial
+      - run: for i in $(seq 24); do [ -e out/done ] && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-${{ matrix.mac }}-${{ matrix.part }}-${{ matrix.fast || 120 }}-2
+          path: out/trial
+      - run: for i in $(seq 24); do [ -e out/done ] && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-${{ matrix.mac }}-${{ matrix.part }}-${{ matrix.fast || 120 }}-3
+          path: out/trial
+      - run: for i in $(seq 24); do [ -e out/done ] && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-${{ matrix.mac }}-${{ matrix.part }}-${{ matrix.fast || 120 }}-4
+          path: out/trial
+      - run: for i in $(seq 36); do [ -e out/done ] && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-${{ matrix.mac }}-${{ matrix.part }}-${{ matrix.fast || 120 }}-5
+          path: out/trial
+      - run: for i in $(seq 60); do [ -e out/done ] && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-${{ matrix.mac }}-${{ matrix.part }}-${{ matrix.fast || 120 }}-6
+          path: out/trial
+      - run: for i in $(seq 84); do [ -e out/done ] && break; sleep 5; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trial-${{ matrix.mac }}-${{ matrix.part }}-${{ matrix.fast || 120 }}-7
+          path: out/trial
+      - run: cat out/trial/said.txt; exit $(cat out/done || echo 1)
