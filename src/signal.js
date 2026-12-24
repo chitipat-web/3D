@@ -84,7 +84,7 @@ export function signalParts(corners) {
   }
   const cupG = new THREE.BufferGeometry();
   cupG.setAttribute('position', new THREE.Float32BufferAttribute(cupPos, 3));
-  cupG.setAttribute('color', new THREE.Float32BufferAttribute(cupPos.map((_, i) => [0.46, 0.45, 0.44][i % 3]), 3));
+  cupG.setAttribute('color', new THREE.Float32BufferAttribute(cupPos.map((_, i) => [0.86, 0.85, 0.84][i % 3]), 3));
   cupG.setIndex(cupIdx);
   cupG.computeVertexNormals();
 
@@ -116,7 +116,7 @@ export function signalParts(corners) {
     return [cup.x + d[0] * best, cup.y + d[1] * best];
   };
   const angles = cut.map((p) => Math.atan2(p[1] - cup.y, p[0] - cup.x)).sort((x, y) => x - y);
-  const FACETS = [1, 0.55, 0.95, 1, 0.3, 1, 0.8, 1, 0.45, 0.9];
+  const FACETS = [1, 0.7, 0.95, 1, 0.5, 1, 0.85, 1, 0.6, 0.95];
   let fi = 0;
   angles.forEach((e0, i) => {
     const e1 = i + 1 < angles.length ? angles[i + 1] : angles[0] + Math.PI * 2;

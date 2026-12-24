@@ -1119,7 +1119,7 @@ $('#save-png').addEventListener('click', () => {
     link.hidden = false;
     link.addEventListener('click', async (e) => {
       e.preventDefault();
-      say('กำลังโหลดโมเดล AR (38 MB)…');
+      say('กำลังโหลดโมเดล AR (45 MB)…');
       if (!(await phoneApp.ar())) say('โหลดโมเดล AR ไม่ได้ ต้องต่อเน็ตก่อน');
     });
     return;

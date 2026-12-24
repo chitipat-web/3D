@@ -251,7 +251,7 @@ try {
     let bytes;
     bike.updateMatrixWorld(true);
     const { slimDown } = await import('./simplify.js');
-    window.__slim = await slimDown(bike, { error: q.get('export') === 'usdz' ? 0.0002 : 0.0001 });
+    window.__slim = await slimDown(bike, { error: q.get('export') === 'usdz' ? 0.0004 : 0.00015 });
     bike.userData = { model: 'Kawasaki Ninja ZX-6R 2019' }; // the materials and texture painters stay out of the file
     if (q.get('export') === 'usdz') {
       const { USDZExporter } = await import('three/addons/exporters/USDZExporter.js');

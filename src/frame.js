@@ -415,8 +415,8 @@ export function chainLinks(shift = 0, fine = false) {
     kinds = [0.0061, 0.0056].map((r) => {
       const out = [];
       for (const s of [1, -1]) {
-        for (let i = 0; i <= 8; i++) {
-          const a = s * (-1.05 + (2.1 * i) / 8);
+        for (let i = 0; i <= 5; i++) {
+          const a = s * (-1.05 + (2.1 * i) / 5);
           out.push([s * (step / 2 + r * Math.cos(a)), s * r * Math.sin(a) * s]);
         }
         out.push([s * step * 0.17, s * r * 0.72], [-s * step * 0.17, s * r * 0.72]);
@@ -432,7 +432,7 @@ export function chainLinks(shift = 0, fine = false) {
       if (fine) {
         const z = CHAIN_Z + s * (outer ? 0.0095 : 0.0074);
         plates.push(kinds[outer ? 0 : 1].clone().rotateZ(ang).translate(p.x, p.y, z));
-        if (outer) for (const e of [-1, 1]) rollers.push(place(cyl(0.0027, 0.0027, 0.0012, 10), { r: [Math.PI / 2, 0, 0], p: [p.x + (e * dir.x * step) / 2, p.y + (e * dir.y * step) / 2, z + s * 0.0012] }));
+        if (outer) for (const e of [-1, 1]) rollers.push(place(cyl(0.0027, 0.0027, 0.0012, 8), { r: [Math.PI / 2, 0, 0], p: [p.x + (e * dir.x * step) / 2, p.y + (e * dir.y * step) / 2, z + s * 0.0012] }));
         continue;
       }
       const g = new THREE.BoxGeometry(step * 1.22, outer ? 0.0118 : 0.011, 0.0016);

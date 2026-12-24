@@ -252,7 +252,7 @@ export function createMaterials() {
     hood: std({ color: '#524e50', roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide }),
     grille: std({ color: '#ffffff', map: grilleTexture(), roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }),
     lampCut: std({ color: '#f2f5fa', roughness: 0.12, metalness: 0.85, emissive: '#e6efff', emissiveIntensity: 0.12, vertexColors: true, envMapIntensity: 1.7, side: THREE.DoubleSide }),
-    signalCut: std({ color: '#f2f5fa', roughness: 0.14, metalness: 0.85, vertexColors: true, side: THREE.DoubleSide }),
+    signalCut: std({ color: '#f6f7fa', roughness: 0.2, metalness: 0.7, envMapIntensity: 1.7, vertexColors: true, side: THREE.DoubleSide }),
     lampWall: std({ color: '#5d6166', roughness: 0.18, metalness: 0.95, side: THREE.DoubleSide }),
     mirrorShell: std({ color: '#474241', roughness: 0.46, metalness: 0.12 }),
     gaugeFrame: std({ color: '#8f9294', roughness: 0.3, metalness: 0.85, side: THREE.DoubleSide }),
