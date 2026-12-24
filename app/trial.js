@@ -25,7 +25,7 @@ if (await until('the bike', () => $('html.ready'))) {
   await w(2500);
   console.log('STEP studio');
   await w(5000 * slow);
-  $('#pick-course').click();
+  if (V.ride.track.course.id !== 'straight') $('#pick-course').click(); // chosen already, if the app had to start again
   ok(V.ride.track.course.id === 'straight', 'the circuit with the long straight: ' + $('#home-about').textContent);
   $('#ride-start').click();
   const watch = setInterval(() => V.ride.active ? clearInterval(watch) : console.log('     made ready: ' + $('#ride-load').style.getPropertyValue('--done') + ', ' + V.renderer.info.programs.length + ' shaders'), 10000);
