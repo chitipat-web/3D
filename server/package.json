@@ -1,0 +1,14 @@
+{
+  "name": "zx6r-online",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Rooms for racing with friends and a board of lap times, for the Ninja ZX-6R game",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

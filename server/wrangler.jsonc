@@ -1,0 +1,16 @@
+{
+  // The server for racing with friends: rooms (up to six riders each) and the
+  // shared board of lap times. Runs on the free plan of Cloudflare Workers.
+  "name": "zx6r-online",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "RoomServer" },
+      { "name": "BOARD", "class_name": "BoardServer" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomServer", "BoardServer"] }]
+}
