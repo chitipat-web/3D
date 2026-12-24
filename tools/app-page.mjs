@@ -27,6 +27,19 @@ export async function buildPage(page) {
   // a phone that never updated its WebView: no "inset" before Chrome 87
   const css = html.match(/<style>([\s\S]*?)<\/style>/);
   if (/:(is|where|has)\(/.test(css[1])) throw new Error('an old WebView leaves out a whole rule for ":is(", ":where(" or ":has("');
+  // more than eight stops are drawn another way, which the simulated phones with Android 14 and 16 do not survive
+  for (const { index } of css[1].matchAll(/-gradient\(/g)) {
+    let inside = '';
+    for (let i = css[1].indexOf('(', index) + 1, depth = 1; ; i++) {
+      depth += css[1][i] === '(' ? 1 : css[1][i] === ')' ? -1 : 0;
+      if (!depth) break;
+      if (depth === 1) inside += css[1][i]; // of "rgba(1, 2, 3)" only "rgba)" is left
+    }
+    const parts = inside.split(',').map((part) => part.trim().split(/\s+/));
+    if (/deg$|^to$/.test(parts[0][0]) || parts[0].includes('at')) parts.shift();
+    const stops = parts.reduce((n, part) => n + Math.max(1, part.length - 1), 0); // a colour with two places counts twice
+    if (stops > 8) throw new Error(stops + ' colour stops in one gradient: ' + css[1].slice(index, index + 90));
+  }
   const old = await transform(css[1], { loader: 'css', target: 'chrome80', minify: true });
   html = html.replace(css[0], () => `<style>${old.code}</style>`);
   // holding the throttle is not selecting text
