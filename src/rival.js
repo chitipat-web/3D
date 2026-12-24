@@ -688,3 +688,33 @@ export class Shadows {
     this.black.dispose();
   }
 }
+
+// Names that would lie on top of each other: the farther one goes above the nearer one.
+const eye = new THREE.Vector3();
+export function apart(bikes, camera, dt) {
+  const kept = [];
+  const seen = bikes.filter((b) => b.seen && b.tag.visible).sort((a, b) => a.far - b.far);
+  for (const b of seen) {
+    const { tag } = b;
+    eye.copy(b.group.position);
+    eye.y += tag.position.y;
+    eye.applyMatrix4(camera.matrixWorldInverse);
+    const deep = -eye.z;
+    if (deep < 1) continue;
+    const x = eye.x / deep;
+    const w = tag.scale.x / 2 / deep;
+    const h = tag.scale.y / 2 / deep;
+    const low = eye.y / deep;
+    let y = low;
+    let over = 0;
+    for (const k of kept) if (Math.abs(x - k.x) < w + k.w && Math.abs(y - k.y) < h + k.h) (y = k.y + k.h + h * 1.12), over++;
+    if (over > 2) { // three names in a pile are enough
+      tag.visible = false;
+      continue;
+    }
+    kept.push({ x, y, w, h });
+    kept.sort((a, c) => a.y - c.y);
+    b.lift = (b.lift || 0) + ((y - low) * deep - (b.lift || 0)) * (1 - Math.exp(-dt * 6));
+    tag.position.y += b.lift;
+  }
+}

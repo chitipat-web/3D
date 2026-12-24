@@ -89,8 +89,11 @@ await wait(200);
 ok(!a.room.riders[1].away, 'and the rider is still there');
 await wait(Math.max(0, a.room.at - Date.now()) + 300);
 a.send({ t: 'lap', run, n: 1, ms: 200, best: 200 });
-b3.send({ t: 'out' });
-c.send({ t: 'out' });
+b3.send({ t: 'out', run: run - 1 }); // of a race before: does not count
+await wait(100);
+ok(!a.room.riders[1].out, 'leaving an earlier race says nothing about this one');
+b3.send({ t: 'out', run });
+c.send({ t: 'out', run });
 ok(await a.until((p) => p.room.phase === 'end' && p.room.riders[0].ms > 0 && p.room.riders[1].out), 'the result');
 c.send({ t: 'bye' });
 ok((await c.until((p) => p.closed)) && (await a.until((p) => p.room.riders.length === 2)), 'one leaves');

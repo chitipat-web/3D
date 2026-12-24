@@ -3,7 +3,7 @@
 // on the server (server/) keeps the clock that everybody shares.
 import * as THREE from 'three';
 import { GONE, EVERY, Follow, Mileage, pack, smoothS, standing, stateOf, unpack } from './net-move.js';
-import { Rival, Shadows, drop, modelOf } from './rival.js';
+import { Rival, Shadows, apart, drop, modelOf } from './rival.js';
 
 const $ = (sel) => document.querySelector(sel);
 const { clamp } = THREE.MathUtils;
@@ -247,7 +247,9 @@ export class Race {
         dot.setAttribute('cy', r.bike.group.position.z.toFixed(0));
       }
     }
-    this.shadows.update(this.rivals.map((r) => r.bike), (x, z) => ride.casts.at(x, z), world.ground);
+    const bikes = this.rivals.map((r) => r.bike);
+    apart(bikes, camera, dt);
+    this.shadows.update(bikes, (x, z) => ride.casts.at(x, z), world.ground);
   }
 
   // over the line for the last time: the bike rolls on by itself
