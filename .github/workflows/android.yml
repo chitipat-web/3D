@@ -66,14 +66,17 @@ jobs:
           adb uninstall io.github.chitipatweb.zx6r
           adb install app/zx6r-2019.apk
           adb shell am start -W -n io.github.chitipatweb.zx6r/.MainActivity
-          for i in $(seq 24); do # until the bike is drawn: without it the picture is a small file
+          green=0
+          for i in $(seq 24); do # until the green bike is drawn: the loading screen has less than 1% of green
             sleep 10
-            adb exec-out screencap -p > out/trial/signed.png
-            [ "$(stat -c %s out/trial/signed.png)" -gt 200000 ] && break
+            adb exec-out screencap > screen.raw
+            green=$(python3 -c "d = open('screen.raw', 'rb').read()[16:]; n = range(0, len(d) - 3, 388); print(sum(d[i + 1] > 90 and d[i + 1] > d[i] + 40 and d[i + 1] > d[i + 2] + 40 for i in n) * 100 // max(1, len(n)))")
+            [ "$green" -ge 5 ] && break
           done
-          ls -l out/trial/signed.png
+          adb exec-out screencap -p > out/trial/signed.png
+          echo "$green% of the picture is green"
           adb shell pidof io.github.chitipatweb.zx6r
-          [ "$(stat -c %s out/trial/signed.png)" -gt 200000 ]
+          [ "$green" -ge 5 ]
       - name: Is the phone still there
         if: always()
         run: pgrep -a qemu | cut -c1-120 || echo 'the emulator ended by itself'; tail -20 emulator.log; free -m; sudo dmesg | tail -15
