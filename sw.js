@@ -21,7 +21,7 @@ const FILES = {
  "src/castings.js": "7753a8b909812bd6a3f0",
  "src/chassis.js": "1af3120a6e62279971a1",
  "src/clip-panel.js": "aa8e0544022c48592eea",
- "src/clip.js": "1301d91bf0d946a8f81f",
+ "src/clip.js": "3f15504e13448162012f",
  "src/cockpit.js": "fba08e1ec3d3a14aaf93",
  "src/controls.js": "5615c1694d80156f4ccb",
  "src/cowl.js": "6ca6e58aa593cc137873",

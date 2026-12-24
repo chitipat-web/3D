@@ -72,7 +72,9 @@ async function works(config, patience) {
   return false;
 }
 
-const found = {}; // what worked here, so that it is tried once
+let found = {}; // what worked here, so that it is tried once
+const stopped = new Set(); // what worked when tried, but stopped halfway through a film
+const called = (c) => `${c.codec} ${c.width}x${c.height}@${c.framerate} ${c.latencyMode}`;
 export async function findWay({ tall, light, quick = false }) {
   const key = `${tall}|${light}|${quick}`;
   if (found[key]) return found[key];
@@ -86,7 +88,7 @@ export async function findWay({ tall, light, quick = false }) {
         ...(vp ? {} : { avc: { format: 'avc' } }),
       };
       // nothing smaller to turn to: there a slow phone gets its time
-      if (await works(config, side === 720 && fps === 30 ? 9000 : 3000)) return (found[key] = config);
+      if (!stopped.has(called(config)) && await works(config, side === 720 && fps === 30 ? 9000 : 3000)) return (found[key] = config);
     }
   }
   return null;
@@ -246,7 +248,20 @@ export class ClipMaker {
 
   // Films `seconds` of video from where the replay stands, or from one time on
   // the film to another. Gives a File, or null if it was cancelled.
-  async make({ seconds = 20, tall = false, labels = true, quick = false, from = null, to = null }) {
+  async make(how) {
+    for (;;) {
+      try {
+        return await this.#film(how);
+      } catch (e) {
+        if (!e.way || stopped.size > 5) throw e;
+        console.info(`video: ${called(e.way)} stopped: ${e.message}, once more another way`);
+        stopped.add(called(e.way));
+        found = {};
+      }
+    }
+  }
+
+  async #film({ seconds = 20, tall = false, labels = true, quick = false, from = null, to = null }) {
     const { ride } = this;
     const run = (this.run = {}); // cancelled as soon as another takes its place
     this.done = 0;
@@ -264,8 +279,9 @@ export class ClipMaker {
         output(chunk, meta) {
           if (meta?.decoderConfig) run.how ??= meta.decoderConfig;
           run.chunks.push([bytes(chunk), chunk.timestamp, chunk.type === 'key']);
+          run.moved = performance.now();
         },
-        error: (e) => run.fail?.(e),
+        error: (e) => run.fail?.(Object.assign(new Error(`${e.name} ${e.message}`), { way })),
       });
       run.encoder.configure(seconds > 60 ? { ...way, bitrate: way.bitrate * 0.75 } : way); // a long one stays small enough to send
       const filmed = new Promise((good, fail) => Object.assign(run, { good, fail }));
@@ -276,10 +292,10 @@ export class ClipMaker {
         this.#end(run);
       }
       if (run !== this.run) return null;
-      await within(run.encoder.flush(), 20000);
+      await within(run.encoder.flush(), 20000).catch((e) => { throw Object.assign(new Error(e.message), { way }); });
       this.state = 'sound';
       const time = run.n / way.framerate;
-      const sound = await packSound(await take.finish(), Math.round(time * 48000));
+      const sound = await packSound(await within(take.finish(), 20000 + time * 1000), Math.round(time * 48000));
       if (run !== this.run) return null;
       const { how } = run;
       const file = new Mp4({ codec: way.codec, width: way.width, height: way.height, description: new Uint8Array(how.description?.buffer ?? how.description ?? 0, how.description?.byteOffset ?? 0, how.description?.byteLength ?? 0), colorSpace: how.colorSpace }, sound);
@@ -318,7 +334,7 @@ export class ClipMaker {
     engine.drive = { rpm: 0, load: 0, speed: 0, cut: true, off: true }; // hushed meanwhile
     ride.engine = run.take;
     stage.size(run.way.width, run.way.height);
-    run.began = performance.now();
+    run.began = run.moved = run.called = performance.now();
     this.state = 'filming';
   }
 
@@ -341,7 +357,13 @@ export class ClipMaker {
     const since = performance.now();
     try {
       do {
-        if (encoder.encodeQueueSize > 4) return; // let it catch up
+        if (encoder.encodeQueueSize > 4) { // let it catch up, but not for ever
+          if (since - run.called > 1000) run.moved = since; // the page was away
+          run.called = since;
+          if (since - run.moved > 10000) run.fail(Object.assign(new Error(`nothing for 10 s after ${run.chunks.length} of ${run.n} pictures`), { way }));
+          return;
+        }
+        run.called = run.moved = since;
         ride.update(dt);
         take.update(dt);
         stage.ears(take);

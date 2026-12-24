@@ -71,6 +71,7 @@ if (await until('the bike', () => $('html.ready'))) {
       clip.choice.seconds = raw ? 0.5 : 1;
       const t = Date.now();
       $('#clip-go').click();
+      const tell = setInterval(() => { const { state, run } = clip.maker; if (clip.step === 'run') console.log('     video: ' + (state || 'nothing') + ', drawn ' + run?.n + ' of ' + run?.total + ', packed ' + run?.chunks?.length + ', waiting ' + run?.encoder?.encodeQueueSize + ', ' + (run?.way ? run.way.codec + ' ' + run.way.latencyMode : '')); else clearInterval(tell); }, 5000);
       if (!raw) until('the first picture of the video', () => clip.maker.run?.n > 0 || clip.step !== 'run', 60000).then(() => console.log('STEP film'));
       if (!(await until('the video', () => clip.step !== 'run', 180000))) { clip.close(); break; }
       const { file } = clip;
