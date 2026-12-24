@@ -8,7 +8,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildZX6R, setLivery } from './zx6r.js';
+import { buildZX6R, LIVERIES, setLivery } from './zx6r.js';
 import { Nooks, showNooks } from './nooks.js';
 import { createEnvironment, addStudioLights, createFloor, loadStudioHDR, STUDIO_HDR } from './studio.js';
 import { Garage } from './garage.js';
@@ -23,7 +23,7 @@ import { Pace, ladder } from './ride-pace.js';
 import { Beat, canvases, canHandOver, chosen, choose } from './beat.js';
 import { ClipPanel } from './clip-panel.js';
 import { Rider } from './rider.js';
-import { Kit, ITEMS, SETS, ANOD, WHEELS } from './accessories.js';
+import { Kit, ITEMS, GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
 import { PICTURE, startAgain } from './lost.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
@@ -93,7 +93,12 @@ let hall = reducedMotion ? 1 : 0; // how far the lamps have come on
 let hallFrom = 0;
 
 // ---------------------------------------------------------------- model
-const bike = buildZX6R({ livery: 'krt' });
+const COLOUR = 'zx6r-colour'; // key of the saved livery
+let currentLivery = 'krt';
+try {
+  if (LIVERIES[localStorage.getItem(COLOUR)]) currentLivery = localStorage.getItem(COLOUR);
+} catch {} // storage can be blocked
+const bike = buildZX6R({ livery: currentLivery });
 bike.traverse((o) => {
   if (o.isMesh) {
     o.castShadow = !o.material.transparent && o.name !== 'GaugeNeedle';
@@ -111,7 +116,6 @@ const nooks = new Nooks(renderer, bike, {
   skip: (o) => !!rider && o === rider.group,
 });
 nooks.prepare();
-let currentLivery = 'krt';
 
 // re-draw the livery once its lettering fonts (bundled copies) have loaded
 loadLiveryFonts()
@@ -119,6 +123,7 @@ loadLiveryFonts()
   .then(() => (document.fonts && document.fonts.load ? Promise.all(LIVERY_FONTS.map((f) => document.fonts.load(f).catch(() => null))) : null))
   .then(() => {
     setLivery(bike, currentLivery);
+    kit.repaint();
     garage.words();
   })
   .catch(() => {});
@@ -138,6 +143,7 @@ function setLights(on) {
   M.lampCut.emissiveIntensity = on ? (night ? 1.3 : 0.3) : 0;
   beam.intensity = on ? 10 : 0;
   $('#toggle-lights').setAttribute('aria-pressed', String(on));
+  kit.lights();
 }
 
 let nooksFrom = 0; // since when the shade shows
@@ -728,11 +734,19 @@ $$('[data-livery]').forEach((b) =>
   b.addEventListener('click', () => {
     currentLivery = b.dataset.livery;
     const L = setLivery(bike, currentLivery);
+    kit.repaint();
     if (rider) rider.setLivery(currentLivery);
-    setPressed('[data-livery]', b);
-    $('#livery-name').textContent = L.colors;
+    showLivery(L);
+    try {
+      localStorage.setItem(COLOUR, currentLivery);
+    } catch {}
   })
 );
+function showLivery(L) {
+  setPressed('[data-livery]', $(`[data-livery="${L.id}"]`));
+  $('#livery-name').textContent = L.colors;
+}
+showLivery(LIVERIES[currentLivery]);
 $$('[data-view]').forEach((b) => b.addEventListener('click', () => goTo(b.dataset.view)));
 
 // ---------------------------------------------------------------- accessories
@@ -773,19 +787,33 @@ function showKit() {
   $$('[data-kit]').forEach((b) => b.setAttribute('aria-pressed', String(kit.on.has(b.dataset.kit))));
   $$('[data-anod]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.anod === kit.color)));
   $$('[data-wheel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wheel === kit.wheel)));
-  engine.open = kit.on.has('exhaust');
+  engine.open = kit.on.has('shorty') ? 1.3 : kit.on.has('fullsys') ? 1.15 : kit.on.has('exhaust') ? 1 : 0;
+  for (const b of $$('[data-group]')) {
+    const n = ITEMS.filter((q) => q.group === b.dataset.group && kit.on.has(q.id)).length;
+    b.querySelector('small').textContent = n || '';
+  }
+  showGroup();
+  kit.lights();
   garage.notice(bike); // new parts, too
   nooks.again();
   showFigures();
   home?.show();
   if (explodeK) applyExplode(explodeK);
 }
+// one kind of accessory at a time
+let kitGroup = 'exhaust';
+function showGroup(group = kitGroup) {
+  kitGroup = group;
+  $$('[data-group]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.group === group)));
+  for (const q of ITEMS) $('#kit-' + q.id).hidden = q.group !== group;
+  $('#kit-number').hidden = group !== 'body' || !kit.on.has('numbers');
+}
 function fitKit(ids, colors, keep = true) {
   kit.set(ids, colors);
   showKit();
   if (!keep) return;
   try {
-    localStorage.setItem(KIT, JSON.stringify({ on: [...kit.on], color: kit.color, wheel: kit.wheel }));
+    localStorage.setItem(KIT, JSON.stringify({ on: [...kit.on], color: kit.color, wheel: kit.wheel, number: kit.number }));
   } catch {} // storage can be blocked
 }
 // glide to a close view of a part
@@ -801,6 +829,18 @@ function lookAt([d, t, dist]) {
 }
 {
   const note = $('#kit-note');
+  for (const [id, name] of Object.entries(GROUPS)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.group = id;
+    b.append(name, document.createElement('small'));
+    b.addEventListener('click', () => {
+      showGroup(id);
+      $('#kit-items').scrollLeft = 0;
+      b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reducedMotion ? 'auto' : 'smooth' });
+    });
+    $('#kit-groups').append(b);
+  }
   for (const item of ITEMS) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -816,6 +856,13 @@ function lookAt([d, t, dist]) {
     });
     $('#kit-items').append(b);
   }
+  $('#kit-items').append($('#kit-number'));
+  const no = $('#kit-number input');
+  no.addEventListener('input', () => {
+    no.value = no.value.replace(/[^0-9]/g, '').slice(0, 3);
+    if (no.value) fitKit([...kit.on], { number: no.value });
+  });
+  no.addEventListener('blur', () => (no.value = kit.number));
   $$('[data-set]').forEach((b) => b.addEventListener('click', () => {
     const s = SETS[b.dataset.set];
     if (s) fitKit(s.on, { color: s.color, wheel: s.wheel });
@@ -835,15 +882,16 @@ function lookAt([d, t, dist]) {
     b.append(dot);
     b.addEventListener('click', () => {
       fitKit([...kit.on], { [field]: id });
-      if (key === 'anod' && !['levers', 'sliders', 'damper', 'screen', 'chain'].some((q) => kit.on.has(q))) note.textContent = 'สีนี้ใช้กับก้านเบรก กันล้ม กันสะบัด น็อตชิลด์ และสเตอร์ ลองใส่ชิ้นเหล่านั้นดู';
+      if (key === 'anod' && !kit.coloured()) note.textContent = 'สีนี้ใช้กับชิ้นอะโนไดซ์ เช่น ก้านเบรก แผงคอ กันล้ม ลองใส่ชิ้นเหล่านั้นดู';
     });
     $(sel).append(b);
   }
   // what was fitted last time
   try {
     const s = JSON.parse(localStorage.getItem(KIT));
-    if (s && Array.isArray(s.on)) fitKit(s.on, { color: s.color, wheel: s.wheel }, false);
+    if (s && Array.isArray(s.on)) fitKit(s.on, { color: s.color, wheel: s.wheel, number: s.number }, false);
   } catch {}
+  no.value = kit.number;
   showKit();
 }
 // dock tabs

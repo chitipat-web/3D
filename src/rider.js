@@ -16,6 +16,11 @@ const Z = v3(0, 0, 1);
 const PALETTE = {
   krt: { base: '#17191b', dark: '#0e0f10', main: '#57c21a', light: '#e9ebe8', grey: '#4b5054', text: '#f2f4f0' },
   gray: { base: '#17191b', dark: '#0e0f10', main: '#a9afb3', light: '#eceeee', grey: '#4b5054', text: '#f2f4f0' },
+  green27: { base: '#17191b', dark: '#0e0f10', main: '#57c21a', light: '#e9ebe8', grey: '#1c4f9c', text: '#f2f4f0' },
+  silver27: { base: '#17191b', dark: '#0e0f10', main: '#1f63bd', light: '#d9dcdf', grey: '#75797d', text: '#f2f4f0' },
+  blue27: { base: '#17191b', dark: '#0e0f10', main: '#a81d25', light: '#dfe2e6', grey: '#3f4d69', text: '#f2f4f0' },
+  black27: { base: '#17191b', dark: '#0e0f10', main: '#55585c', light: '#b9bcc0', grey: '#2e3033', text: '#d5d8da' },
+  gray26: { base: '#17191b', dark: '#0e0f10', main: '#57c21a', light: '#c3c6c9', grey: '#6a6d70', text: '#f2f4f0' },
 };
 
 // ---------------------------------------------------------------- suit shape

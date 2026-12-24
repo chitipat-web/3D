@@ -88,12 +88,12 @@ export function carrierShape({ rHub, rRing, rOut, rBob, lug = 0.0095, tabs, arm 
 }
 
 // forged or cast plate: the rounded edge stays inside the outline
-const forge = (shp, depth, b, seg = 3) => {
+export const forge = (shp, depth, b, seg = 3) => {
   const g = new THREE.ExtrudeGeometry(shp, { depth: depth - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: seg, curveSegments: 10 });
   return g.translate(0, 0, b);
 };
 
-const DISC_Z = 0.068;
+export const DISC_Z = 0.068;
 
 // discs, carriers and bobbins of the front wheel (wheel frame, axle at 0)
 export function frontDiscs(M, grp) {
@@ -133,14 +133,29 @@ export function frontDiscs(M, grp) {
 }
 
 // side-view pixels of the calibrated left studio photo -> bike x, y
-const px = (u, v) => [FA.x - (u - 243.5) / 571, FA.y - (v - 501) / 571];
+export const px = (u, v) => [FA.x - (u - 243.5) / 571, FA.y - (v - 501) / 571];
 // the same outline with its corners rounded off
-const smoothed = (pts) => {
+export const smoothed = (pts) => {
   let p = pts;
   for (let k = 0; k < 2; k++) p = p.flatMap((a, i) => { const b = p[(i + 1) % p.length]; return [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]]; });
   return p;
 };
-const poly = (pts) => shape(pts.map(([u, v]) => px(u, v)));
+export const poly = (pts) => shape(pts.map(([u, v]) => px(u, v)));
+
+// the way of one side's brake hose, from its caliper up to the lower clamp, and
+// of the wheel-speed sensor's lead beside it
+export function hoseRuns(s) {
+  const at = (x, y, z) => new THREE.Vector3(x, y, z);
+  const a = at(...px(345, 418), s * 0.106);
+  const b = forkAt(0.2).add(at(-0.075, 0.02, s * 0.112));
+  const c = forkAt(0.3).add(at(-0.062, 0, s * 0.1));
+  const d = forkAt(0.41).add(at(-0.045, 0, s * 0.085));
+  const j = at(0.004, 0.002, s * 0.011);
+  return {
+    line: [at(...px(331, 440), s * 0.1), a, b, c, d, steerAt(S_LOWER_CLAMP - 0.02).add(at(0.02, 0, s * 0.02))],
+    lead: [at(FA.x - 0.03, FA.y + 0.02, s * 0.118), at(...px(300, 455), s * 0.124), ...[a, b, c, d].map((q) => q.clone().add(j))],
+  };
+}
 
 export function buildFrontBrakes(M, textTexture) {
   const grp = new THREE.Group();
@@ -197,17 +212,9 @@ export function buildFrontBrakes(M, textTexture) {
   const hoses = [];
   const clips = [];
   for (const s of [-1, 1]) {
-    const start = new THREE.Vector3(...px(331, 440), s * 0.1);
-    const a = new THREE.Vector3(...px(345, 418), s * 0.106);
-    const b = forkAt(0.2).add(new THREE.Vector3(-0.075, 0.02, s * 0.112));
-    const c = forkAt(0.3).add(new THREE.Vector3(-0.062, 0, s * 0.1));
-    const d = forkAt(0.41).add(new THREE.Vector3(-0.045, 0, s * 0.085));
-    const end = steerAt(S_LOWER_CLAMP - 0.02).add(new THREE.Vector3(0.02, 0, s * 0.02));
-    hoses.push(tube([start, a, b, c, d, end], 0.0046, 48, 8));
-    // speed-sensor lead beside it
-    const j = new THREE.Vector3(0.004, 0.002, s * 0.011);
-    hoses.push(tube([new THREE.Vector3(FA.x - 0.03, FA.y + 0.02, s * 0.118), new THREE.Vector3(...px(300, 455), s * 0.124), a.clone().add(j), b.clone().add(j), c.clone().add(j), d.clone().add(j)], 0.0026, 40, 6));
-    for (const q of [b, c]) clips.push(place(rbox(0.012, 0.007, 0.02, 0.002), { p: [q.x, q.y, q.z + s * 0.004], r: [0, 0, -0.4] }));
+    const { line, lead } = hoseRuns(s);
+    hoses.push(tube(line, 0.0046, 48, 8), tube(lead, 0.0026, 40, 6));
+    for (const q of [line[2], line[3]]) clips.push(place(rbox(0.012, 0.007, 0.02, 0.002), { p: [q.x, q.y, q.z + s * 0.004], r: [0, 0, -0.4] }));
   }
   grp.add(mesh(merge(hoses), M.rubber, 'BrakeHoses'));
   grp.add(mesh(merge(clips), M.plastic, 'HoseClips'));

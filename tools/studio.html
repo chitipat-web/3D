@@ -84,6 +84,11 @@ try {
   if (q.get('naked') === '1') bike.traverse((o) => { if (o.name === 'Bodywork') o.visible = false; });
   bike.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   scene.add(bike);
+  // kit=exhaust,levers... fits accessories (kitcol, kitwheel: their colours)
+  if (q.get('kit')) {
+    const { Kit } = await import('../src/accessories.js');
+    new Kit(bike).set(q.get('kit').split(','), { color: q.get('kitcol') || 'gold', wheel: q.get('kitwheel') || 'stock' });
+  }
   // the shade in the nooks (nooks=0 leaves it out)
   if (q.get('nooks') !== '0' && !q.get('export')) {
     const { Nooks, showNooks } = await import('../src/nooks.js');
@@ -173,10 +178,11 @@ try {
     detailRear: { p: [-1.2, 0.8, 1.6], t: [-0.55, 0.5, 0], fov: 30 },
     cockpit: { p: [-0.6, 1.55, 0.25], t: [0.5, 0.85, 0], fov: 40 },
   };
-  if (q.get('cam')) {
-    const v = q.get('cam').split(',').map(Number);
-    views.custom = { p: v.slice(0, 3), t: v.slice(3, 6), fov: v[6] || 30 };
-  }
+  // cam=px,py,pz,tx,ty,tz,fov, several of them with ; between: custom, custom2...
+  (q.get('cam') || '').split(';').filter(Boolean).forEach((c, i) => {
+    const v = c.split(',').map(Number);
+    views[`custom${i ? i + 1 : ''}`] = { p: v.slice(0, 3), t: v.slice(3, 6), fov: v[6] || 30 };
+  });
   if (q.get('camE')) {
     // explicit camera from a solved photo match: px,py,pz,rx,ry,rz,fov (Euler YXZ)
     const v = q.get('camE').split(',').map(Number);

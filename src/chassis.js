@@ -16,7 +16,7 @@ const mesh = (g, m, name) => {
 // Tyre: a profile, and one grey picture of its surface that serves for both
 // colour and height: grooves dark, moulded lettering a little brighter.
 // ---------------------------------------------------------------------------
-const TYRE = {
+export const TYRE = {
   front: { R: R_FRONT, rho: 0.0664, phi: 60.8 * DEG, pitches: 12, sw: [[0.2165, 0.0415], [0.227, 0.0435], [0.2306, 0.0472], [0.2318, 0.0522], [0.2345, 0.0562], [0.2395, 0.0592], [0.249, 0.06], [0.258, 0.0595]] },
   rear: { R: R_REAR, rho: 0.104, phi: 56.8 * DEG, pitches: 13, sw: [[0.2165, 0.067], [0.227, 0.069], [0.2306, 0.0728], [0.2318, 0.0785], [0.2345, 0.084], [0.2405, 0.0878], [0.25, 0.09], [0.259, 0.0895]] },
 };
@@ -30,13 +30,15 @@ function tyreProfile({ R, rho, phi, sw }) {
   sw.slice().reverse().forEach(([r, z]) => prof.push([r, z]));
   return prof;
 }
-function tyrePicture(T) {
+// slick: no grooves, only the dots that show the wear; ink: the colour of the
+// lettering (the colours are then in the picture, not in the material)
+export function tyrePicture(T, { slick = false, ink = null, heights = !ink } = {}) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 2048; // half way round the tyre: it shows twice
   c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = '#dcdcdc';
+  g.fillStyle = heights ? '#dcdcdc' : '#36322f';
   g.fillRect(0, 0, c.width, c.height);
   const last = T.sw.length * 2 + ARC;
   const row = (i) => (i / last) * c.height;
@@ -68,7 +70,15 @@ function tyrePicture(T) {
     for (const side of [-1, 1]) {
       const x0 = (k + (side < 0 ? 0.5 : 0)) * p * along;
       const at = (l) => l.map(([x, w]) => [x * p, w * half]);
-      g.fillStyle = '#1d1d1d';
+      g.fillStyle = heights ? '#1d1d1d' : '#080707';
+      if (slick) {
+        for (const w of [0.16, 0.55, 0.84]) {
+          g.beginPath();
+          g.ellipse(x0 + w * p * along, across(side * w * half), 5, 3.4, 0, 0, 7);
+          g.fill();
+        }
+        continue;
+      }
       cut(x0, side, at([[0, 0.05], [0.2, 0.3], [0.78, 0.48]]), 0.0042); // long, out of the middle
       cut(x0, side, at([[0.5, 0.5], [0.84, 0.66], [1, 0.92]]), 0.0036); // on to the shoulder
       cut(x0, side, at([[0.08, 0.58], [0.3, 0.7], [0.42, 0.88]]), 0.003); // short, between those
@@ -79,20 +89,21 @@ function tyrePicture(T) {
     g.fillStyle = tone;
     for (const y of [row(i), c.height - row(i)]) g.fillRect(0, y - h / 2, c.width, h);
   };
-  line(T.sw.length - 0.2, 2.5, '#a8a8a8');
-  for (const i of [3.7, 4.4]) line(i, 2, '#f6f6f6');
+  line(T.sw.length - 0.2, 2.5, heights ? '#a8a8a8' : '#2b2826');
+  for (const i of [3.7, 4.4]) line(i, 2, heights ? '#f6f6f6' : '#403b38');
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  const words = [[0.17, 'BRIDGESTONE', 30, 1], [0.43, 'BATTLAX', 30, 1], [0.63, T === TYRE.front ? '120/70ZR17 M/C (58W)' : '180/55ZR17 M/C (73W)', 13, 0.9], [0.83, 'HYPERSPORT', 19, 1]];
+  const words = slick ? [[0.13, 'SLICK', 34, 1.15], [0.3, T === TYRE.front ? '120/70R17 SOFT' : '200/60R17 SOFT', 15, 0.95], [0.46, 'RACING', 24, 1.1], [0.63, 'SLICK', 34, 1.15], [0.8, 'NOT FOR HIGHWAY USE', 13, 0.9], [0.96, 'RACING', 24, 1.1]] : [[0.17, 'BRIDGESTONE', 30, 1], [0.43, 'BATTLAX', 30, 1], [0.63, T === TYRE.front ? '120/70ZR17 M/C (58W)' : '180/55ZR17 M/C (73W)', 13, 0.9], [0.83, 'HYPERSPORT', 19, 1]];
   for (const flip of [1, -1]) {
     for (const [u, word, high, k] of words) {
       g.save();
       g.translate(u * c.width, flip > 0 ? row(5.85) : c.height - row(5.85));
       g.scale(flip * 1.25 * k, flip);
       g.font = `italic 900 ${high}px Arial, sans-serif`;
-      g.fillStyle = '#8d8d8d'; // the letters stand in their own small shade
+      const lit = high > 18; // the small print stays black
+      g.fillStyle = heights ? '#8d8d8d' : '#1c1a18'; // the letters stand in their own small shade
       g.fillText(word, 1.6, 1.6);
-      g.fillStyle = '#ffffff';
+      g.fillStyle = heights ? '#ffffff' : lit ? ink : '#4a4541';
       g.fillText(word, 0, 0);
       g.restore();
     }
@@ -222,7 +233,7 @@ export function buildWheel(M, front) {
   const tape = mesh(merge(stripeG), M.rimStripe, 'RimStripe');
   grp.add(tape);
   const tex636 = textTexture('636', { w: 256, h: 80, color: '#e4e3e0', font: 'italic 900 88px "Kanit", Arial, sans-serif' });
-  if (tex636) grp.add(mesh(merge(textG), new THREE.MeshStandardMaterial({ map: tex636, transparent: true, depthWrite: false, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }), 'RimTapeText'));
+  if (tex636) grp.add(mesh(merge(textG), (M.rimText ??= new THREE.MeshStandardMaterial({ map: tex636, transparent: true, depthWrite: false, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2, name: 'rimText' })), 'RimTapeText'));
 
   // --- axle stub
   grp.add(mesh(place(cyl(0.0125, 0.0125, front ? 0.244 : 0.31, 20), { r: [Math.PI / 2, 0, 0] }), M.chrome, 'Axle'));

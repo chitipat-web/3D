@@ -1,7 +1,9 @@
 // What each accessory does to the way the bike rides. Weight and power of the
-// slip-on follow the maker's figures for this model (2.8 kg lighter, +1.9 PS at
-// 9,000 rpm, +1.7 Nm at 7,500 rpm); forged wheels are 16-33% lighter than cast
-// ones. The rest are careful estimates, there is no published measurement.
+// exhausts follow makers' figures for this model: slip-on 2.8 kg lighter, +1.9
+// PS at 9,000 rpm, +1.7 Nm at 7,500 rpm; short can 3.6 kg lighter, +3.2 hp; full
+// titanium system about 8 kg lighter, +7.7 hp. Forged wheels are 16-33% lighter
+// than cast ones, carbon ones another 1.4 kg lighter. The rest are careful
+// estimates, there is no published measurement.
 // No page code in here, so it runs in node too (tools/check-tuning.mjs).
 import { RideSim, Track, STOCK, RIDER, STOP, torqueAt } from './ride-physics.js';
 
@@ -13,6 +15,9 @@ import { RideSim, Track, STOCK, RIDER, STOP, torqueAt } from './ride-physics.js'
 // turn     how much quicker the bike answers the bars, share
 // bite     how much quicker the brakes build up, share
 // damping  share of critical damping in the steering
+// grip     how much better the tyres hold, share
+// warm     C the tyres are warmer at the start (realistic mode)
+// nothing at all: it is there for the looks
 export const EFFECTS = {
   exhaust: { kg: -2.8, torque: [[4500, 0], [6000, 1.2], [7500, 1.7], [9000, 1.5], [11000, 1.3], [13500, 1], [16000, 0.8]] },
   tail: { kg: -0.6, cda: -0.005 },
@@ -26,6 +31,38 @@ export const EFFECTS = {
   pads: { kg: 0.2, turn: 0.04 },
   forged: { kg: -2.2, spin: -1.2, turn: 0.06 },
   chain: { kg: -0.9, spin: -0.3 },
+  shorty: { kg: -3.6, torque: [[4500, 0], [7000, 0.8], [9000, 1.4], [11000, 1.7], [13500, 1.7], [16000, 1.2]] },
+  fullsys: { kg: -8, torque: [[3500, 0], [6000, 2.4], [8000, 3], [10000, 3.6], [12000, 4.1], [13500, 4.1], [16000, 3]] },
+  carbonwheel: { kg: -3.6, spin: -2.1, turn: 0.09 },
+  slicks: { kg: -0.6, grip: 0.06 },
+  letters: {},
+  discs: { kg: -0.4, spin: -0.2, bite: 0.04 },
+  calipers: { kg: -0.5, bite: 0.08 },
+  lines: { kg: -0.1, bite: 0.06 },
+  ducts: { kg: 0.3, cda: 0.005 },
+  fork: { kg: -0.4, turn: 0.02, grip: 0.01 },
+  shock: { kg: -0.4, grip: 0.01 },
+  belly: { kg: 0.9, cda: -0.01 },
+  armcarbon: { kg: 0.25 },
+  numbers: {},
+  blockoffs: { kg: -0.9, cda: -0.02 },
+  leverguard: { kg: 0.2 },
+  grips: { kg: 0.05, turn: 0.01 },
+  yoke: { kg: -0.25 },
+  rearsets: { kg: -0.4, turn: 0.03 },
+  fuelcap: { kg: -0.15 },
+  barmirrors: { kg: -0.5, cda: -0.005 },
+  cases: { kg: 0.6 },
+  radguard: { kg: 0.3, cda: 0.003 },
+  smoketail: {},
+  yellow: {},
+  glow: { kg: 0.2 },
+  phone: { kg: 0.35, cda: 0.003 },
+  laptimer: { kg: 0.2 },
+  camera: { kg: 0.2, cda: 0.004 },
+  bag: { kg: 2.4 },
+  stands: {},
+  warmers: { warm: 22 },
 };
 
 const curve = (points, x) => {
@@ -38,8 +75,9 @@ const curve = (points, x) => {
   return points[points.length - 1][1];
 };
 
-// the same accessories always give the same name, in any order
-export const setupKey = (ids) => [...ids].filter((id) => EFFECTS[id]).sort().join('+');
+// the same accessories always give the same name, in any order; those without
+// an effect do not count
+export const setupKey = (ids) => [...ids].filter((id) => EFFECTS[id] && Object.keys(EFFECTS[id]).length).sort().join('+');
 
 // The bike with these accessories fitted, as RideSim wants it.
 export function tune(ids) {
@@ -55,6 +93,8 @@ export function tune(ids) {
     s.turn += e.turn || 0;
     s.bite += e.bite || 0;
     s.damping += e.damping || 0;
+    s.grip += e.grip || 0;
+    s.warm += e.warm || 0;
     if (e.torque) more.push(e.torque);
   }
   if (more.length) s.torque = (rpm) => (rpm > 16200 ? 0 : more.reduce((t, c) => t + curve(c, rpm), 0));
@@ -156,5 +196,8 @@ export function effectText(id) {
   if (e.turn) out.push(e.turn > 0 ? `พลิกรถไวขึ้น ${pc(e.turn)}` : `แฮนด์หนืดขึ้น ${pc(e.turn)}`);
   if (e.bite) out.push(`เบรกติดไวขึ้น ${pc(e.bite)}`);
   if (e.damping) out.push('แฮนด์แทบไม่สะบัด');
+  if (e.grip) out.push(`เกาะถนนขึ้น ${pc(e.grip)}`);
+  if (e.warm) out.push(`ยางอุ่นขึ้น ${e.warm} องศาตั้งแต่ออกตัว (โหมดสมจริง)`);
+  if (!out.length) out.push('แต่งสวยงาม ไม่มีผลต่อการขี่');
   return out.join(' ');
 }

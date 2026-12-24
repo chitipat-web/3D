@@ -5,6 +5,7 @@
 // with a front projection over FRONT_BOX. Coordinates below are the traced
 // positions of the 2019 KRT Edition graphics, in metres.
 import * as THREE from 'three';
+import { newSide, newTail } from './livery-new.js';
 
 export const SIDE_BOX = { X0: -1.02, X1: 1.0, Y0: 0.1, Y1: 1.11 };
 export const FRONT_BOX = { Z0: -0.26, Z1: 0.26, Y0: 0.66, Y1: 0.96 };
@@ -146,6 +147,13 @@ const LEFT_SIDE = [
 ];
 
 export function sideLivery(L, mirror = false) {
+  const fresh = newSide(L, mirror, canvas, SIDE_BOX);
+  if (fresh) {
+    const t = finish(fresh.map);
+    t.userData.coat = finish(fresh.coat);
+    t.userData.coat.colorSpace = THREE.NoColorSpace;
+    return t;
+  }
   const c = canvas(4096, 2048);
   if (!c) return null;
   const box = { X0: SIDE_BOX.X0, X1: SIDE_BOX.X1, Y0: SIDE_BOX.Y0, Y1: SIDE_BOX.Y1 };
@@ -186,6 +194,8 @@ export function sideLivery(L, mirror = false) {
 // the model name, and a yellow flash behind it.
 export const TAIL_DECAL = { len: 1.16, wid: 0.42 };
 export function tailDecal(L, mirror = false) {
+  const fresh = newTail(L, mirror, canvas, TAIL_DECAL);
+  if (fresh) return finish(fresh);
   const c = canvas(1024, 370);
   if (!c) return null;
   const g = c.getContext('2d');

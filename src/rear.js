@@ -76,8 +76,8 @@ export function buildTank(M) {
   const grp = new THREE.Group();
   grp.name = 'Tank';
   const [gr, gl] = splitByZ(g);
-  const tR = mesh(gr, M.primary, 'FuelTankRight');
-  const tL = mesh(gl, M.primary, 'FuelTankLeft');
+  const tR = mesh(gr, M.tank, 'FuelTankRight');
+  const tL = mesh(gl, M.tank, 'FuelTankLeft');
   grp.add(tR, tL);
   // "Kawasaki" wordmark along both shoulders
   for (const [s, m] of [[1, tR], [-1, tL]]) {

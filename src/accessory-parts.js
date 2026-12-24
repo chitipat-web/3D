@@ -11,13 +11,19 @@ import { FA, RA, SD, steerAt } from './layout.js';
 
 const { clamp, smoothstep } = THREE.MathUtils;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const both = (g) => [g, mirrorZ(g)];
+export const both = (g) => [g, mirrorZ(g)];
 const Y = V(0, 1, 0);
 // a part modelled round +Y with its foot at p, along n
-const stand = (g, p, n) => g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, n.clone().normalize())).translate(p.x, p.y, p.z);
-const lathe = (prof, seg = 40) => new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(Math.max(r, 1e-4), h)), seg);
+export const stand = (g, p, n) => g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y, n.clone().normalize())).translate(p.x, p.y, p.z);
+// A turned part. Its skin faces out when the outline runs up the outside; one
+// that starts at the top and comes down is taken the other way round.
+export const lathe = (prof, seg = 40) => {
+  const [a, b] = [prof[0], prof[prof.length - 1]];
+  const line = a[0] < b[0] && a[1] > b[1] ? [...prof].reverse() : prof;
+  return new THREE.LatheGeometry(line.map(([r, h]) => new THREE.Vector2(Math.max(r, 1e-4), h)), seg);
+};
 // face a closed loft away from a point (or towards it)
-function facing(g, from, outward = true) {
+export function facing(g, from, outward = true) {
   const p = g.attributes.position;
   const n = g.attributes.normal;
   let d = 0;
@@ -63,7 +69,7 @@ export function weaveRound(geometry, centre, r0, tile = 0.026) {
 // Fast repeated ray shots at the part of some meshes inside a box: the
 // triangles are kept as flat arrays with their centres and radii, so that
 // most are ruled out for a ray by one distance check.
-function shooter(meshes, [lo, hi]) {
+export function shooter(meshes, [lo, hi]) {
   const T = [];
   const [a, b, c] = [V(0, 0, 0), V(0, 0, 0), V(0, 0, 0)];
   for (const { geometry } of meshes) {
@@ -123,9 +129,9 @@ function shooter(meshes, [lo, hi]) {
 // end cap and strap, and a heat-coloured link pipe.
 const CAN = { A: V(-0.562, 0.406, 0), d: V(-0.88, 0.475, 0).normalize(), u: V(0.475, 0.88, 0).normalize(), z: 0.196 };
 const canAt = (s, a, z) => CAN.A.clone().addScaledVector(CAN.d, s).addScaledVector(CAN.u, a).setZ(CAN.z + z);
-const HEAT = [[0, '#66708c'], [0.34, '#5a6d99'], [0.45, '#6f659a'], [0.54, '#93707f'], [0.63, '#b08f66'], [0.74, '#aca08c'], [0.84, '#a49c93'], [0.885, '#a78f62'], [0.915, '#86699a'], [0.95, '#5470a4'], [1, '#6f7a90']];
+export const HEAT = [[0, '#66708c'], [0.34, '#5a6d99'], [0.45, '#6f659a'], [0.54, '#93707f'], [0.63, '#b08f66'], [0.74, '#aca08c'], [0.84, '#a49c93'], [0.885, '#a78f62'], [0.915, '#86699a'], [0.95, '#5470a4'], [1, '#6f7a90']];
 
-function heatTint(g, t) {
+export function heatTint(g, t) {
   const stops = HEAT.map(([k, c]) => [k, new THREE.Color(c)]);
   const p = g.attributes.position;
   const col = new Float32Array(p.count * 3);
@@ -200,7 +206,7 @@ export function exhaust(shield) {
   // hanger: a carbon strap round the can and a plate up to the stock bush
   const strap = band(0.098, 0.122, 1.03);
   const top = canAt(0.11, 0.0665, -0.012);
-  const plate = sweep([V(-0.61, 0.556, 0.176), V(-0.634, 0.532, 0.177), top.clone().add(V(0.002, 0.012, 0)), top.clone().addScaledVector(CAN.u, -0.002)], (t) => rrect(lerp(0.024, 0.02, t), 0.005, 0.002, 2), { steps: 14, up: V(1, 0, 0) });
+  const plate = flipGeometry(sweep([V(-0.61, 0.556, 0.176), V(-0.634, 0.532, 0.177), top.clone().add(V(0.002, 0.012, 0)), top.clone().addScaledVector(CAN.u, -0.002)], (t) => rrect(lerp(0.024, 0.02, t), 0.005, 0.002, 2), { steps: 14, up: V(1, 0, 0) }));
   const bolts = [stand(cyl(0.0052, 0.0056, 0.005, 6), top.clone().add(V(0.004, 0.008, 0.004)), V(0.3, 0.2, 1))];
 
   // link pipe from behind the heat shield, over it and into the can
@@ -210,7 +216,7 @@ export function exhaust(shield) {
   heatTint(pipe, (i) => pipe.attributes.uv.getX(i));
   // rubber seal where it comes out through the heat shield
   const seal = [];
-  {
+  if (shield) {
     const shoot = shooter([shield], [[-0.45, 0.15, 0.05], [-0.18, 0.4, 0.2]]);
     const p = pipe.attributes.position;
     const [RINGS, SEG] = [90, 28];
@@ -425,7 +431,7 @@ export function levers() {
   const w = [[0.0168, 0.2308], [0.0196, 0.2312], [0.0204, 0.2324]];
   for (let i = 0; i < 4; i++) w.push([0.0204, 0.238 + i * 0.0072], [0.0186, 0.2392 + i * 0.0072], [0.0186, 0.2416 + i * 0.0072], [0.0204, 0.2428 + i * 0.0072]);
   w.push([0.0204, 0.272], [0.0192, 0.279], [0.0168, 0.2822], [0.0102, 0.283], [0.0098, 0.2818], [0.0096, 0.2775], [0.0001, 0.2775]);
-  const cap = turned([[0.0001, 0.2805], [0.0044, 0.2805], [0.0062, 0.2796], [0.0064, 0.277]], 24);
+  const cap = turned([[0.0064, 0.277], [0.0062, 0.2796], [0.0044, 0.2805], [0.0001, 0.2805]], 24);
   return { root: merge(pick('root')), blade: merge(pick('blade')), knob: merge([...pick('knob'), ...both(turned(w, 48))]), steel: merge([...pick('steel'), ...both(cap)]), slots: merge(pick('slots')) };
 }
 

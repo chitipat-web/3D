@@ -378,7 +378,7 @@ export class Ride {
     $('#ride').dataset.mode = sim.real ? 'real' : 'easy';
     sim.reset(this.track.n - 7, 0);
     sim.lapOn = false;
-    sim.limits.heat = { f: 60, r: 62 }; // out of the tyre warmers
+    sim.limits.heat = { f: 60 + sim.spec.warm, r: 62 + sim.spec.warm }; // after a gentle lap out, or straight off the tyre warmers
     this.camYaw = sim.yaw;
     this.camLean = 0;
     this.crashes = 0;
@@ -468,6 +468,7 @@ export class Ride {
 
   #mount() {
     const { scene, camera, bike } = this;
+    this.hooks.kit.park(false); // the stands stay in the garage
     this.saved = { bikeParent: bike.parent, parents: new Map(), near: camera.near, far: camera.far, shadow: this.lights.key.position.clone() };
     this.world.visible = this.sky.visible = this.rig.visible = this.effects.group.visible = true;
     this.floor.visible = false;
@@ -537,6 +538,7 @@ export class Ride {
     for (const g of this.chain) g.visible = false;
     this.#setBlur(0);
     this.hooks.kit.steer(0);
+    this.hooks.kit.park(true);
     this.world.visible = this.sky.visible = this.rig.visible = this.ghost.group.visible = this.effects.group.visible = false;
     this.floor.visible = true;
     this.sunTarget.position.set(0, 0, 0);

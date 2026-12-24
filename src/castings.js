@@ -68,6 +68,9 @@ export function castSlab(outline, s, z, t, r = 0.007, holes = []) {
 
 const ring = (R, r) => new THREE.TorusGeometry(R, r, 10, 40);
 
+// the brake and ABS lines over the swing arm
+export const armLines = () => [[-0.075, 0], [0.09, 0.006]].map(([z, d]) => tube([V(-0.18, 0.55, z * 0.9), V(-0.3, 0.592 + d, z), V(-0.37, 0.606 + d, z), V(-0.44, 0.588 + d, z), V(-0.5, 0.548 + d, z * 1.08), V(-0.56, 0.5, z * 1.15)], 0.0042, 50, 8));
+
 export function buildCastings(M, grp, mesh, PIVOT) {
   const cast = [];
   const cover = [];
@@ -117,9 +120,7 @@ export function buildCastings(M, grp, mesh, PIVOT) {
   res.push(place(cyl(0.013, 0.013, 0.05, 24), { r: [Math.PI / 2, 0, 0], p: [-0.25, 0.528, -0.07] }));
   cap.push(place(cyl(0.0125, 0.0135, 0.006, 24), { r: [-Math.PI / 2, 0, 0], p: [-0.25, 0.528, -0.098] }));
   res.push(place(cyl(0.0035, 0.0035, 0.001, 12), { r: [Math.PI / 2, 0, 0], p: [-0.277, 0.566, -0.0958] }));
-  for (const [z, d] of [[-0.075, 0], [0.09, 0.006]]) {
-    res.push(tube([V(-0.18, 0.55, z * 0.9), V(-0.3, 0.592 + d, z), V(-0.37, 0.606 + d, z), V(-0.44, 0.588 + d, z), V(-0.5, 0.548 + d, z * 1.08), V(-0.56, 0.5, z * 1.15)], 0.0042, 50, 8));
-  }
+  res.push(...armLines());
   res.push(rod(V(-0.262, 0.545, 0.03), V(-0.23, 0.5, 0.02), 0.009, 12));
   grp.add(mesh(merge(res), M.engineDark, 'ShockReservoir'));
   grp.add(mesh(merge(cap), M.alu, 'ReservoirCap'));

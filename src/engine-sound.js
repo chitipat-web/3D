@@ -46,7 +46,7 @@ export class EngineSound {
     // stopped by a fall, squeal: sliding tyres, scrape: metal on the road, 0..1 }
     this.drive = null;
     this.muted = false;
-    this.open = false; // aftermarket exhaust
+    this.open = 0; // aftermarket exhaust: how loud, 1 for a slip-on
     this.revs = new RevModel();
     this.mode = ''; // 'worklet' or 'page' once it plays
     this.q = {};
@@ -250,7 +250,7 @@ export class EngineSound {
       Object.assign(q, this.revs.update(dt, this.throttle));
       q.speed = this.drive ? this.drive.speed : 0;
     }
-    q.open = this.open ? 1 : 0;
+    q.open = +this.open;
     this.rpm = q.rpm;
     if (!this.master) return this.rpm;
     const t = this.now;

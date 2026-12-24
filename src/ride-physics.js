@@ -35,6 +35,8 @@ export const STOCK = {
   turn: 1, // how quickly it answers the bars
   bite: 1, // how quickly the brakes build up
   damping: 0.05, // of the steering
+  grip: 1, // of the tyres, 1 as from the factory
+  warm: 0, // C more in the tyres on the grid than after a lap out
 };
 const MAX_LEAN_G = Math.tan((52 * Math.PI) / 180) * G;
 
@@ -135,15 +137,15 @@ export class Track {
   // weight on the tyres, per (m/s)2.
   // With `share`, braking and cornering have to share the grip as in realistic
   // mode: hard on the brakes upright, off them by the middle of the corner.
-  speeds(press = 0, share = false) {
+  speeds(press = 0, share = false, grip = 1) {
     const { n, lineK: k } = this;
-    const v = Float64Array.from(k, (q, i) => Math.min(this.course?.pace ?? 68, this.curveSpeed(i, 9, press)));
+    const v = Float64Array.from(k, (q, i) => Math.min(this.course?.pace ?? 68, this.curveSpeed(i, 9 * grip, press)));
     for (let i = 2 * n; i >= 0; i--) {
       const a = this.at(i);
       const b = this.at(i + 1);
       const more = this.weight(b, v[b]) + press * v[b] * v[b];
-      const free = share ? Math.max(0.12, 1 - Math.max(0, Math.abs(k[b]) * v[b] * v[b] - this.help(b)) / (9.4 * more)) : 1;
-      v[a] = Math.min(v[a], Math.sqrt(v[b] * v[b] + 2 * Math.max(1, 6.2 * more * free + this.uphill(b)) * this.step));
+      const free = share ? Math.max(0.12, 1 - Math.max(0, Math.abs(k[b]) * v[b] * v[b] - this.help(b)) / (9.4 * grip * more)) : 1;
+      v[a] = Math.min(v[a], Math.sqrt(v[b] * v[b] + 2 * Math.max(1, 6.2 * grip * more * free + this.uphill(b)) * this.step));
     }
     return v;
   }
@@ -259,7 +261,7 @@ export class RideSim {
   setSpec(spec) {
     this.spec = spec;
     this.press = (0.5 * 1.2 * spec.down) / (spec.mass * G);
-    this.lineV = this.press || this.real ? this.track.speeds(this.press, this.real) : this.track.lineV;
+    this.lineV = this.press || this.real || spec.grip !== 1 ? this.track.speeds(this.press, this.real, spec.grip) : this.track.lineV;
   }
 
   // --- what the bike can do at speed v, as acceleration
@@ -287,14 +289,14 @@ export class RideSim {
   // left over for driving or braking at sample i of the racing line
   tyres(v, i) {
     const { track } = this;
-    const grip = track.weight(i, v) + this.press * v * v;
+    const grip = (track.weight(i, v) + this.press * v * v) * this.spec.grip;
     const lat = Math.max(0, v * v * Math.abs(track.lineK[i]) - track.help(i));
     return 9.7 * grip * Math.sqrt(Math.max(0.06, 1 - (lat / (13.2 * grip)) ** 2));
   }
 
   // fastest through the corner there, using `share` of the lean
   cornerSpeed(i, share = 1) {
-    return this.track.curveSpeed(i, MAX_LEAN_G * share, this.press);
+    return this.track.curveSpeed(i, MAX_LEAN_G * this.spec.grip * share, this.press);
   }
 
   // Seconds behind (+) or ahead (-) of another lap at the same place, from the
@@ -393,7 +395,7 @@ export class RideSim {
   kLimit(side = Math.sign(this.steer.x)) {
     const v = Math.max(0.5, this.v);
     const { weight, bank } = this.road;
-    const lat = Math.min(MAX_LEAN_G, 2.5 + 0.85 * v) * (weight + this.press * v * v) * (this.off ? 0.5 : 1) + G * bank * side;
+    const lat = Math.min(MAX_LEAN_G * this.spec.grip, 2.5 + 0.85 * v) * (weight + this.press * v * v) * (this.off ? 0.5 : 1) + G * bank * side;
     return Math.min(1 / 3.4, Math.max(1, lat) / (v * v));
   }
 

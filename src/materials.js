@@ -5,7 +5,7 @@ export const LIVERIES = {
   krt: {
     id: 'krt',
     name: 'KRT Edition',
-    colors: 'Lime Green / Ebony / Metallic Graphite Gray',
+    colors: 'ปี 2019 · Lime Green / Ebony / Metallic Graphite Gray',
     // candy lime: under the lacquer the flakes throw a wide, slightly golden shine
     primary: { color: '#47972b', metalness: 0.06, roughness: 0.4, ior: 1.95, shine: '#fff2c4' },
     body: { color: '#161412', metalness: 0.15, roughness: 0.32 },
@@ -25,7 +25,7 @@ export const LIVERIES = {
   gray: {
     id: 'gray',
     name: 'Pearl Storm Gray',
-    colors: 'Pearl Storm Gray / Metallic Spark Black',
+    colors: 'ปี 2019 · Pearl Storm Gray / Metallic Spark Black',
     primary: { color: '#8b9096', metalness: 0.45, roughness: 0.3 },
     body: { color: '#121316', metalness: 0.45, roughness: 0.3 },
     accent: { color: '#5d6168', metalness: 0.55, roughness: 0.33 },
@@ -39,7 +39,54 @@ export const LIVERIES = {
     script: '#e9ecef',
     screenTint: '#b9c1c7',
   },
+  // ---- the latest model years, on the same bodywork (artwork: livery-new.js)
+  green27: {
+    id: 'green27', year: 2027, name: 'Lime Green', colors: 'ปี 2027 · Lime Green / Ebony',
+    primary: { color: '#47972b', metalness: 0.06, roughness: 0.4, ior: 1.95, shine: '#fff2c4' },
+    body: { color: '#141312', metalness: 0.15, roughness: 0.32 },
+    accent: { color: '#504d4c', metalness: 0.55, roughness: 0.35 },
+    side: { ior: 1.6 },
+    tail: { color: '#47972b', metalness: 0.06, roughness: 0.4, ior: 1.95, shine: '#fff2c4' },
+    tankLogo: '#16181b', screenTint: '#7d878e',
+  },
+  silver27: {
+    id: 'silver27', year: 2027, name: 'Galaxy Silver', colors: 'ปี 2027 · Galaxy Silver / Metallic Matte Graphenesteel Gray / Metallic Comet Blue',
+    primary: { color: '#bfc1c4', metalness: 0.66, roughness: 0.3 },
+    body: { color: '#2e2f30', metalness: 0.55, roughness: 0.4 },
+    accent: { color: '#4a4b4d', metalness: 0.55, roughness: 0.35 },
+    tail: { color: '#bfc1c4', metalness: 0.66, roughness: 0.3 },
+    wheel: { color: '#174f9c', metalness: 0.6, roughness: 0.3 },
+    tankLogo: '#16181b', screenTint: '#8b959c',
+  },
+  blue27: {
+    id: 'blue27', year: 2027, name: 'Twilight Blue', colors: 'ปี 2027 · Metallic Matte Twilight Blue',
+    primary: { color: '#56627d', metalness: 0.42, roughness: 0.45, coat: 0.1 },
+    body: { color: '#141312', metalness: 0.15, roughness: 0.32 },
+    accent: { color: '#4a4b4d', metalness: 0.55, roughness: 0.35 },
+    tail: { color: '#56627d', metalness: 0.42, roughness: 0.45, coat: 0.1 },
+    wheel: { color: '#7e1119', metalness: 0.5, roughness: 0.3 },
+    tankLogo: '#c3c7cd', screenTint: '#8b959c',
+  },
+  black27: {
+    id: 'black27', year: 2027, name: 'Spark Black', colors: 'ปี 2027 · Metallic Spark Black / Metallic Flat Spark Black',
+    primary: { color: '#26272a', metalness: 0.45, roughness: 0.46, coat: 0.08 },
+    tank: { color: '#0f1012', metalness: 0.4, roughness: 0.3 },
+    body: { color: '#0f1012', metalness: 0.4, roughness: 0.3 },
+    accent: { color: '#3a3b3d', metalness: 0.55, roughness: 0.35 },
+    tail: { color: '#0f1012', metalness: 0.4, roughness: 0.3 },
+    tankLogo: '#b9bcc0', screenTint: '#7d878e',
+  },
+  gray26: {
+    id: 'gray26', year: 2026, name: 'Graphenesteel Gray', colors: 'ปี 2026 · Metallic Matte Graphenesteel Gray / Metallic Spark Black',
+    primary: { color: '#a3a4a7', metalness: 0.62, roughness: 0.42, coat: 0.12 },
+    tank: { color: '#0f1012', metalness: 0.4, roughness: 0.3 },
+    body: { color: '#0f1012', metalness: 0.4, roughness: 0.3 },
+    accent: { color: '#3a3b3d', metalness: 0.55, roughness: 0.35 },
+    tail: { color: '#0f1012', metalness: 0.4, roughness: 0.3 },
+    tankLogo: '#b9bcc0', screenTint: '#7d878e',
+  },
 };
+const WHEEL = { color: '#0c0c0d', metalness: 0.35, roughness: 0.28 }; // black, as on most of them
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const phys = (o) => new THREE.MeshPhysicalMaterial(o);
@@ -165,6 +212,7 @@ export function createMaterials() {
   const M = {
     // ---- livery driven paint
     primary: phys({ color: '#5fb52a', roughness: 0.32, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide }),
+    tank: phys({ color: '#5fb52a', roughness: 0.32, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide }),
     body: phys({ color: '#0b0c0e', roughness: 0.3, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide }),
     accent: phys({ color: '#4a4e53', roughness: 0.35, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide }),
     decalSide: phys({ color: '#ffffff', roughness: 0.3, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.09, side: THREE.DoubleSide }),
@@ -277,9 +325,9 @@ export function createMaterials() {
   // scene.environmentIntensity for every material and ignores
   // material.envMapIntensity, so reflections are tuned by clearcoat roughness
   // and by the environment rotation in the viewer instead.
-  for (const k of ['body', 'accent', 'decalSide', 'decalSideL', 'plasticGloss', 'primary', 'decalFront', 'decalTank', 'decalTail']) M[k].clearcoatRoughness = 0.035;
+  for (const k of ['body', 'accent', 'decalSide', 'decalSideL', 'plasticGloss', 'primary', 'tank', 'decalFront', 'decalTank', 'decalTail']) M[k].clearcoatRoughness = 0.035;
   M.wheel.clearcoatRoughness = 0.16;
-  for (const k of ['primary', 'body', 'accent', 'decalSide', 'decalSideL', 'decalLower', 'decalLowerL', 'decalFront', 'decalTank', 'decalTail', 'plasticGloss']) paintShader(M[k]);
+  for (const k of ['primary', 'tank', 'body', 'accent', 'decalSide', 'decalSideL', 'decalLower', 'decalLowerL', 'decalFront', 'decalTank', 'decalTail', 'plasticGloss']) paintShader(M[k]);
   turned(M.disc);
   for (const [k, m] of Object.entries(M)) m.name = k;
   // the lamp's facets glow with their own brightness when the LEDs are on
@@ -327,6 +375,13 @@ function paintShader(m) {
   m.customProgramCacheKey = () => 'bareBack' + back;
 }
 
+// a panel whose paints differ in finish takes it from a picture (red: clear
+// coat, green: roughness, blue: metal)
+function lacquer(m, t) {
+  m.metalnessMap = m.roughnessMap = m.clearcoatMap = t || null;
+  if (t) m.metalness = m.roughness = 1;
+}
+
 export function applyLivery(M, livery, textures) {
   const L = LIVERIES[livery] || LIVERIES.krt;
   const set = (mat, spec) => {
@@ -335,28 +390,42 @@ export function applyLivery(M, livery, textures) {
     mat.roughness = spec.roughness;
     mat.ior = spec.ior || 1.5;
     mat.specularColor.set(spec.shine || '#ffffff');
+    mat.clearcoat = spec.coat ?? 1;
     mat.needsUpdate = true;
   };
   set(M.primary, L.primary);
+  set(M.tank, L.tank || L.primary);
   set(M.body, L.body);
   set(M.accent, L.accent);
   set(M.decalTail, L.tail || L.accent);
-  M.rimStripe.color.set(L.rim);
+  // the coloured tape on the rims belongs to the 2019 liveries
+  M.rimStripe.visible = !!L.rim;
+  if (L.rim) M.rimStripe.color.set(L.rim);
+  if (M.rimText) M.rimText.visible = !!L.rim;
+  const wheel = (M.wheel.userData.livery = L.wheel || WHEEL);
+  M.wheel.color.set(wheel.color);
+  M.wheel.metalness = wheel.metalness;
+  M.wheel.roughness = wheel.roughness;
   M.screen.color.set(L.screenTint);
   if (textures) {
     for (const key of Object.keys(textures)) {
       if (!M[key]) continue;
       const t = textures[key](L);
       if (t) {
-        if (M[key].map) M[key].map.dispose();
+        if (M[key].map) {
+          M[key].map.userData.coat?.dispose();
+          M[key].map.dispose();
+        }
         M[key].map = t;
         // the nose texture is mostly the primary colour; keep its finish
         const spec = key === 'decalFront' ? L.primary : L.body;
         M[key].metalness = spec.metalness;
         M[key].roughness = spec.roughness;
         if (M[key].isMeshPhysicalMaterial) {
-          M[key].ior = spec.ior || 1.5;
-          M[key].specularColor.set(spec.shine || '#ffffff');
+          const own = (key.startsWith('decalSide') && L.side) || spec;
+          M[key].ior = own.ior || 1.5;
+          M[key].specularColor.set(own.shine || '#ffffff');
+          lacquer(M[key], t.userData.coat);
         }
         M[key].needsUpdate = true;
       }
@@ -366,6 +435,12 @@ export function applyLivery(M, livery, textures) {
   if (M.decalLower && M.decalSide.map) {
     M.decalLower.map = M.decalSide.map;
     M.decalLowerL.map = M.decalSideL.map;
+    for (const [low, side] of [[M.decalLower, M.decalSide], [M.decalLowerL, M.decalSideL]]) {
+      Object.assign(low, side.metalnessMap ? { metalness: 1, roughness: 1, clearcoat: 1, clearcoatRoughness: side.clearcoatRoughness } : { metalness: 0.05, roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.3 });
+      low.metalnessMap = low.roughnessMap = low.clearcoatMap = side.metalnessMap;
+      low.ior = side.metalnessMap ? side.ior : 1.5;
+      low.specularColor.set(side.metalnessMap ? side.specularColor : '#ffffff');
+    }
     M.decalLower.needsUpdate = M.decalLowerL.needsUpdate = true;
   }
   return L;

@@ -554,7 +554,7 @@ export function buildFootControls(M) {
       const p1 = v3(-0.2, 0.319, z + s * 0.024);
       alu.push(sweep([p0, p1], () => rrect(0.006, 0.016, 0.002, 2), { steps: 2, up: v3(0, 0, 1), spline: false }));
       alu.push(place(rbox(0.032, 0.012, 0.042, 0.003), { p: [-0.197, 0.317, z + s * 0.042], r: [0, 0, -0.12] }));
-      for (let k = 0; k < 5; k++) black.push(place(rbox(0.0024, 0.002, 0.036, 0.0008), { p: [-0.209 + 0.006 * k, 0.3245 - 0.0007 * k, z + s * 0.042], r: [0, 0, -0.12] }));
+      for (let k = 0; k < 5; k++) rub.push(place(rbox(0.0024, 0.002, 0.036, 0.0008), { p: [-0.209 + 0.006 * k, 0.3245 - 0.0007 * k, z + s * 0.042], r: [0, 0, -0.12] }));
     } else {
       // gear lever: a flat polished bar forward to the rubber toe peg, and
       // its short arm up to the bolt on the hanger

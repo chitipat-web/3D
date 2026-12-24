@@ -447,7 +447,7 @@ export function makeEngineDSP() {
           link.push(linkL, pj - link.atR);
           core.push(pj - core.atL, this.mouth(this.endO, core, core.atR, cutEnd));
           const v = this.endO.u / core.area; // speed of the jet
-          ex = this.endO.out * fs + v * Math.abs(v) * hiss * 0.045;
+          ex = (this.endO.out * fs + v * Math.abs(v) * hiss * 0.045) * p.open; // a shorter can is louder
         } else {
           const { can1, neck, can2, tail } = this;
           pj = (2 * (link.atR / link.z + can1.atL / can1.z)) / (1 / link.z + 1 / can1.z);

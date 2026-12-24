@@ -5,6 +5,10 @@
 import * as THREE from 'three';
 import { PT } from './points.js';
 import * as P from './accessory-parts.js';
+import * as C from './accessory-chassis.js';
+import * as F from './accessory-fittings.js';
+import { merge } from './geom.js';
+import { TYRE, tyrePicture } from './chassis.js';
 import { FA, RA } from './layout.js';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
@@ -19,6 +23,8 @@ export const ANOD = {
   black: { name: 'ดำ', color: '#232326' },
   silver: { name: 'เงิน', color: '#c9cbce' },
 };
+// and the light that goes with them
+const GLOW = { gold: '#ff9d1c', red: '#ff1a1a', green: '#37e01c', blue: '#1d5bff', black: '#8a3cff', silver: '#e8f2ff' };
 export const WHEELS = {
   stock: { name: 'เดิม' },
   gold: { name: 'ทอง', color: '#a08549', metalness: 0.85, roughness: 0.32 },
@@ -75,50 +81,233 @@ function etching() {
   return t;
 }
 
+// woven steel wire under a clear sleeve
+function braid() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#4c4c50';
+  g.fillRect(0, 0, 64, 64);
+  for (const [dir, shift] of [[1, 0], [-1, 16]]) for (let k = -2; k < 4; k++) {
+    for (const [w, col] of [[13, '#6c6d72'], [9, '#b9babd'], [3, '#f1f1f2']]) {
+      g.strokeStyle = col;
+      g.lineWidth = w;
+      g.beginPath();
+      g.moveTo(k * 32 + shift, dir > 0 ? 0 : 64);
+      g.lineTo(k * 32 + shift + 64, dir > 0 ? 64 : 0);
+      g.stroke();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+// one line of lettering on a clear ground
+function lettering(text, { w = 512, h = 96, size = 70, color = '#ffffff' } = {}) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = color;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `italic 900 ${size}px "Kanit", "Arial Black", Arial, sans-serif`;
+  if ('letterSpacing' in g) g.letterSpacing = '6px';
+  g.fillText(text, w / 2, h / 2 + 4);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const decal = (map, o = {}) => std({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, roughness: 0.5, ...o });
+
+// a repeating picture, or one for a small screen: draw(g, w, h)
+function picture(w, h, draw, repeat = false) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+const FONT = '"Kanit", "Arial Black", Arial, sans-serif';
+
+// honeycomb cut out of a black sheet; one picture is two cells wide
+function honeycomb(g, w, h) {
+  g.fillStyle = '#17181a';
+  g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'destination-out';
+  const r = w / 3; // corner radius of a cell on this grid
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]]) {
+    g.beginPath();
+    for (let k = 0; k < 6; k++) g.lineTo(x * w + r * 0.84 * Math.cos((k * Math.PI) / 3), y * h + r * 0.84 * Math.sin((k * Math.PI) / 3));
+    g.fill();
+  }
+}
+// woven bag cloth
+function cloth(g, w) {
+  g.fillStyle = '#1d1e20';
+  g.fillRect(0, 0, w, w);
+  const s = w / 16;
+  for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) {
+    g.fillStyle = (i + j) % 2 ? '#26282b' : '#141517';
+    g.fillRect(i * s + 0.5, j * s + 0.5, s - 1, s - 1);
+  }
+}
+// quilted heating blanket
+function quilt(g, w) {
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, w, w);
+  const q = g.createLinearGradient(0, 0, w, w);
+  for (const [k, c] of [[0, '#6a6a6a'], [0.12, '#dcdcdc'], [0.5, '#ffffff'], [0.88, '#c4c4c4'], [1, '#6a6a6a']]) q.addColorStop(k, c);
+  g.fillStyle = q;
+  g.fillRect(0, 0, w, w);
+  g.strokeStyle = '#3a3a3a';
+  g.lineWidth = w / 26;
+  g.setLineDash([w / 12, w / 20]);
+  g.strokeRect(0, 0, w, w);
+}
+// a map with the way to go
+function mapScreen(g, w, h) {
+  g.fillStyle = '#10161c';
+  g.fillRect(0, 0, w, h);
+  g.lineCap = g.lineJoin = 'round';
+  const road = (pts, col, lw) => {
+    g.strokeStyle = col;
+    g.lineWidth = lw;
+    g.beginPath();
+    pts.forEach(([x, y]) => g.lineTo(x * w, y * h));
+    g.stroke();
+  };
+  g.fillStyle = '#14301f';
+  g.fillRect(w * 0.62, 0, w * 0.38, h * 0.36);
+  g.fillStyle = '#12304a';
+  g.fillRect(0, h * 0.72, w * 0.36, h * 0.28);
+  for (const q of [[[0, 0.3], [1, 0.42]], [[0.2, 0], [0.28, 1]], [[0.74, 0], [0.7, 1]], [[0, 0.66], [1, 0.8]]]) road(q, '#33414d', 13);
+  road([[0.46, 1], [0.45, 0.72], [0.47, 0.36], [0.72, 0.4], [0.74, 0]], '#3fa2ff', 17);
+  g.fillStyle = '#ffffff';
+  g.beginPath();
+  for (const [x, y] of [[0.455, 0.66], [0.49, 0.8], [0.455, 0.765], [0.42, 0.8]]) g.lineTo(x * w, y * h);
+  g.fill();
+  g.fillStyle = '#0c7d4a';
+  g.fillRect(w * 0.03, h * 0.06, w * 0.34, h * 0.26);
+  g.fillStyle = '#ffffff';
+  g.font = `700 ${h * 0.15}px ${FONT}`;
+  g.fillText('↱ 300 m', w * 0.055, h * 0.24);
+}
+// a lap timer's figures
+function timerScreen(g, w, h) {
+  g.fillStyle = '#06090b';
+  g.fillRect(0, 0, w, h);
+  g.textAlign = 'center';
+  g.fillStyle = '#f2f5f2';
+  g.font = `700 ${h * 0.5}px ${FONT}`;
+  g.fillText('1:27.4', w * 0.5, h * 0.62);
+  g.fillStyle = '#35d04a';
+  g.fillRect(w * 0.04, h * 0.74, w * 0.55, h * 0.18);
+  g.fillStyle = '#062b0b';
+  g.font = `700 ${h * 0.17}px ${FONT}`;
+  g.fillText('-0.32', w * 0.3, h * 0.89);
+  g.fillStyle = '#9fb0b8';
+  g.fillText('LAP 6', w * 0.8, h * 0.89);
+}
+// an action camera's front display
+function cameraScreen(g, w, h) {
+  g.fillStyle = '#05070a';
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = '#ff3226';
+  g.beginPath();
+  g.arc(w * 0.17, h * 0.3, h * 0.12, 0, 7);
+  g.fill();
+  g.fillStyle = '#f2f5f2';
+  g.textAlign = 'center';
+  g.font = `700 ${h * 0.34}px ${FONT}`;
+  g.fillText('REC', w * 0.56, h * 0.42);
+  g.fillText('02:14', w * 0.5, h * 0.84);
+}
+// soft pool of light
+function pool(g, w, h) {
+  g.setTransform(w / 2, 0, 0, h / 2, w / 2, h / 2);
+  const q = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  for (const [k, a] of [[0, 0.62], [0.35, 0.5], [0.6, 0.24], [0.82, 0.06], [1, 0]]) q.addColorStop(k, `rgba(255,255,255,${a})`);
+  g.fillStyle = q;
+  g.fillRect(-1, -1, 2, 2);
+}
+// a race number on a white plate
+function number(text) {
+  return picture(512, 410, (g, w, h) => {
+    g.fillStyle = '#f3f3f1';
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = '#0d0e10';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    let size = 372;
+    do g.font = `italic 900 ${(size -= 8)}px ${FONT}`;
+    while (g.measureText(text).width > w * 0.84);
+    g.fillText(text, w * 0.49, h * 0.54);
+  });
+}
+
 const AFTER = ['Silencer', 'SilencerEndCap', 'SilencerRecess', 'SilencerFace', 'SilencerOutlet', 'SilencerPipe', 'SilencerCover', 'GuardBolts', 'GuardBoltWells', 'GuardSlots', 'SilencerClamp', 'LinkPipe'];
+const MIRRORS = ['MirrorStalks', 'MirrorHousings', 'MirrorGlass', 'MirrorScrews'];
 const ARM = ['PlateHolderArm', 'LicencePlateBack', 'LicencePlate', 'RearReflector', 'RearSignalStalks', 'RearSignalReflectors', 'RearSignalBulbs', 'RearSignals'];
+
+export const GROUPS = {
+  exhaust: 'ท่อ', wheels: 'ล้อ ยาง', brakes: 'เบรก', body: 'แฟริ่ง', hands: 'แฮนด์', ride: 'ช่วงล่าง', guard: 'การ์ด', light: 'ไฟ', gear: 'อุปกรณ์',
+};
 
 // Each item: name and note for the page, the stock meshes it replaces, and
 // make(M, A, find) -> [parent, name, geometry, material] rows. `see` is the
 // close-up the page shows when the item goes on: camera side, target, distance.
+// Of the items with the same `one` only one can be on. `park` items stay in the
+// garage: they come off for a ride. `wear` gives stock
+// meshes another finish: (M, A) => { mesh name: material, or mesh => material }.
 export const ITEMS = [
   {
-    id: 'exhaust', name: 'ท่อไทเทเนียม', note: 'ท่อสลิปออนปลายคาร์บอน เสียงดุขึ้น', hide: AFTER, see: [[-0.35, 0.16, 1], [-0.56, 0.45, 0.17], 1.55],
+    id: 'exhaust', group: 'exhaust', one: 'can', name: 'ท่อไทเทเนียม', note: 'ท่อสลิปออนปลายคาร์บอน เสียงดุขึ้น', hide: AFTER, see: [[-0.35, 0.16, 1], [-0.56, 0.45, 0.17], 1.55],
     make: (M, A, find) => {
       const g = P.exhaust(find('HeatGuards'));
       return [['Exhaust', 'SlipOnCan', g.can, A.titanium], ['Exhaust', 'SlipOnBands', g.bands, A.bandSteel], ['Exhaust', 'SlipOnCarbon', g.cap, A.carbon], ['Exhaust', 'SlipOnSteel', g.steel, A.bandSteel], ['Exhaust', 'SlipOnWelds', g.welds, A.weld], ['Exhaust', 'SlipOnBolts', g.bolts, M.bolt], ['Exhaust', 'SlipOnDark', g.dark, M.ventDark], ['Exhaust', 'SlipOnBore', g.bore, M.exhaustHot2], ['Exhaust', 'SlipOnPipe', g.pipe, A.heated], ['Exhaust', 'SlipOnLabel', g.label, A.etched], ['Exhaust', 'SlipOnSeal', g.seal, M.rubber]];
     },
   },
   {
-    id: 'tail', name: 'ท้ายสั้น', note: 'ขายึดป้ายชิดไฟท้าย ไฟเลี้ยว LED เส้นบาง', hide: ARM, see: [[-1, 0.32, 0.62], [-0.8, 0.88, 0], 1.5],
+    id: 'tail', group: 'body', name: 'ท้ายสั้น', note: 'ขายึดป้ายชิดไฟท้าย ไฟเลี้ยว LED เส้นบาง', hide: ARM, see: [[-1, 0.32, 0.62], [-0.8, 0.88, 0], 1.5],
     make: (M, A) => {
       const g = P.tailTidy();
       return [['TailEnd', 'TailTidy', g.black, A.satin], ['TailEnd', 'TidyPlate', g.face, M.plate], ['TailEnd', 'TidyLamp', g.lamp, M.led], ['TailEnd', 'TidyReflector', g.reflector, M.reflector], ['TailEnd', 'TidySignals', g.strips, A.amberLed], ['TailEnd', 'TidyBolts', g.bolts, M.bolt]];
     },
   },
   {
-    id: 'screen', name: 'ชิลด์สูง', note: 'ชิลด์ทรงดับเบิลบับเบิลสีควัน สูงขึ้น 6 ซม.', hide: ['ScreenGlass', 'ScreenEdge', 'ScreenLogo'], see: [[0.75, 0.3, 0.8], [0.62, 0.98, 0], 1.5],
+    id: 'screen', group: 'body', name: 'ชิลด์สูง', note: 'ชิลด์ทรงดับเบิลบับเบิลสีควัน สูงขึ้น 6 ซม.', hide: ['ScreenGlass', 'ScreenEdge', 'ScreenLogo'], see: [[0.75, 0.3, 0.8], [0.62, 0.98, 0], 1.5],
     make: (M, A) => {
       const g = P.screen(PT);
       return [['Windscreen', 'TallScreen', g.glass, A.smoke], ['Windscreen', 'TallScreenEdge', g.edge, A.smokeEdge], ['Windscreen', 'TallScreenBolts', g.heads, A.anod], ['Windscreen', 'TallScreenSockets', g.sockets, M.engineDark]];
     },
   },
   {
-    id: 'seat', name: 'ครอบเบาะเดี่ยว', note: 'ฝาครอบสีตัวถังแทนเบาะซ้อน มีแผ่นรองหลัง', hide: ['PillionSeat', 'PillionSeam'], see: [[-0.45, 0.42, 0.9], [-0.68, 0.98, 0], 1.55],
+    id: 'seat', group: 'body', one: 'pillion', name: 'ครอบเบาะเดี่ยว', note: 'ฝาครอบสีตัวถังแทนเบาะซ้อน มีแผ่นรองหลัง', hide: ['PillionSeat', 'PillionSeam'], see: [[-0.45, 0.42, 0.9], [-0.68, 0.98, 0], 1.55],
     make: (M) => {
       const g = P.seatCowl(PT);
-      return [['Seats', 'SeatCowl', g.shell, M.primary], ['Seats', 'SeatCowlPad', g.pad, M.seat]];
+      return [['Seats', 'SeatCowl', g.shell, M.tank], ['Seats', 'SeatCowlPad', g.pad, M.seat]];
     },
   },
   {
-    id: 'levers', name: 'ก้านเบรก CNC', note: 'ก้านเบรกและคลัตช์สั้นพับได้ พร้อมตุ้มปลายแฮนด์', hide: ['Levers'], see: [[-0.5, 0.75, 0.62], [0.44, 0.88, 0.2], 1.0],
+    id: 'levers', group: 'hands', name: 'ก้านเบรก CNC', note: 'ก้านเบรกและคลัตช์สั้นพับได้ พร้อมตุ้มปลายแฮนด์', hide: ['Levers'], see: [[-0.5, 0.75, 0.62], [0.44, 0.88, 0.2], 1.0],
     make: (M, A) => {
       const g = P.levers();
       return [['Controls', 'CncLeverRoots', g.root, A.anod], ['Controls', 'CncLeverBlades', g.blade, A.satin], ['Controls', 'CncKnobsBarEnds', g.knob, A.anod], ['Controls', 'CncLeverPins', g.steel, M.bolt], ['Controls', 'CncLeverSlots', g.slots, M.ventDark]];
     },
   },
   {
-    id: 'sliders', name: 'กันล้ม', note: 'กันล้มเฟรม แกนล้อหน้าและหลัง กับปุ่มยกสแตนด์', hide: [], see: [[0.25, 0.12, 1], [0.12, 0.45, 0.2], 2.3],
+    id: 'sliders', group: 'guard', name: 'กันล้ม', note: 'กันล้มเฟรม แกนล้อหน้าและหลัง กับปุ่มยกสแตนด์', hide: [], see: [[0.25, 0.12, 1], [0.12, 0.45, 0.2], 2.3],
     make: (M, A) => {
       const g = P.sliders();
       return [
@@ -129,7 +318,7 @@ export const ITEMS = [
     },
   },
   {
-    id: 'damper', name: 'กันสะบัด', note: 'โช้คกันสะบัดหน้าถัง ขยับตามแฮนด์จริงตอนขี่', hide: [], see: [[-0.55, 1, 0.28], [0.36, 0.9, 0], 1.0],
+    id: 'damper', group: 'ride', name: 'กันสะบัด', note: 'โช้คกันสะบัดหน้าถัง ขยับตามแฮนด์จริงตอนขี่', hide: [], see: [[-0.55, 1, 0.28], [0.36, 0.9, 0], 1.0],
     make: (M, A) => {
       const g = P.damper();
       return [
@@ -139,21 +328,21 @@ export const ITEMS = [
     },
   },
   {
-    id: 'wings', name: 'วิงเล็ต', note: 'ปีกคาร์บอนสองข้างแฟริ่ง', hide: [], see: [[0.85, 0.2, 0.75], [0.62, 0.79, 0.16], 1.6],
+    id: 'wings', group: 'body', name: 'วิงเล็ต', note: 'ปีกคาร์บอนสองข้างแฟริ่ง', hide: [], see: [[0.85, 0.2, 0.75], [0.62, 0.79, 0.16], 1.6],
     make: (M, A) => {
       const g = P.winglet();
       return [['UpperSideCowlRight', 'WingletRight', g, A.carbon], ['UpperSideCowlLeft', 'WingletLeft', mirrorSoup(g), A.carbon]];
     },
   },
   {
-    id: 'carbon', name: 'ชุดคาร์บอน', note: 'บังโคลนหน้า บังโคลนหลัง กันร้อนท่อ และบังโซ่คาร์บอน', hide: ['Fender', 'RearHugger', 'HeatGuards', 'ChainGuard'], see: [[0.7, 0.16, 0.9], [0.62, 0.5, 0], 1.9],
+    id: 'carbon', group: 'body', name: 'ชุดคาร์บอน', note: 'บังโคลนหน้า บังโคลนหลัง กันร้อนท่อ และบังโซ่คาร์บอน', hide: ['Fender', 'RearHugger', 'HeatGuards', 'ChainGuard'], see: [[0.7, 0.16, 0.9], [0.62, 0.5, 0], 1.9],
     make: (M, A, find) => [
       ['FrontFender', 'CarbonFender', P.weaveRound(find('Fender').geometry, FA, 0.318), A.carbon], ['Frame', 'CarbonHugger', P.weaveRound(find('RearHugger').geometry, RA, 0.33), A.carbon],
       ['Exhaust', 'CarbonHeatGuards', P.weave(find('HeatGuards').geometry), A.carbon], ['Swingarm', 'CarbonChainGuard', P.weave(find('ChainGuard').geometry), A.carbon],
     ],
   },
   {
-    id: 'pads', name: 'แผ่นกันรอยถัง', note: 'แผ่นคาร์บอนกลางถังกับยางหนีบเข่า', hide: [], see: [[-0.8, 0.72, 0.62], [-0.05, 0.9, 0.03], 1.35],
+    id: 'pads', group: 'guard', name: 'แผ่นกันรอยถัง', note: 'แผ่นคาร์บอนกลางถังกับยางหนีบเข่า', hide: [], see: [[-0.8, 0.72, 0.62], [-0.05, 0.9, 0.03], 1.35],
     make: (M, A, find) => {
       const tank = [find('FuelTankRight'), find('FuelTankLeft')];
       const [r, l] = P.kneePads(tank);
@@ -161,20 +350,222 @@ export const ITEMS = [
     },
   },
   {
-    id: 'forged', name: 'ล้อฟอร์จ', note: 'ล้อก้านคู่บาง 10 ก้าน น้ำหนักเบา', hide: ['Rim', 'Spokes'], see: [[0.3, 0.1, 1], [0, 0.42, 0], 3.1],
+    id: 'forged', group: 'wheels', one: 'wheel', name: 'ล้อฟอร์จ', note: 'ล้อก้านคู่บาง 10 ก้าน น้ำหนักเบา', hide: ['Rim', 'Spokes'], see: [[0.3, 0.1, 1], [0, 0.42, 0], 3.1],
     make: (M) => ['FrontWheel', 'RearWheel'].flatMap((w) => {
       const g = P.forgedWheel(w === 'FrontWheel');
       return [[w, 'ForgedRim', g.rim, M.wheel], [w, 'ForgedSpokes', g.spokes, M.wheel]];
     }),
   },
-  { id: 'chain', name: 'โซ่ทอง', note: 'โซ่ทองกับสเตอร์หลังสีเดียวกับชุดอะโนไดซ์', hide: [], see: [[-0.2, 0.1, -1], [-0.55, 0.36, -0.1], 1.6], make: () => [] },
+  {
+    id: 'carbonwheel', group: 'wheels', one: 'wheel', name: 'ล้อคาร์บอน', note: 'ล้อคาร์บอน 5 ก้านปลายแฉก ดุมอะลูมิเนียม', hide: ['Rim', 'Spokes', 'RimStripe', 'RimTapeText'], see: [[0.3, 0.1, 1], [0, 0.42, 0], 3.1],
+    make: (M, A) => ['FrontWheel', 'RearWheel'].flatMap((w) => {
+      const g = C.carbonWheel(w === 'FrontWheel');
+      return [[w, 'CarbonRim', g.rim, A.carbon], [w, 'CarbonSpokes', g.spokes, A.carbon], [w, 'CarbonHub', g.hub, A.anod]];
+    }),
+  },
+  { id: 'slicks', group: 'wheels', one: 'tyre', name: 'ยางสลิก', note: 'ยางสนามไม่มีดอก ตัวหนังสือเหลือง', hide: [], see: [[0.75, 0.12, 0.8], [0.62, 0.34, 0], 1.7], wear: (M, A) => ({ Tyre: (m) => A.tyre(m, { slick: true, ink: '#e8bf17' }) }), make: () => [] },
+  { id: 'letters', group: 'wheels', one: 'tyre', name: 'ยางตัวหนังสือขาว', note: 'ตัวหนังสือแก้มยางสีขาว ดอกยางเดิม', hide: [], see: [[0.75, 0.12, 0.8], [0.62, 0.34, 0], 1.7], wear: (M, A) => ({ Tyre: (m) => A.tyre(m, { ink: '#eceae6' }) }), make: () => [] },
+  {
+    id: 'discs', group: 'brakes', name: 'จานเบรกโฟลตติ้ง', note: 'จานกลมเจาะรู แกนจานสีอะโนไดซ์ 10 หมุด', hide: ['BrakeDiscs', 'DiscCarriers', 'DiscBobbins', 'DiscBobbinCores'], see: [[0.35, 0.08, 1], [0.7, 0.3, 0.07], 1.1],
+    make: (M, A) => {
+      const g = C.floatingDiscs();
+      return [['FrontWheel', 'FloatRotors', g.rotors, M.disc], ['FrontWheel', 'FloatCarriers', g.carriers, A.anod], ['FrontWheel', 'FloatBobbins', g.steel, M.bolt], ['FrontWheel', 'FloatCores', g.dark, M.engineDark]];
+    },
+  },
+  {
+    id: 'calipers', group: 'brakes', name: 'คาลิเปอร์โมโนบล็อก', note: 'คาลิเปอร์กัดจากอะลูมิเนียมก้อนเดียว ชุบนิกเกิล', hide: ['Caliper', 'CaliperBolts', 'CaliperBoltSockets', 'NissinLogo'], see: [[-0.05, 0.12, 1], [0.6, 0.34, 0.1], 0.75],
+    make: (M, A) => {
+      const g = C.calipers();
+      return [['FrontCalipers', 'BilletCalipers', g.body, A.nickel], ['FrontCalipers', 'BilletCaliperRings', g.rings, A.anod], ['FrontCalipers', 'BilletCaliperBolts', g.bolts, M.bolt], ['FrontCalipers', 'BilletCaliperSockets', g.dark, M.engineDark], ['FrontCalipers', 'BilletCaliperWord', g.label, A.monobloc]];
+    },
+  },
+  {
+    id: 'lines', group: 'brakes', name: 'สายเบรกถัก', note: 'สายสแตนเลสถัก หัวสายสีอะโนไดซ์', hide: ['BrakeHoses'], see: [[0.1, 0.1, 1], [0.6, 0.5, 0.1], 1.1],
+    make: (M, A) => {
+      const g = C.brakeLines();
+      return [['FrontCalipers', 'BraidedLines', g.front.braid, A.braid], ['FrontCalipers', 'BraidedEnds', g.front.ends, A.anod], ['FrontCalipers', 'SensorLeads', g.front.leads, M.rubber], ['Controls', 'BraidedBarLine', g.bar.braid, A.braid], ['Controls', 'BraidedBarEnd', g.bar.ends, A.anod]];
+    },
+  },
+  {
+    id: 'ducts', group: 'brakes', name: 'ท่อลมเบรก', note: 'ช่องดักลมคาร์บอนเป่าคาลิเปอร์', hide: [], see: [[0.5, 0.12, 0.9], [0.69, 0.36, 0.14], 1.0],
+    make: (M, A) => {
+      const g = C.brakeDucts();
+      return [['FrontCalipers', 'BrakeDucts', g.shell, A.carbon], ['FrontCalipers', 'BrakeDuctLips', g.lip, A.satin], ['FrontCalipers', 'BrakeDuctStays', g.stay, M.bolt]];
+    },
+  },
+  {
+    id: 'fork', group: 'ride', name: 'โช้คหน้าทอง', note: 'กระบอกทอง แกนเคลือบไทเทเนียมไนไตรด์ ปรับหัวโช้คได้', hide: ['ForkCapNuts'], see: [[0.8, 0.12, 0.7], [0.58, 0.55, 0], 1.6],
+    wear: (M, A) => ({ ForkOuterTubes: A.forkGold, ForkStanchions: A.nitride }),
+    make: (M, A) => {
+      const g = C.forkCaps();
+      return [['FrontFork', 'ForkCapRings', g.ring, A.forkGold], ['FrontFork', 'ForkCapKnobs', g.knob, A.anod]];
+    },
+  },
+  {
+    id: 'shock', group: 'ride', name: 'โช้คหลังซับแท็งก์', note: 'โช้คหลังปรับได้ สปริงเหลือง กระปุกแยก', hide: ['ShockBody', 'ShockSpring', 'ShockReservoir', 'ReservoirCap'], see: [[-0.25, 0.1, -1], [-0.24, 0.53, 0], 0.95],
+    make: (M, A) => {
+      const g = C.rearShock();
+      return [['RearShock', 'GasShock', g.gold, A.forkGold], ['RearShock', 'GasShockTrim', g.black, M.engineDark], ['RearShock', 'GasShockCollars', g.collar, A.anod], ['RearShock', 'GasShockRod', g.rod, M.chrome], ['RearShock', 'GasShockSpring', g.spring, A.spring]];
+    },
+  },
+  {
+    id: 'shorty', group: 'exhaust', one: 'can', name: 'ท่อสั้น GP', note: 'ปลายท่อสั้นทรงโทรโข่งแบบรถแข่ง เสียงดังที่สุด', hide: AFTER, see: [[-0.3, 0.12, 1], [-0.44, 0.36, 0.17], 1.35],
+    make: (M, A) => {
+      const g = F.shortCan();
+      return [['Exhaust', 'ShortCan', g.body, A.heated], ['Exhaust', 'ShortCanCone', g.cone, A.carbon], ['Exhaust', 'ShortCanBands', g.bands, A.bandSteel], ['Exhaust', 'ShortCanNet', g.mesh, M.exhaustHot2], ['Exhaust', 'ShortCanPipe', g.pipe, A.heated], ['Exhaust', 'ShortCanSteel', g.steel, A.bandSteel], ['Exhaust', 'ShortCanStrap', g.strap, A.satin], ['Exhaust', 'ShortCanBolts', g.bolts, M.bolt]];
+    },
+  },
+  {
+    id: 'fullsys', group: 'exhaust', one: 'can', name: 'ท่อไทเทเนียมทั้งเส้น', note: 'คอท่อไทเทเนียม 4-2-1 ไล่สีจากความร้อน ถอดหม้อพักใต้เครื่องออก', hide: [...AFTER, 'Headers', 'PreChamber', 'HeatGuards', 'ShieldBolts', 'HeatGuardBolts', 'CarbonHeatGuards'], see: [[0.45, -0.02, 1], [0.0, 0.36, 0.05], 2.1],
+    make: (M, A) => {
+      const g = P.exhaust(null);
+      const h = F.headers();
+      return [['Exhaust', 'RaceHeaders', h.pipes, A.heated], ['Exhaust', 'RaceHeaderWelds', h.welds, A.weld], ['Exhaust', 'RaceHeaderFlanges', h.steel, A.bandSteel], ['Exhaust', 'RaceHeaderBolts', h.bolts, M.bolt],
+        ['Exhaust', 'RaceCan', g.can, A.titanium], ['Exhaust', 'RaceCanBands', g.bands, A.bandSteel], ['Exhaust', 'RaceCanCarbon', g.cap, A.carbon], ['Exhaust', 'RaceCanSteel', g.steel, A.bandSteel], ['Exhaust', 'RaceCanWelds', g.welds, A.weld], ['Exhaust', 'RaceCanBolts', g.bolts, M.bolt], ['Exhaust', 'RaceCanDark', g.dark, M.ventDark], ['Exhaust', 'RaceCanBore', g.bore, M.exhaustHot2], ['Exhaust', 'RaceCanPipe', g.pipe, A.heated], ['Exhaust', 'RaceCanLabel', g.label, A.racing]];
+    },
+  },
+  {
+    id: 'belly', group: 'body', name: 'อกล่างปิด', note: 'อกล่างคาร์บอนแบบสนาม รองน้ำมันใต้เครื่อง', hide: [], see: [[0.25, 0.02, 1], [0.04, 0.24, 0.05], 1.7],
+    make: (M, A) => {
+      const g = F.bellyPan();
+      return [['LowerFairing', 'BellyPan', g.shell, A.carbon], ['LowerFairing', 'BellyPanLip', g.lip, A.satin], ['LowerFairing', 'BellyPanPlugs', g.plugs, A.anod]];
+    },
+  },
+  {
+    id: 'armcarbon', group: 'body', name: 'ครอบสวิงอาร์มคาร์บอน', note: 'แผ่นคาร์บอนครอบสวิงอาร์มสองข้าง', hide: [], see: [[-0.2, 0.1, -1], [-0.48, 0.38, -0.1], 1.25],
+    make: (M, A, find) => F.armGuards(find('SwingarmBody')).map((g, i) => ['SwingarmBody', i ? 'ArmGuardLeft' : 'ArmGuardRight', g, A.carbon]),
+  },
+  {
+    id: 'numbers', group: 'body', name: 'เบอร์แข่ง', note: 'ป้ายเบอร์สองข้างแฟริ่ง พิมพ์เบอร์ที่ชอบได้', hide: [], see: [[0.3, 0.1, 1], [0.34, 0.5, 0.2], 1.4],
+    make: (M, A, find) => F.numberPlates([find('MidSideCowlRight'), find('MidSideCowlLeft')]).map((g, i) => ['SideCowls', i ? 'NumberLeft' : 'NumberRight', g, A.number]),
+  },
+  {
+    id: 'leverguard', group: 'hands', one: 'barend', name: 'การ์ดก้านเบรก', note: 'การ์ดกันก้านเบรกและคลัตช์โดนรถคันอื่นเกี่ยว', hide: [], see: [[0.6, 0.5, 0.75], [0.42, 0.87, 0.25], 0.9],
+    make: (M, A) => {
+      const g = F.leverGuards();
+      return [['Controls', 'LeverGuards', g.arm, A.nylon], ['Controls', 'LeverGuardClamps', g.clamp, A.anod], ['Controls', 'LeverGuardBolts', g.bolts, M.bolt]];
+    },
+  },
+  {
+    id: 'grips', group: 'hands', name: 'ปลอกแฮนด์', note: 'ปลอกยางลายวงแหวนกันลื่น ล็อกด้วยปลอกอะโนไดซ์', hide: ['Grips'], see: [[-0.65, 0.7, 0.5], [0.38, 0.87, 0.24], 0.75],
+    make: (M, A) => {
+      const g = F.grips();
+      return [['Controls', 'RaceGrips', g.rubber, M.rubber], ['Controls', 'RaceGripRings', g.rings, A.anod], ['Controls', 'RaceGripScrews', g.screws, M.ventDark]];
+    },
+  },
+  {
+    id: 'yoke', group: 'hands', name: 'แผงคอ CNC', note: 'แผงคอบนกัดจากอะลูมิเนียม น็อตคอสีอะโนไดซ์', hide: ['UpperTripleClamp', 'StemNut'], see: [[-0.6, 1, 0.2], [0.42, 0.89, 0], 0.8],
+    make: (M, A) => {
+      const g = F.topYoke();
+      return [['FrontFork', 'BilletYoke', g.plate, A.anod], ['FrontFork', 'BilletStemNut', g.nut, A.satin], ['FrontFork', 'BilletYokeBolts', g.bolts, M.bolt]];
+    },
+  },
+  {
+    id: 'rearsets', group: 'hands', name: 'เกียร์โยง CNC', note: 'พักเท้าปรับตำแหน่งได้ กันส้นคาร์บอน', hide: ['Rearsets', 'PegRubbers', 'RearsetHangers'], see: [[-0.2, 0.12, 1], [-0.27, 0.41, 0.17], 0.95],
+    make: (M, A) => {
+      const g = F.rearsets();
+      return [['FootControls', 'BilletRearsets', g.alu, A.anod], ['FootControls', 'BilletRearsetArms', g.black, A.satin], ['FootControls', 'BilletHeelGuards', g.carbon, A.carbon], ['FootControls', 'BilletRearsetBolts', g.steel, M.bolt], ['FootControls', 'BilletShiftRod', g.rods, M.bolt]];
+    },
+  },
+  {
+    id: 'fuelcap', group: 'hands', name: 'ฝาถังควิกล็อก', note: 'ฝาถังหมุนล็อกแบบรถแข่ง ไม่ใช้กุญแจ', hide: ['FuelCapRing', 'FuelCapLid', 'FuelCapScrews', 'FuelCapFlap'], see: [[-0.5, 1, 0.35], [0.04, 0.98, 0], 0.6],
+    make: (M, A) => {
+      const g = F.fuelCap();
+      return [['FuelCap', 'QuickCapRing', g.ring, A.satin], ['FuelCap', 'QuickCap', g.knob, A.anod], ['FuelCap', 'QuickCapScrews', g.screws, M.bolt], ['FuelCap', 'QuickCapDark', g.dark, M.ventDark]];
+    },
+  },
+  {
+    id: 'barmirrors', group: 'hands', one: ['mirror', 'barend'], name: 'กระจกปลายแฮนด์', note: 'กระจกกลมปลายแฮนด์ ถอดกระจกเดิม ปิดรูด้วยแผ่นคาร์บอน', hide: MIRRORS, see: [[-0.9, 0.35, 0.45], [0.42, 0.88, 0], 1.5],
+    make: (M, A, find) => {
+      const g = F.barMirrors();
+      const b = F.blockOffs(find('UpperCowl'));
+      return [['Controls', 'BarMirrors', g.shell, A.satin], ['Controls', 'BarMirrorClamps', g.ring, A.anod], ['Controls', 'BarMirrorGlass', g.glass, M.chrome], ...b.plates.map((q, i) => ['UpperCowl', 'MirrorPlate' + i, q, A.carbon]), ['UpperCowl', 'MirrorPlateBolts', merge(b.bolts), M.bolt]];
+    },
+  },
+  {
+    id: 'blockoffs', group: 'body', one: 'mirror', name: 'ถอดกระจก ปิดรู', note: 'ถอดกระจกแบบรถสนาม ปิดรูด้วยแผ่นคาร์บอน ลู่ลมขึ้น', hide: MIRRORS, see: [[0.8, 0.5, 0.7], [0.68, 0.92, 0.05], 1.1],
+    make: (M, A, find) => {
+      const b = F.blockOffs(find('UpperCowl'));
+      return [...b.plates.map((q, i) => ['UpperCowl', 'BlockOff' + i, q, A.carbon]), ['UpperCowl', 'BlockOffBolts', merge(b.bolts), A.anod]];
+    },
+  },
+  {
+    id: 'cases', group: 'guard', name: 'การ์ดฝาเครื่อง', note: 'ฝาครอบกันกระแทกแคร้งเครื่องสามจุด', hide: [], see: [[0.1, 0.06, 1], [0.03, 0.43, 0.18], 0.95],
+    make: (M, A) => {
+      const g = F.caseGuards();
+      return [['Engine', 'CaseGuards', g.shell, A.nylon], ['Engine', 'CaseGuardPlates', g.plate, A.anod], ['Engine', 'CaseGuardBolts', g.bolts, M.bolt]];
+    },
+  },
+  {
+    id: 'radguard', group: 'guard', name: 'การ์ดหม้อน้ำ', note: 'ตะแกรงรังผึ้งกันหินหน้าหม้อน้ำ', hide: [], see: [[1, -0.02, 0.5], [0.36, 0.5, 0], 1.25],
+    make: (M, A, find) => {
+      const g = F.radiatorGuard(find('RadiatorCore'));
+      return [['Radiator', 'RadiatorNet', g.net, A.net], ['Radiator', 'RadiatorNetFrame', g.frame, A.anod], ['Radiator', 'RadiatorNetBolts', g.bolts, M.bolt]];
+    },
+  },
+  { id: 'smoketail', group: 'light', name: 'ไฟท้ายสโมก', note: 'เลนส์ไฟท้ายสีควัน ไฟเบรกยังเห็นชัด', hide: [], see: [[-1, 0.3, 0.5], [-0.82, 0.96, 0], 0.9], wear: (M, A) => ({ TailLightLens: A.smokeRed }), make: () => [] },
+  { id: 'yellow', group: 'light', name: 'ไฟหน้าเหลือง', note: 'ไฟหน้าสีเหลืองแบบรถแข่งเอนดูรานซ์', hide: [], see: [[1, 0.1, 0.45], [0.8, 0.78, 0], 1.2], wear: (M, A) => ({ HeadlightLensRight: A.yellowLens, HeadlightLensLeft: A.yellowLens, HeadlightLEDRight: A.yellowLed, HeadlightLEDLeft: A.yellowLed }), make: () => [] },
+  {
+    id: 'glow', group: 'light', name: 'ไฟใต้ท้อง', note: 'ไฟเส้น LED ใต้แฟริ่ง สีเดียวกับชุดแต่ง', hide: [], see: [[0.35, 0.12, 1], [0.02, 0.3, 0], 2.4],
+    make: (M, A) => {
+      const g = F.glow();
+      return [['Frame', 'GlowStrips', g.strips, A.glow], ['Frame', 'GlowPool', g.pool, A.pool, true]];
+    },
+  },
+  {
+    id: 'phone', group: 'gear', one: 'dash', name: 'ที่จับมือถือ', note: 'ที่จับมือถือบนแผงคอ เปิดแผนที่นำทาง', hide: [], see: [[-0.75, 0.75, 0.1], [0.42, 0.97, 0], 0.75],
+    make: (M, A) => {
+      const g = F.phone();
+      return [['FrontFork', 'Phone', g.body, A.satin], ['FrontFork', 'PhoneScreen', g.glass, A.map], ['FrontFork', 'PhoneHolder', g.holder, A.nylon], ['FrontFork', 'PhoneArm', g.arm, A.anod]];
+    },
+  },
+  {
+    id: 'laptimer', group: 'gear', one: 'dash', name: 'จอจับเวลา GPS', note: 'จอจับเวลาต่อรอบแบบสนามแข่ง', hide: [], see: [[-0.75, 0.75, 0.1], [0.42, 0.96, 0], 0.7],
+    make: (M, A) => {
+      const g = F.lapTimer();
+      return [['FrontFork', 'LapTimer', g.body, A.satin], ['FrontFork', 'LapTimerScreen', g.glass, A.timer], ['FrontFork', 'LapTimerKeys', g.keys, A.anod], ['FrontFork', 'LapTimerArm', g.arm, A.anod], ['Frame', 'LapTimerLead', g.lead, M.rubber]];
+    },
+  },
+  {
+    id: 'camera', group: 'gear', name: 'กล้องแอ็กชัน', note: 'กล้องติดข้างชิลด์ ถ่ายไปข้างหน้า', hide: [], see: [[0.9, 0.35, -0.55], [0.67, 0.97, -0.15], 0.6],
+    make: (M, A, find) => {
+      const g = F.actionCamera(find('UpperCowl'));
+      return [['UpperCowl', 'ActionCam', g.body, A.nylon], ['UpperCowl', 'ActionCamMount', g.mount, A.satin], ['UpperCowl', 'ActionCamLens', g.lens, M.plasticGloss], ['UpperCowl', 'ActionCamLcd', g.lcd, A.rec], ['UpperCowl', 'ActionCamLamp', g.light, A.recLed]];
+    },
+  },
+  {
+    id: 'bag', group: 'gear', one: 'pillion', name: 'กระเป๋าท้าย', note: 'กระเป๋าผ้ากันน้ำรัดบนเบาะซ้อน', hide: [], see: [[-0.5, 0.35, 0.95], [-0.7, 1.05, 0], 1.3],
+    make: (M, A) => {
+      const g = F.tailBag();
+      return [['Seats', 'TailBag', g.body, A.cloth], ['Seats', 'TailBagPiping', g.piping, A.satin], ['Seats', 'TailBagZip', g.zip, A.anod], ['Seats', 'TailBagStraps', g.straps, A.nylon], ['Seats', 'TailBagBuckles', g.buckles, A.nylon]];
+    },
+  },
+  {
+    id: 'stands', group: 'gear', name: 'สแตนด์ยกรถ', note: 'สแตนด์แพดด็อกหน้าหลัง อยู่ในโรงรถ ถอดให้เองตอนขี่', park: true, hide: [], see: [[-0.35, 0.18, 1], [0, 0.35, 0], 3.4],
+    make: (M, A) => {
+      const g = F.paddockStands();
+      return [['Frame', 'PaddockStands', g.frame, A.anod], ['Frame', 'PaddockStandWheels', g.wheels, A.nylon], ['Frame', 'PaddockStandPads', g.rubber, M.rubber], ['Frame', 'PaddockStandSteel', g.steel, M.bolt]];
+    },
+  },
+  {
+    id: 'warmers', group: 'gear', name: 'ผ้าวอร์มยาง', note: 'ผ้าห่มไฟฟ้าอุ่นยางก่อนลงสนาม ถอดให้เองตอนขี่', park: true, hide: [], see: [[0.3, 0.14, 1], [0, 0.34, 0], 3.1],
+    make: (M, A) => F.tyreWarmers().flatMap((g, i) => [[i ? 'RearWheel' : 'FrontWheel', 'WarmerCloth', g.cloth, A.warmer], [i ? 'RearWheel' : 'FrontWheel', 'WarmerTrim', g.trim, A.nylon], [i ? 'RearWheel' : 'FrontWheel', 'WarmerLead', g.lead, M.rubber]]),
+  },
+  { id: 'chain', group: 'wheels', name: 'โซ่ทอง', note: 'โซ่ทองกับสเตอร์หลังสีเดียวกับชุดอะโนไดซ์', hide: [], see: [[-0.2, 0.1, -1], [-0.55, 0.36, -0.1], 1.6], make: () => [] },
 ];
 
 // ready-made sets for the page
 export const SETS = {
-  track: { name: 'ชุดสนาม', on: ['exhaust', 'tail', 'screen', 'seat', 'levers', 'sliders', 'damper', 'wings', 'carbon', 'pads', 'forged', 'chain'], color: 'gold', wheel: 'gold' },
-  street: { name: 'ชุดถนน', on: ['exhaust', 'tail', 'screen', 'levers', 'sliders', 'pads', 'chain'], color: 'green', wheel: 'stock' },
+  track: {
+    name: 'ชุดสนาม', color: 'gold', wheel: 'gold',
+    on: ['fullsys', 'tail', 'screen', 'seat', 'levers', 'sliders', 'damper', 'wings', 'carbon', 'pads', 'forged', 'chain', 'slicks', 'discs', 'calipers', 'lines', 'fork', 'shock', 'belly', 'numbers', 'blockoffs', 'leverguard', 'grips', 'yoke', 'rearsets', 'fuelcap', 'cases', 'radguard', 'laptimer'],
+  },
+  street: { name: 'ชุดถนน', color: 'green', wheel: 'stock', on: ['exhaust', 'tail', 'screen', 'levers', 'sliders', 'pads', 'chain', 'letters', 'lines', 'yoke', 'cases', 'radguard', 'smoketail'] },
+  tour: { name: 'ชุดเดินทาง', color: 'black', wheel: 'stock', on: ['screen', 'sliders', 'cases', 'radguard', 'pads', 'grips', 'leverguard', 'phone', 'camera', 'bag'] },
 };
+
+// parts that turn too fast to be seen in ride mode
+const BLURRED = new Set(['ForgedSpokes', 'CarbonSpokes', 'FloatRotors']);
 
 function mirrorSoup(geometry) {
   const g = geometry.clone();
@@ -193,6 +584,8 @@ function mirrorSoup(geometry) {
   return g;
 }
 
+const clash = (a, b) => [].concat(a.one || []).some((k) => [].concat(b.one || []).includes(k));
+
 export class Kit {
   // onAdd(mesh, parent): called once for every part when it is first made
   constructor(bike, { onAdd = null } = {}) {
@@ -203,6 +596,8 @@ export class Kit {
     this.parts = new Map(); // id -> meshes
     this.color = 'gold';
     this.wheel = 'stock';
+    this.number = '636'; // on the race plates
+    this.parked = true;
     this.angle = 0;
     const { M } = this;
     this.stock = {};
@@ -225,7 +620,40 @@ export class Kit {
       etched: std({ color: '#2a2521', map: etching(), metalness: 0.2, roughness: 0.6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
       amberLed: std({ color: '#ffb44a', emissive: '#ff8a10', emissiveIntensity: 0.9, roughness: 0.3 }),
     };
+    Object.assign(A, {
+      nickel: std({ color: '#b3ada1', metalness: 1, roughness: 0.3 }),
+      braid: std({ color: '#ffffff', map: braid(), metalness: 0.75, roughness: 0.36 }),
+      forkGold: std({ color: '#a8853f', metalness: 0.92, roughness: 0.33 }),
+      nitride: std({ color: '#c5a96c', metalness: 1, roughness: 0.12 }),
+      spring: std({ color: '#d8ae07', metalness: 0.05, roughness: 0.34 }),
+      monobloc: decal(lettering('MONOBLOC', { color: '#a3181b' })),
+      racing: decal(lettering('FULL TITANIUM', { w: 1024, h: 256, size: 112, color: '#ffffff' }), { color: '#2a2521', metalness: 0.2 }),
+      net: std({ color: '#ffffff', map: picture(128, 74, honeycomb, true), metalness: 0.4, roughness: 0.45, alphaTest: 0.5, side: THREE.DoubleSide }),
+      smokeRed: phys({ color: '#1c0708', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
+      yellowLens: phys({ color: '#ffc414', roughness: 0.03, metalness: 0, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false }),
+      yellowLed: std({ color: '#ffdc6b', emissive: '#ffc02a', emissiveIntensity: this.M.led.emissiveIntensity, roughness: 0.3 }),
+      glow: std({ color: '#ffffff', emissive: '#37e01c', emissiveIntensity: 3.2, roughness: 0.4 }),
+      pool: new THREE.MeshBasicMaterial({ color: '#37e01c', map: picture(256, 128, pool), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }),
+      map: std({ color: '#0a0c0e', emissive: '#ffffff', emissiveMap: picture(512, 240, mapScreen), emissiveIntensity: 0.9, roughness: 0.12 }),
+      timer: std({ color: '#0a0c0e', emissive: '#ffffff', emissiveMap: picture(256, 120, timerScreen), emissiveIntensity: 0.9, roughness: 0.15 }),
+      rec: std({ color: '#0a0c0e', emissive: '#ffffff', emissiveMap: picture(128, 90, cameraScreen), emissiveIntensity: 0.9, roughness: 0.15 }),
+      recLed: std({ color: '#ff3a2a', emissive: '#ff1c10', emissiveIntensity: 3, roughness: 0.4 }),
+      cloth: std({ color: '#ffffff', map: picture(64, 64, cloth, true), metalness: 0, roughness: 0.88 }),
+      warmer: std({ color: '#ffffff', map: picture(64, 64, quilt, true), metalness: 0, roughness: 0.78, side: THREE.DoubleSide }),
+      number: std({ color: '#ffffff', map: number(this.number), metalness: 0, roughness: 0.3 }),
+    });
     for (const [k, m] of Object.entries(A)) m.name = 'kit-' + k;
+    // tyres with coloured lettering: a picture of their own for each wheel
+    const tyres = new Map();
+    A.tyre = (mesh, look) => {
+      const T = mesh.parent.name === 'FrontWheel' ? TYRE.front : TYRE.rear;
+      const key = `${mesh.parent.name} ${look.slick} ${look.ink}`;
+      if (!tyres.has(key)) {
+        const map = tyrePicture(T, look);
+        tyres.set(key, Object.assign(std({ color: map ? '#ffffff' : '#211e1c', map, bumpMap: tyrePicture(T, { ...look, heights: true }), bumpScale: 1.6, roughness: look.slick ? 0.6 : 0.68 }), { name: 'kit-tyre' }));
+      }
+      return tyres.get(key);
+    };
     return (this.A = A);
   }
 
@@ -233,14 +661,15 @@ export class Kit {
     const A = this.#materials();
     const find = (n) => this.bike.getObjectByName(n);
     const list = [];
-    for (const [to, name, geometry, material] of item.make(this.M, A, find)) {
+    for (const [to, name, geometry, material, park = item.park] of item.make(this.M, A, find)) {
       if (!geometry) continue;
       const m = new THREE.Mesh(geometry, material);
       m.name = name;
       m.castShadow = !material.transparent;
       m.receiveShadow = true;
       if (material === A.smoke) m.renderOrder = 2;
-      if (name === 'ForgedSpokes') m.userData.spokes = true;
+      if (BLURRED.has(name)) m.userData.spokes = true;
+      if (park) m.userData.park = true;
       let parent = find(to);
       if (!parent && to.startsWith('damper')) {
         // two frames that swing with the steering
@@ -257,26 +686,52 @@ export class Kit {
     if (item.id === 'damper') this.steer(this.angle);
   }
 
-  // fit exactly these items; { color, wheel } are optional
-  set(ids, { color = this.color, wheel = this.wheel } = {}) {
-    this.on = new Set(ids.filter((id) => ITEMS.some((q) => q.id === id)));
+  // fit exactly these items; { color, wheel, number } are optional
+  set(ids, { color = this.color, wheel = this.wheel, number: no = this.number } = {}) {
+    this.on = new Set();
+    for (const id of ids) {
+      const item = ITEMS.find((q) => q.id === id);
+      if (!item) continue;
+      // of the parts that go in the same place the last one stays
+      for (const q of ITEMS) if (q !== item && clash(q, item)) this.on.delete(q.id);
+      this.on.add(id);
+    }
     if (ANOD[color]) this.color = color;
     if (WHEELS[wheel]) this.wheel = wheel;
+    this.#number(no);
     const off = new Set();
     for (const item of ITEMS) {
       const on = this.on.has(item.id);
       if (on && !this.parts.has(item.id)) this.#build(item);
-      for (const m of this.parts.get(item.id) || []) m.visible = on;
       if (on) item.hide.forEach((n) => off.add(n));
     }
+    for (const item of ITEMS) for (const m of this.parts.get(item.id) || []) {
+      m.userData.fit = this.on.has(item.id) && !off.has(m.name);
+      m.visible = m.userData.fit && (this.parked || !m.userData.park);
+    }
+    this.#dress();
+    const own = new Set([...this.parts.values()].flat());
     const names = new Set(ITEMS.flatMap((q) => q.hide));
     this.bike.traverse((o) => {
-      if (!o.isMesh || !names.has(o.name)) return;
+      if (!o.isMesh || !names.has(o.name) || own.has(o)) return;
       if (o.userData.off && !off.has(o.name)) o.visible = true;
       o.userData.off = off.has(o.name);
       if (o.userData.off) o.visible = false;
     });
     this.#paint();
+  }
+
+  // stock parts in another finish, and back in their own
+  #dress() {
+    const wear = new Map();
+    for (const item of ITEMS) if (item.wear && this.on.has(item.id)) for (const [name, m] of Object.entries(item.wear(this.M, this.#materials()))) wear.set(name, m);
+    this.bike.traverse((o) => {
+      if (!o.isMesh || !(o.userData.own || wear.has(o.name))) return;
+      const m = wear.get(o.name);
+      o.userData.own ??= o.material;
+      o.material = !m ? o.userData.own : m.isMaterial ? m : m(o);
+      if (!m) delete o.userData.own;
+    });
   }
 
   toggle(id, on = !this.on.has(id)) {
@@ -286,15 +741,52 @@ export class Kit {
     this.set([...next]);
   }
 
+  #number(no) {
+    const text = String(no).replace(/\D/g, '').slice(0, 3);
+    if (!text || text === this.number) return;
+    this.number = text;
+    if (!this.A) return;
+    this.A.number.map?.dispose();
+    this.A.number.map = number(text);
+  }
+
+  // is there a part on the bike in the colour of the kit?
+  coloured() {
+    const { anod, glow, warmer } = this.A || {};
+    return this.on.has('chain') || [...this.on].some((id) => (this.parts.get(id) || []).some((m) => [anod, glow, warmer].includes(m.material)));
+  }
+
+  // stands and tyre warmers are only there while the bike is parked
+  park(parked) {
+    this.parked = parked;
+    for (const m of [...this.parts.values()].flat()) if (m.userData.park) m.visible = m.userData.fit && parked;
+  }
+
+  // the headlights go on or off, those in another colour too
+  lights() {
+    if (this.A) this.A.yellowLed.emissiveIntensity = this.M.led.emissiveIntensity;
+  }
+
+  // after a new livery: the wheels may come in another colour
+  repaint() {
+    this.#paint();
+  }
+
   #paint() {
     const { M, stock } = this;
-    if (this.A) this.A.anod.color.set(ANOD[this.color].color);
+    if (this.A) {
+      const { anod, glow, warmer, pool: light } = this.A;
+      anod.color.set(ANOD[this.color].color);
+      warmer.color.set(ANOD[this.color].color);
+      glow.emissive.set(GLOW[this.color]);
+      light.color.set(GLOW[this.color]);
+    }
     const put = (m, to) => {
       m.color.set(to.color);
       m.metalness = to.metalness;
       m.roughness = to.roughness;
     };
-    put(M.wheel, this.wheel === 'stock' ? stock.wheel : WHEELS[this.wheel]);
+    put(M.wheel, this.wheel === 'stock' ? M.wheel.userData.livery || stock.wheel : WHEELS[this.wheel]);
     const chain = this.on.has('chain');
     put(M.chain, chain ? { color: '#bd9b48', metalness: 1, roughness: 0.3 } : stock.chain);
     put(M.sprocket, chain ? { color: ANOD[this.color].color, metalness: 0.9, roughness: 0.3 } : stock.sprocket);
@@ -302,7 +794,7 @@ export class Kit {
 
   // the wheel spokes that blur away at speed (ride mode)
   spokes() {
-    return this.on.has('forged') ? this.parts.get('forged').filter((m) => m.userData.spokes) : [];
+    return [...this.on].flatMap((id) => (this.parts.get(id) || []).filter((m) => m.userData.spokes));
   }
 
   // the damper follows the bars (angle: as ride mode turns the steering head)

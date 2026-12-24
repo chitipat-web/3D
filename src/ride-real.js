@@ -23,7 +23,7 @@ export const warmth = (t) => 1 - (t < 85 ? 0.12 * ((85 - t) / 50) ** 2 : t > 105
 
 export class Limits {
   constructor() {
-    this.heat = { f: 60, r: 62 }; // out of the tyre warmers, C
+    this.heat = { f: 60, r: 62 }; // after a gentle lap out, C
     this.reset();
   }
 
@@ -53,7 +53,7 @@ export class Limits {
     const g = G * (road.weight + sim.press * v * v);
     const fall = G * sin(road.bank); // pulls the bike down a banked road
     const lean = this.tilt - road.bank; // as the tyres have it
-    const ground = MU * (sim.off ? GRASS : 1);
+    const ground = MU * sim.spec.grip * (sim.off ? GRASS : 1);
     const muF = ground * warmth(this.heat.f) * (1 - 0.1 * this.wash);
     const muR = ground * warmth(this.heat.r) * (1 - 0.3 * clamp((abs(this.slide) - 0.12) / 0.4, 0, 1)); // holds best sliding a little
     const c = cos(lean);

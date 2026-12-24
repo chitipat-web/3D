@@ -23,7 +23,7 @@ ok(ITEMS.every((q) => EFFECTS[q.id] && effectText(q.id).length > 5) && Object.ke
 
 const one = {};
 for (const { id } of ITEMS) line(id, (one[id] = bench(tune([id]), track)));
-ok(ITEMS.every(({ id }) => Math.abs(one[id].kg - stock.kg - EFFECTS[id].kg) < 1e-9), 'weights');
+ok(ITEMS.every(({ id }) => Math.abs(one[id].kg - stock.kg - (EFFECTS[id].kg || 0)) < 1e-9), 'weights');
 // lighter or stronger must never be slower, and the other way round
 for (const id of ['exhaust', 'tail', 'seat', 'carbon', 'forged', 'chain']) ok(one[id].lap < stock.lap && one[id].t200 < stock.t200, `${id}: quicker`);
 ok(one.sliders.lap > stock.lap && one.sliders.t200 > stock.t200, 'sliders: weight costs a little time');
@@ -33,7 +33,9 @@ ok(one.wings.top < stock.top && one.wings.lap < stock.lap, 'winglets: lower top 
 for (const [k, s] of Object.entries(SETS)) {
   const r = bench(tune(s.on), track);
   line(`set: ${k}`, r);
-  ok(r.lap < stock.lap && r.lap > stock.lap - 1.5, `${k} set: a believable gain`);
+  // slicks and a full system are worth a few seconds, luggage costs a little
+  const [gain, loss] = { track: [0.045, 0], street: [0.01, 0], tour: [0, 0.005] }[k];
+  ok(r.lap < stock.lap * (1 + loss) && r.lap > stock.lap * (1 - gain), `${k} set: believable`);
   ok(setupKey(s.on) === setupKey([...s.on].reverse()) && Math.abs(bench(tune([...s.on].reverse()), track).lap - r.lap) < 1e-6, `${k} set: the order does not matter`);
 }
 
