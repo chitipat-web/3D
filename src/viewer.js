@@ -95,7 +95,7 @@ let hallFrom = 0;
 const bike = buildZX6R({ livery: 'krt' });
 bike.traverse((o) => {
   if (o.isMesh) {
-    o.castShadow = !o.material.transparent;
+    o.castShadow = !o.material.transparent && o.name !== 'GaugeNeedle';
     o.receiveShadow = true;
   }
 });
@@ -321,7 +321,26 @@ const exploders = [];
     exploders.push(entry);
   });
 }
-let shadeAge = 0; // pictures since something was put on or taken off
+// Has anything moved that throws a shadow in the garage? One number for where
+// all parts of the bike stand to each other. The shake of a running engine, less
+// than a millimetre, does not count.
+let shape = 0;
+function moved() {
+  const { position: p, shadow } = lights.key;
+  let sum = p.x + p.y * 3 + p.z * 7 + shadow.camera.right * 11 + (floor.visible ? 13 : 0);
+  let k = 1;
+  const add = (o) => {
+    if (o.isMesh && !o.castShadow) return;
+    const e = o.matrix.elements;
+    k = (k * 1.37) % 97;
+    sum += k * (e[0] + e[1] * 1.7 + e[2] * 2.3 + e[4] * 2.9 + e[5] * 3.1 + e[6] * 3.7 + e[8] * 4.1 + e[9] * 4.3 + e[10] * 4.7 + e[12] * 53 + e[13] * 59 + e[14] * 61 + (o.id % 1009) * 0.01);
+    for (const c of o.children) if (c.visible) add(c);
+  };
+  for (const c of bike.children) if (c.visible) add(c);
+  if (sum === shape) return false;
+  shape = sum;
+  return true;
+}
 let explodeK = 0;
 let explodeTarget = 0;
 function applyExplode(k) {
@@ -562,7 +581,6 @@ function setRider(on) {
   if (!on && !rider) return;
   riderOn = on;
   if (on && explodeTarget) explodeBtn.click();
-  shadeAge = 0;
   getRider().group.visible = on;
   rider.firstPerson(false);
   rider.pose({ tuck: 0.3 });
@@ -739,7 +757,6 @@ function showKit() {
   $$('[data-wheel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wheel === kit.wheel)));
   engine.open = kit.on.has('exhaust');
   garage.notice(bike); // new parts, too
-  shadeAge = 0;
   showFigures();
   home?.show();
   if (explodeK) applyExplode(explodeK);
@@ -1059,10 +1076,11 @@ async function offer(filename, blob, tell = say) {
 
 function renderFrame() {
   if (garage.group.parent) garage.reflect(renderer, scene, camera, { bike, key: lights.key, fill: lights.fill });
-  // nothing moves but the camera: the shadows can stay as they are for a while
+  // as long as nothing moves but the camera, the shadows can stay as they are
   const { shadowMap } = renderer;
-  shadowMap.autoUpdate = ride.active || ride.loading || explodeK !== explodeTarget || engine.rpm > 200;
-  if (!shadowMap.autoUpdate) shadowMap.needsUpdate = shadeAge++ % 20 === 0;
+  shadowMap.autoUpdate = ride.active || ride.loading;
+  if (shadowMap.autoUpdate) shape = NaN;
+  else shadowMap.needsUpdate = moved();
   if (quality > 0) composer.render();
   else renderer.render(scene, camera);
 }
@@ -1462,12 +1480,10 @@ let slowFrames = 0;
 let checked = 0;
 let lastQualityCheck = 0;
 let shown = 0; // when the frame rate was last written out
-let drawn = 0; // when the last picture was meant to be seen
 renderer.setAnimationLoop((t) => beat.call(t));
 function frame(t) {
   const raw = clock.getDelta();
-  const even = (t - drawn) / 1000; // steadier than when each one happened to be drawn
-  drawn = t;
+  const even = beat.even(t); // steadier than when each one happened to be drawn
   const dt = Math.min(0.05, raw);
   const now = performance.now();
   if (ride.loading) {
@@ -1483,7 +1499,7 @@ function frame(t) {
   if (ride.active) {
     clip.tell();
     if (clip.maker.state === 'getting ready') return; // all it has for trying what works here
-    ride.update(pace.fast && even > 0 && even < 0.1 ? even : raw);
+    ride.update(even > 0 && even < 0.1 ? even : raw);
     engine.update(dt);
     if (engine.master) placeEars(ride.view === 'rider');
     renderFrame();

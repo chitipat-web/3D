@@ -80,7 +80,7 @@ export function createWorld(track, { small = false } = {}) {
         const k = r * (last + 1);
         nm.setXYZ(k + hem, nm.getX(k + next), nm.getY(k + next), nm.getZ(k + next));
       }
-      add(g, mat, 'Shoulder', { receive: true }).renderOrder = -4;
+      add(g, mat, 'Shoulder', { receive: true }).renderOrder = 61;
     }
     const axis = (from, to) => {
       const a = [];
@@ -106,7 +106,7 @@ export function createWorld(track, { small = false } = {}) {
     const g = sheet(zs.length, W, (r, q) => [xs[q], y[r * W + q] - dip[r * W + q] - 0.004, zs[r]], (r, q) => n.set((h(r, q - 1) - h(r, q + 1)) / run(xs, q), 1, (h(r - 1, q) - h(r + 1, q)) / run(zs, r)).normalize().toArray());
     // seen from above
     for (let k = 0, a = g.index.array; k < a.length; k += 3) [a[k + 1], a[k + 2]] = [a[k + 2], a[k + 1]];
-    add(g, mat, 'Country').renderOrder = -5;
+    add(g, mat, 'Country').renderOrder = 62;
   }
 
   // ---- road: darker on the racing line, and newer in some places
@@ -123,7 +123,7 @@ export function createWorld(track, { small = false } = {}) {
     const patch = NEW.find(([a, b]) => s >= a && s < b)?.[2] ?? 1;
     const old = 0.96 + noise2(s * 0.013, 4) * 0.12;
     return [-6, -4.8, -3.6, -2.4, -1.2, 0, 1.2, 2.4, 3.6, 4.8, 6].map((d) => [d, 0, (d + ROAD_HALF) / (2 * ROAD_HALF), patch * old * (1 - 0.3 * load[j] * Math.exp(-(((d - track.lineOff[j]) / 1.9) ** 2)))]);
-  }), mat, 'Road', { receive: true });
+  }), mat, 'Road', { receive: true }).renderOrder = 60; // the ground comes last: what stands before it need not be drawn twice
   add(ribbon(track, (i) => {
     const a = load[track.at(i)];
     return [[-2, 0], [-1, 0.75], [0, 1], [1, 0.75], [2, 0]].map(([d, q], k) => [d, 0.001, k / 4, [0.05, 0.05, 0.055, q * Math.min(1, 0.25 + a)]]);
@@ -254,6 +254,9 @@ export function createWorld(track, { small = false } = {}) {
     o.updateMatrix();
     // sharpness of the ground far ahead, one of the dearer things to draw
     if (o.material?.map) o.material.map.anisotropy = Math.min(o.material.map.anisotropy, small ? 4 : 8);
+    // three.js draws a see-through sheet with two sides twice, and works out its
+    // program anew each time; here all of them are flat
+    if (o.material?.transparent && o.material.side === THREE.DoubleSide) o.material.forceSinglePass = true;
   });
   world.updateMatrixWorld(true);
   return world;

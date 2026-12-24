@@ -77,7 +77,12 @@ export class Shade {
       vertexShader: `uniform vec4 box; varying float y; void main(){ ${world} vec2 at = p.xz; y = p.y; ${place} }`,
       fragmentShader: 'varying float y; void main(){ gl_FragColor = vec4( y, 0.0, 0.0, 1.0 ); }',
     });
+    // from above there is no nearer or farther: the last one counts, the other way
+    // round than in the ride, where the shoulder comes before the country
+    const turn = () => this.ground.forEach((o) => { o.renderOrder *= -1; });
+    turn();
     this.#stamp(lie, this.ground, high);
+    turn();
     high.dispose();
 
     // what stands there, thrown down along the sun, and straight down

@@ -162,6 +162,26 @@ if (await until('the bike', () => $('html.ready'))) {
   }
   $('#tab-files').click();
   ok(seen() === '0110', 'the garage with its tools: ' + seen());
+  // revving the engine: the needle turns, the picture under it stays as it is
+  {
+    let face, needle;
+    V.scene.traverse((o) => { if (o.name === 'GaugeFace') face = o; if (o.name === 'GaugeNeedle') needle = o; });
+    if ($('#engine-rev').disabled) $('#engine-start').click();
+    await until('the engine', () => V.engine.rpm > 900, 30000);
+    const { version } = face.material.map;
+    const gas = (type) => $('#engine-rev').dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1 }));
+    const low = needle.rotation.z;
+    let top = 0, far = 0, pictures = 0, going = true;
+    const look = () => { pictures++; top = Math.max(top, V.engine.rpm); far = Math.max(far, Math.abs(needle.rotation.z - low)); if (going) requestAnimationFrame(look); };
+    look();
+    gas('pointerdown');
+    await until('full throttle', () => top > 9000, 40000);
+    gas('pointerup');
+    await w(1000 * slow);
+    going = false;
+    ok(far > 0.4 && face.material.map.version - version < 8, 'revs in the garage to ' + Math.round(top) + ' rpm: ' + pictures + ' pictures, dials painted ' + (face.material.map.version - version) + ' times, needle turned ' + Math.round(far * 57.3) + ' degrees');
+    $('#engine-start').click();
+  }
   // the iPhone opens a window for each: there the video is the one to see
   if (window.__film && !window.ZX6RApp.share) V.clip.save(window.__film, (t) => console.log('     ' + t));
   else $('#save-png').click();

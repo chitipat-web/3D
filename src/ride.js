@@ -231,7 +231,7 @@ export class Ride {
       w.add(sp);
       const ring = (r0, r1, zs, mat, alpha) => {
         const m = mat.clone();
-        Object.assign(m, { transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+        Object.assign(m, { transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
         const g = new THREE.Group();
         for (const z of zs) {
           const q = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 72, 1), m);
@@ -392,7 +392,7 @@ export class Ride {
     tell(0.55);
     await paint();
     const { bike, light, parts, chain, blur, hooks: { kit } } = this;
-    const frames = new Map([this.steerIn, this.swingIn, parts.FrontWheel, parts.RearWheel, kit.damperBody, kit.damperRod].filter(Boolean).map((o) => [o, o]));
+    const frames = new Map([this.steerIn, this.swingIn, parts.FrontWheel, parts.RearWheel, kit.damperBody, kit.damperRod, this.M.gauge?.needle].filter(Boolean).map((o) => [o, o]));
     for (const o of this.sliding) if (!frames.has(o)) frames.set(o, this.slideIn);
     LightBike.hook(this.renderer);
     await light.show({
@@ -1096,8 +1096,11 @@ export class Ride {
     air.airFix.value = 1 / this.lit;
     // tail light brightens under braking
     this.M.ledRed.emissiveIntensity = sim.brk > 0.05 ? 9 : 3;
-    // instruments: often enough to read, without repainting every frame
-    if (this.M.gauge && this.frame % (this.view === 'rider' ? 3 : 24) === 0) this.M.gauge.set({ rpm: sim.rpm, on: true, speed: Math.round(sim.v * 3.6), gear: sim.neutral ? 'N' : sim.gear });
+    // instruments: the figures often enough to read, without repainting every frame
+    if (this.M.gauge) {
+      if (this.frame % (this.view === 'rider' ? 6 : 24) === 0) this.M.gauge.set({ rpm: sim.rpm, on: true, speed: Math.round(sim.v * 3.6), gear: sim.neutral ? 'N' : sim.gear });
+      else this.M.gauge.turn(sim.rpm);
+    }
   }
 
   // height of the road, or of the grass beside it, not far from the bike

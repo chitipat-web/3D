@@ -230,6 +230,7 @@ export class LightBike {
     this.sheets = [];
     this.palettes = new Map();
     this.caster = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    this.deep = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); // the rider's own: it bends
   }
 
   #thin(geometry, group, want, error) {
@@ -302,7 +303,7 @@ export class LightBike {
         const to = own ? o : frame;
         let look = m;
         if (!own && !keep.has(m) && isPlain(m)) {
-          const kind = `${m.side} ${m.envMapIntensity}`;
+          const kind = `${m.side} ${m.envMapIntensity} ${inside}`; // each material for one kind of mesh, or three.js looks up its program again for every one
           if (!this.palettes.has(kind)) this.palettes.set(kind, palette(m.side, m.envMapIntensity));
           look = this.palettes.get(kind);
         }
@@ -341,6 +342,7 @@ export class LightBike {
       const m = put(join(parts, ['position', ...(inside ? ['skinIndex', 'skinWeight'] : [])]), this.caster, frame, inside);
       m.name = 'LightShadow';
       m.castShadow = true;
+      if (inside) m.customDepthMaterial = this.deep;
       m.layers.set(SHADOW);
     }
     for (const [o] of this.full) o.layers.set(HIDDEN);

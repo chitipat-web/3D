@@ -95,6 +95,11 @@ export function buildInstruments(M) {
   face.name = 'GaugeFace';
   face.material.name = 'gauge';
   const inner = new THREE.Group();
+  if (gauge) {
+    gauge.needle.scale.setScalar(R);
+    gauge.needle.position.z = 0.0007;
+    inner.add(gauge.needle);
+  }
   inner.add(mesh(g, M.plastic, 'GaugeHousing'), face, mesh(merge(bright), M.gaugeFrame, 'GaugeFrames'), mesh(merge(knobs), M.lampBezel, 'GaugeKnobs'));
   // turn the x-y face to look back at the rider: +z -> -x, +x -> +z
   inner.rotation.y = -Math.PI / 2;

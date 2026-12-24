@@ -66,6 +66,8 @@ export class Beat {
     this.gaps = [];
     this.last = 0;
     this.passed = 0;
+    this.seen = 0; // when the last picture was meant to be seen
+    this.over = 0; // ms not yet worked off, see even()
   }
 
   // the browser itself is quick
@@ -95,6 +97,25 @@ export class Beat {
       // too late: the next call is about to come
       if (performance.now() < t + gap * 0.95) this.draw(at);
     }, Math.max(0, at - performance.now()));
+  }
+
+  // Seconds from the last picture to this one, meant to be seen at t. The times
+  // that browsers give are off by up to a millisecond, more when a call comes
+  // late, and what moves by such steps trembles. Pictures are seen at whole
+  // beats: counts those, and works off slowly what is left over.
+  even(t) {
+    const gap = t - this.seen;
+    this.seen = t;
+    const beat = this.twice && !this.native && this.pace() === 'quick' ? this.lately / 2 : this.lately;
+    const steps = Math.max(1, Math.round(gap / beat)) * beat;
+    this.over += gap - steps;
+    if (!(gap > 0 && gap < 250) || Math.abs(this.over) > beat * 0.6) {
+      this.over = 0;
+      return gap / 1000;
+    }
+    const some = this.over * 0.06;
+    this.over -= some;
+    return (steps + some) / 1000;
   }
 
   #measure(gap) {

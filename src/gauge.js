@@ -1,7 +1,8 @@
 // Instrument cluster of the 2019 ZX-6R, laid out from the press close-up of
 // the dash (rectified): warning lamps and two knobs in the left wing, the
 // analogue tachometer with the gear/clock LCD set into it, and the main LCD
-// in the right wing. The texture can be redrawn live (rpm, gear, speed).
+// in the right wing. The texture is redrawn when gear, speed or lamps change;
+// the needle is a part of its own, so that turning it costs nothing.
 import * as THREE from 'three';
 
 // cluster coordinates: tachometer radius = 1, origin at its centre, y up
@@ -20,6 +21,7 @@ export const GAUGE_RIGHT = [...arc(1.13, -58, 58, 16), [0.66, 1.16], [2.0, 0.78]
 // the two setting knobs (modelled in 3-D on the cluster)
 export const GAUGE_KNOBS = [[-1.22, 0.47], [-1.14, -0.62]];
 
+const SHIFT = 14500; // rpm at which the shift light comes on
 // tachometer: the scale is squeezed below 4000 rpm
 const SCALE = [[0, 263.5], [1, 254.5], [2, 247], [3, 238.5], [4, 230], [5, 218], [6, 206], [8, 179], [10, 156], [12, 131], [14, 106.5], [16, 81.5], [18, 59]];
 const angleAt = (k) => {
@@ -43,7 +45,6 @@ export function createGauge() {
   tex.anisotropy = 8;
   const state = { rpm: 0, gear: 'N', on: true, speed: 0 };
   let K = c.width / (GAUGE_BOX.x1 - GAUGE_BOX.x0);
-  let fine = 25; // rpm that count as a change
   const X = (x) => (x - GAUGE_BOX.x0) * K;
   const Y = (y) => (GAUGE_BOX.y1 - y) * K;
   const path = (pts, close = true) => {
@@ -177,11 +178,7 @@ export function createGauge() {
     text('CLOCK', 0.42, -0.24, 0.055, ink);
     number('100', 0.86, -0.34, 0.08, 0.13, 0.02, ink);
     text(':', 0.55, -0.335, 0.13, ink, { style: 'normal' });
-    // hub and needle
-    const na = angleAt(state.rpm / 1000);
-    const nx = Math.cos(na);
-    const ny = Math.sin(na);
-    fill([[-0.045 * ny + 0.05 * nx, 0.045 * nx + 0.05 * ny], [0.88 * nx - 0.008 * ny, 0.88 * ny + 0.008 * nx], [0.88 * nx + 0.008 * ny, 0.88 * ny - 0.008 * nx], [0.045 * ny + 0.05 * nx, -0.045 * nx + 0.05 * ny]], '#f7f6f5');
+    // the hub that the needle comes out of
     fill([[0.12, 0.13], [-0.06, 0.18], [-0.18, 0.05], [-0.13, -0.13], [0.05, -0.18], [0.18, -0.05]], '#0f0e0e');
     // ---- right wing: main LCD
     fill([[0.84, 0.52], [1.92, 0.52], [2.08, 0.2], [1.98, -0.64], [0.84, -0.64], [1.08, -0.4], [1.16, -0.05], [1.12, 0.26]], '#0f0e0e');
@@ -209,24 +206,32 @@ export function createGauge() {
     // right arrow lamp and shift light
     fill([[0.72, 0.68], [0.74, 0.9], [1.0, 0.92], [1.2, 0.72]], '#0d0c0c');
     fill([[0.8, 0.77], [0.9, 0.77], [0.9, 0.72], [1.0, 0.81], [0.9, 0.89], [0.9, 0.84], [0.8, 0.84]], '#3c4a40');
-    const shift = on && state.rpm > 14500;
+    const shift = on && state.rpm > SHIFT;
     fill([[0.76, -0.94], [0.8, -0.76], [1.08, -0.76], [1.04, -0.94]], shift ? '#ffb347' : '#c8642c');
     tex.needsUpdate = true;
   }
   draw();
+  const lamps = () => `${state.rpm < 100} ${state.rpm > SHIFT}`;
+  const needle = new THREE.Mesh(
+    new THREE.ShapeGeometry(new THREE.Shape([[0.14, 0.037], [0.88, 0.008], [0.88, -0.008], [0.14, -0.037]].map(([x, y]) => new THREE.Vector2(x, y)))),
+    new THREE.MeshStandardMaterial({ name: 'needle', color: '#f7f6f5', roughness: 0.5, emissive: '#ffffff', emissiveIntensity: 0.32 })
+  );
+  needle.name = 'GaugeNeedle';
+  needle.rotation.z = angleAt(0);
   return {
     texture: tex,
+    needle, // in cluster coordinates, to be scaled
     draw,
     set(next) {
+      const lit = lamps();
       let changed = false;
       for (const k of Object.keys(next)) {
-        const v = next[k];
-        if (k === 'rpm' ? Math.abs(state.rpm - v) > fine : state[k] !== v) {
-          state[k] = v;
-          changed = true;
-        }
+        if (state[k] === next[k]) continue;
+        state[k] = next[k];
+        if (k !== 'rpm') changed = true;
       }
-      if (changed) draw();
+      needle.rotation.z = angleAt(state.rpm / 1000);
+      if (changed || lamps() !== lit) draw();
     },
     // Redrawn many times a second while riding, a picture this large would
     // hold up the frames: a smaller one is sharp enough from the saddle.
@@ -235,9 +240,12 @@ export function createGauge() {
       c.width = width;
       c.height = Math.round((width * 1351) / 2048);
       K = width / (GAUGE_BOX.x1 - GAUGE_BOX.x0);
-      fine = width < 2048 ? 90 : 25;
       tex.dispose(); // its size on the graphics card is fixed
       draw();
+    },
+    // the needle alone
+    turn(rpm) {
+      needle.rotation.z = angleAt(rpm / 1000);
     },
     state,
   };

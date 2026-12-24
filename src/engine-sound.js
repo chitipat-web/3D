@@ -50,6 +50,7 @@ export class EngineSound {
     this.revs = new RevModel();
     this.mode = ''; // 'worklet' or 'page' once it plays
     this.q = {};
+    this.aims = new Map(); // where each knob was last told to go
   }
 
   // Must be called from a user gesture (browsers block audio otherwise).
@@ -70,7 +71,7 @@ export class EngineSound {
     if (!this.ctx) {
       let ctx;
       try {
-        ctx = new AC({ sampleRate: 48000, latencyHint: 'interactive' });
+        ctx = new AC({ sampleRate: 48000, latencyHint: 'balanced' });
       } catch {
         ctx = new AC();
       }
@@ -205,11 +206,19 @@ export class EngineSound {
     return this.ctx.currentTime;
   }
 
+  // Turns a knob towards v, unless that would not be heard: the browser keeps a
+  // list of all it is told, and sixty times a second for twenty knobs is a lot.
+  #aim(knob, v, tau) {
+    const was = this.aims.get(knob);
+    if (was !== undefined && Math.abs(v - was) <= 0.012 * Math.max(Math.abs(was), 0.02) && (v || !was)) return;
+    this.aims.set(knob, v);
+    knob.setTargetAtTime(v, this.now, tau);
+  }
+
   // Where the listener stands. Each of exhaust, intake and machine:
   // { d: metres away, pan: -1 left .. 1 right, tone: low-pass in Hz }.
   place(ex = { d: 2.6, pan: -0.25 }, into = { d: 2.6, pan: 0.2 }, mech = { d: 2.4, pan: 0 }, { outdoor = false, helmet = false } = {}) {
     if (!this.ears) return;
-    const t = this.now;
     this.helmet = helmet;
     // the intake is the quieter one but the rider sits right above it
     const base = [1, 2.4, 1.5];
@@ -217,12 +226,12 @@ export class EngineSound {
       const g = base[i] * Math.min(1.9, (2.4 / Math.max(0.5, s.d)) ** 0.75);
       const a = ((Math.max(-1, Math.min(1, s.pan)) * 0.7 + 1) * Math.PI) / 4;
       const e = this.ears[i];
-      e.l.gain.setTargetAtTime(g * Math.cos(a), t, 0.06);
-      e.r.gain.setTargetAtTime(g * Math.sin(a), t, 0.06);
-      e.tone.frequency.setTargetAtTime(Math.min(s.tone || 18000, this.ctx.sampleRate * 0.45), t, 0.06);
+      this.#aim(e.l.gain, g * Math.cos(a), 0.06);
+      this.#aim(e.r.gain, g * Math.sin(a), 0.06);
+      this.#aim(e.tone.frequency, Math.min(s.tone || 18000, this.ctx.sampleRate * 0.45), 0.06);
     });
-    this.rooms[0].gain.setTargetAtTime(outdoor ? 0 : 0.5, t, 0.1);
-    this.rooms[1].gain.setTargetAtTime(outdoor && !helmet ? 1.3 : 0, t, 0.1);
+    this.#aim(this.rooms[0].gain, outdoor ? 0 : 0.5, 0.1);
+    this.#aim(this.rooms[1].gain, outdoor && !helmet ? 1.3 : 0, 0.1);
   }
 
   // Advance the simulation; returns the current rpm.
@@ -248,16 +257,18 @@ export class EngineSound {
     this.send({ ...q });
     const air = this.drive && !this.muted ? Math.min(1, this.drive.speed / 72) : 0;
     const gust = 1 + 0.22 * Math.sin(t * 1.7) * Math.sin(t * 0.61 + 1) + 0.12 * Math.sin(t * 5.3);
-    this.windGain.gain.setTargetAtTime((this.helmet ? 0.85 : 0.4) * air ** 1.7 * gust, t, 0.12);
-    this.wind.frequency.setTargetAtTime((this.helmet ? 180 : 320) + 1100 * air * gust, t, 0.12);
-    this.tyreGain.gain.setTargetAtTime(0.09 * air, t, 0.1);
-    this.tyre.frequency.setTargetAtTime(450 + 700 * air, t, 0.1);
+    this.#aim(this.windGain.gain, (this.helmet ? 0.85 : 0.4) * air ** 1.7 * gust, 0.12);
+    this.#aim(this.wind.frequency, (this.helmet ? 180 : 320) + 1100 * air * gust, 0.12);
+    this.#aim(this.tyreGain.gain, 0.09 * air, 0.1);
+    this.#aim(this.tyre.frequency, 450 + 700 * air, 0.1);
     const { squeal = 0, scrape = 0 } = this.muted ? {} : this.drive || {};
-    this.squealGain.gain.setTargetAtTime(1.5 * squeal, t, 0.05);
-    const pitch = 1 - 0.12 * squeal + 0.05 * Math.sin(t * 9.1) * Math.sin(t * 3.7);
-    this.squeal.forEach((f, i) => f.frequency.setTargetAtTime([980, 1530][i] * pitch, t, 0.04));
-    this.scrapeGain.gain.setTargetAtTime(scrape * (0.55 + 0.3 * Math.sin(t * 23) * Math.sin(t * 7.3 + 1) + 0.15 * Math.sin(t * 61)), t, 0.02);
-    this.master.gain.setTargetAtTime(this.muted ? 0 : 0.9, t, 0.03);
+    this.#aim(this.squealGain.gain, 1.5 * squeal, 0.05);
+    if (squeal) {
+      const pitch = 1 - 0.12 * squeal + 0.05 * Math.sin(t * 9.1) * Math.sin(t * 3.7);
+      this.squeal.forEach((f, i) => this.#aim(f.frequency, [980, 1530][i] * pitch, 0.04));
+    }
+    this.#aim(this.scrapeGain.gain, scrape * (0.55 + 0.3 * Math.sin(t * 23) * Math.sin(t * 7.3 + 1) + 0.15 * Math.sin(t * 61)), 0.02);
+    this.#aim(this.master.gain, this.muted ? 0 : 0.9, 0.03);
     return this.rpm;
   }
 }

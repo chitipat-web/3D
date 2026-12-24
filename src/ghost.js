@@ -173,9 +173,9 @@ export class Ghost {
     this.ds = 0;
   }
 
-  #mesh(geometry, make = (m) => new THREE.Mesh(geometry, m)) {
+  #mesh(geometry, make = (m) => new THREE.Mesh(geometry, m), looks = [this.solid, this.mat]) {
     const g = new THREE.Group();
-    [this.solid, this.mat].forEach((m, i) => {
+    looks.forEach((m, i) => {
       const o = make(m);
       o.renderOrder = 5 + i;
       o.frustumCulled = !o.isSkinnedMesh;
@@ -210,7 +210,7 @@ export class Ghost {
       const o = new THREE.SkinnedMesh(geometry, m);
       o.bind(skeleton, new THREE.Matrix4());
       return o;
-    });
+    }, [this.solid.clone(), glass(this.uniforms)]); // see LightBike: a material for one kind of mesh
     this.rider.add(...this.bones);
   }
 

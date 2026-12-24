@@ -143,4 +143,40 @@ r = quick(PHONE, { per: 11, mode: 'sharp' });
 ok(r.fps > 55 && r.log.every(([, q]) => q === full), `sharp, not quick enough: keeps the full picture: ${tell(r)}`);
 r = quick(PHONE, { per: 5, mode: 'smooth' });
 ok(r.fps > 118 && r.step.fast && r.step.ratio < full * 0.75, `smooth: ${tell(r)}`);
+
+// ---- the time between two pictures, as the ride gets it: the browser's clock is
+// off by up to a millisecond, and now and then a picture is left out
+function even({ hz, twice = false, round = 1, drop = 0, seconds = 20, then = null }) {
+  const beat = new Beat({ draw() {}, pace: () => (twice ? 'quick' : 'steady'), twice });
+  let seed = 5;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const steps = [];
+  let true0 = 0;
+  let at = 1000;
+  let sum = 0;
+  let last = null;
+  while (at < 1000 + seconds * 1000) {
+    const tick = 1000 / (then && at > 1000 + then.at * 1000 ? then.hz : hz);
+    at += tick * (rnd() < drop ? 2 : 1);
+    const said = Math.round(at / round) * round + (rnd() < 0.05 ? 0.4 : 0);
+    beat.call(said);
+    clearTimeout(beat.timer);
+    for (const t of twice ? [said, said + beat.lately / 2] : [said]) {
+      const dt = beat.even(t) * 1000;
+      const real = last === null ? 0 : t - last;
+      last = t;
+      if (at < 3000) continue;
+      if (!true0) true0 = t - dt;
+      sum += dt;
+      const one = tick / (twice ? 2 : 1);
+      steps.push([Math.abs(dt / one - Math.round(dt / one)) * one, Math.abs(real / one - Math.round(real / one)) * one]);
+    }
+  }
+  const mid = (k) => steps.reduce((q, x) => q + x[k], 0) / steps.length;
+  return { off: mid(0), was: mid(1), drift: sum - (last - true0) };
+}
+for (const [name, o] of Object.entries({ 'iPhone, 60 calls in whole ms': { hz: 60 }, '59.94 Hz': { hz: 59.94 }, 'drawn twice': { hz: 60, twice: true }, '120 Hz': { hz: 120 }, '90 Hz, some left out': { hz: 90, drop: 0.03 }, '60 Hz, slows to 30': { hz: 60, then: { at: 8, hz: 30 } }, '144 Hz, exact clock': { hz: 144, round: 0.1 } })) {
+  const q = even(o);
+  ok(q.off < 0.12 && q.off <= q.was && Math.abs(q.drift) < 9, `${name}: steps off by ${q.off.toFixed(3)} ms, by the browser's clock ${q.was.toFixed(3)}; ${q.drift.toFixed(1)} ms out after 17 s`);
+}
 process.exit(bad ? 1 : 0);
