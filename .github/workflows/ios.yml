@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches-ignore: [gh-pages] # a copy of main
-    paths: ['app/ios/**', 'app/*.js', 'tools/app-page.mjs', '.github/workflows/ios.yml']
+    paths: ['app/ios/**', '!app/ios/testflight.mjs', 'app/*.js', 'tools/app-page.mjs', '.github/workflows/ios.yml']
 permissions:
   contents: read
 concurrency:

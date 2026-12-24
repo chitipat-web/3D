@@ -64,8 +64,8 @@ jobs:
           for to in export upload; do
             options $to
             xcodebuild -exportArchive -archivePath out/ZX6R.xcarchive -exportPath out/$to -exportOptionsPlist $to.plist \
-              -allowProvisioningUpdates -authenticationKeyPath "$KEY_FILE" -authenticationKeyID "$ASC_KEY_ID" \
-              -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee $to.log
+              -allowProvisioningUpdates -authenticationKeyPath "$KEY_FILE" -authenticationKeyID "${{ steps.apple.outputs.key }}" \
+              -authenticationKeyIssuerID "${{ steps.apple.outputs.issuer }}" 2>&1 | tee $to.log
             if [ ${PIPESTATUS[0]} != 0 ]; then
               grep -qiE 'cloud signing|cloud-managed|No signing certificate' $to.log && echo '::error::Apple ไม่ยอมเซ็นให้: คีย์ต้องเป็น Team Key ที่เลือก Access เป็น Admin ให้สร้างคีย์ใหม่แล้วเปลี่ยน secret ทั้งสามตัว'
               exit 1
