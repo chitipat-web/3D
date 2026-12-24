@@ -25,6 +25,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             app
+            server/src
             src
             assets
             tools
