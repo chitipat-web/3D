@@ -8,6 +8,10 @@ function at(i) {
 }
 for (const C of [Array, String, Object.getPrototypeOf(Uint8Array)]) add(C.prototype, 'at', at);
 add(Object, 'hasOwn', (o, k) => Object.prototype.hasOwnProperty.call(o, k));
+for (const C of [Element, Document, DocumentFragment]) add(C.prototype, 'replaceChildren', function (...nodes) {
+  while (this.lastChild) this.removeChild(this.lastChild);
+  this.append(...nodes);
+});
 add(CanvasRenderingContext2D.prototype, 'roundRect', function (x, y, w, h, radius) {
   const r = Math.min(radius, Math.abs(w) / 2, Math.abs(h) / 2);
   this.moveTo(x + r, y);
