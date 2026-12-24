@@ -237,10 +237,10 @@ export class Room {
     if (s.phase === 'load') {
       const on = this.racing.filter((r) => !r.away && !r.out);
       if (!on.some((r) => !r.bot)) s.phase = 'lobby';
-      else if (on.every((r) => r.here) || now >= s.end) {
+      // the slow ones are left behind only when somebody is out there waiting
+      else if (on.every((r) => r.here) || (now >= s.end && this.racing.some((r) => r.here && !r.bot))) {
         if (now >= s.end) for (const r of this.racing) if (!r.here) r.in = false;
-        if (!this.racing.some((r) => r.here && !r.bot)) s.phase = 'lobby';
-        else Object.assign(s, { phase: 'race', at: now + LIGHTS, end: now + LIGHTS + s.race.laps * 6 * 60e3 });
+        Object.assign(s, { phase: 'race', at: now + LIGHTS, end: now + LIGHTS + s.race.laps * 6 * 60e3 });
       }
     }
     if (s.phase === 'race') {

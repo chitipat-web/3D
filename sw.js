@@ -11,7 +11,7 @@ const FILES = {
  "icons/maskable-512.png": "d3fc78676758bced7b13",
  "index.html": "795243796654c94dbdfc",
  "manifest.webmanifest": "f1258e452afbcab0dc6c",
- "server/src/room.js": "c22c33aa575cb212ba8a",
+ "server/src/room.js": "69555a95a2db5305d603",
  "src/accessories.js": "aed45a6a8d21cf42b012",
  "src/accessory-chassis.js": "36bbe9ae10735f460a31",
  "src/accessory-fittings.js": "4574202885070bf67006",

@@ -36,6 +36,29 @@ const hello = (i, more = {}) => ({ key: key(i), name: `คนที่ ${i}`, lo
   room.away(4, 3000);
   ok(room.join(hello(4), 4000).id === 4 && !room.rider(4).away, 'who comes back gets the same seat');
 }
+// slow phones: whoever is alone is waited for, however long the circuit takes
+{
+  const { room, last } = make();
+  room.join(hello(0, { make: true, can: 1 }), 0);
+  room.hear(0, { t: 'set', bots: 2 }, 10);
+  room.hear(0, { t: 'go' }, 100);
+  const run = last(0).run;
+  room.check(46e3);
+  room.check(120e3);
+  ok(last(0).phase === 'load' && room.rider(0).in, 'a slow phone alone with computer riders is waited for');
+  room.hear(0, { t: 'here', run }, 170e3);
+  ok(last(0).phase === 'race' && room.rider(0).in && last(0).at === 176e3, 'and gets its lights');
+}
+{
+  const { room, last } = make();
+  for (const i of [0, 1, 2]) room.join(hello(i, { make: !i }), 0);
+  room.hear(0, { t: 'go' }, 100);
+  const run = last(0).run;
+  room.check(50e3);
+  ok(last(0).phase === 'load', 'three slow phones: all are waited for');
+  room.hear(1, { t: 'here', run }, 60e3);
+  ok(last(1).phase === 'race' && room.rider(1).in && !room.rider(0).in, 'late, the first one there does not wait for the others');
+}
 // a race
 {
   const { room, last } = make();
