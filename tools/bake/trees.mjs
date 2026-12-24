@@ -175,10 +175,10 @@ const make = {
   },
   spruce(t) {
     const H = 12;
-    t.wood.push([0, -0.1, 0, 0, H * 0.98, 0, 0.17, 0.015, 1]);
-    for (let y = 0.45; y < H * 0.985; ) {
+    t.wood.push([0, -0.1, 0, 0, H * 1.03, 0, 0.17, 0.012, 1]);
+    for (let y = 0.45; y < H; ) {
       const f = 1 - y / H;
-      const long = 2.5 * f ** 0.78 * t.span(0.82, 1.1) + 0.12;
+      const long = 2.5 * f ** 0.9 * t.span(0.82, 1.1) + 0.05;
       const n = 6 + floor(t.rnd() * 3);
       const a0 = t.rnd() * 7;
       for (let k = 0; k < n; k++) t.bough(y + t.span(-0.16, 0.16), a0 + (k / n) * PI * 2 + t.span(-0.35, 0.35), long * t.span(0.62, 1.14), 0.75 * f + 0.1, 0.42);

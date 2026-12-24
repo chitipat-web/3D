@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './geom.js';
 import { PIT, country, shoulder } from './ride-ground.js';
-import { box, offset, pillow, ribbon, std, tinted } from './ride-mesh.js';
+import { box, indoors, offset, pillow, ribbon, std, tinted } from './ride-mesh.js';
 import { banner, canvas, concrete, crowd, garage, rnd, smooth, span, texture, tyres, wire } from './ride-textures.js';
 
 const { atan, atan2, cos, floor, hypot, max, min, PI, round, sin } = Math;
@@ -444,9 +444,11 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     const inside = [];
     const shutters = [];
     const lights = [];
+    const rooms = []; // where the sun does not reach
     const wall = '#dcdfe0';
-    for (let k = 0; k <= bays; k++) parts.push(tinted(box(0.6, 4.4, 0.7, x0 + k * bw, 2.2, FRONT + 0.35), wall), tinted(box(0.2, 4.4, deep, x0 + k * bw, 2.2, FRONT + deep / 2), '#c7cbcd'));
-    parts.push(tinted(box(L, 0.12, deep, mid, 4.34, FRONT + deep / 2), '#aeb3b6'), tinted(box(L, 0.03, deep, mid, 0.03, FRONT + deep / 2), '#6b7074'));
+    for (let k = 0; k <= bays; k++) parts.push(tinted(box(0.6, 4.4, 0.7, x0 + k * bw, 2.2, FRONT + 0.35), wall));
+    for (let k = 0; k <= bays; k++) rooms.push(tinted(box(0.2, 4.4, deep, x0 + k * bw, 2.2, FRONT + deep / 2 + 0.3), '#c7cbcd'));
+    rooms.push(tinted(box(L, 0.12, deep, mid, 4.34, FRONT + deep / 2), '#aeb3b6'), tinted(box(L, 0.03, deep, mid, 0.03, FRONT + deep / 2), '#6b7074'));
     for (let k = 0; k < bays; k++) {
       const x = x0 + (k + 0.5) * bw;
       if ((k * 7) % 5 < 3) {
@@ -455,10 +457,10 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
         for (let q = 0; q < 4; q++) u.setX(q, (u.getX(q) + (k % 4)) / 4);
         inside.push(p);
         for (const z of [2, 5]) lights.push(new THREE.PlaneGeometry(bw - 2.4, 0.22).rotateX(PI / 2).translate(x, 4.25, FRONT + z));
-        if (k % 2) parts.push(...person(x - 1.6, 0.05, FRONT + 1.2, team[k % 6], DARK, span(-0.8, 0.8)), ...person(x + 1.2, 0.05, FRONT + 2.4, team[k % 6], DARK, span(-2, 2)));
+        if (k % 2) rooms.push(...person(x - 1.6, 0.05, FRONT + 1.2, team[k % 6], DARK, span(-0.8, 0.8)), ...person(x + 1.2, 0.05, FRONT + 2.4, team[k % 6], DARK, span(-2, 2)));
         // tyres and a tool trolley by the door
-        for (let q = 0; q < 3; q++) parts.push(tinted(new THREE.CylinderGeometry(0.31, 0.31, 0.19, 12).translate(x + 2.7, 0.12 + q * 0.2, FRONT + 0.9), '#141517'));
-        parts.push(tinted(box(0.9, 1, 0.5, x - 2.7, 0.52, FRONT + 1.1), k % 3 ? '#a32020' : '#3a3f44'));
+        for (let q = 0; q < 3; q++) rooms.push(tinted(new THREE.CylinderGeometry(0.31, 0.31, 0.19, 12).translate(x + 2.7, 0.12 + q * 0.2, FRONT + 0.9), '#141517'));
+        rooms.push(tinted(box(0.9, 1, 0.5, x - 2.7, 0.52, FRONT + 1.1), k % 3 ? '#a32020' : '#3a3f44'));
       } else shutters.push(plane(bw - 0.6, 4.3, x, 2.15, FRONT + 0.3, PI));
       // the team's name over the door
       parts.push(tinted(box(bw - 0.7, 0.5, 0.08, x, 4.72, FRONT - 0.03), team[(k * 5) % 6]));
@@ -476,10 +478,11 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     parts.push(tinted(box(12, 17, 12, tx, 8.5, FRONT + 6.4), '#e3e6e7'), tinted(box(13.4, 0.35, 13.4, tx, 17.1, FRONT + 6.4), '#f0f2f2'), tinted(box(12.1, 0.5, 12.1, tx, 13, FRONT + 6.4), GREEN));
     for (const e of [-3, 0, 3]) parts.push(tinted(tube(0.05, 5, tx + e, 19.6, FRONT + 6, 6), '#a5abaf'));
     put(mergeGeometries(parts), std({ vertexColors: true, roughness: 0.66, side: THREE.DoubleSide }), 'PitBuilding');
+    put(mergeGeometries(rooms), indoors(std({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide })), 'PitRooms');
     const glass = [plane(L, 3.1, mid, 6.75, FRONT + 1.5, PI)];
     for (const y of [15, 10.6, 7.6, 4.6]) glass.push(plane(11, y > 14 ? 2.7 : 1.5, tx, y, FRONT + 0.36, PI), plane(11, y > 14 ? 2.7 : 1.5, tx - 6.04, y, FRONT + 6.4, -PI / 2), plane(11, y > 14 ? 2.7 : 1.5, tx + 6.04, y, FRONT + 6.4, PI / 2));
     put(mergeGeometries(glass), std({ color: '#26333b', roughness: 0.08, metalness: 0.5, envMapIntensity: 1.5 }), 'PitGlass');
-    put(mergeGeometries(inside), new THREE.MeshStandardMaterial({ map: garage(), emissive: '#ffffff', emissiveMap: garage(), emissiveIntensity: 0.34, roughness: 0.8 }), 'GarageInside');
+    put(mergeGeometries(inside), indoors(std({ map: garage(), emissive: '#ffffff', emissiveMap: garage(), emissiveIntensity: 0.3, roughness: 0.8 })), 'GarageInside');
     put(mergeGeometries(lights), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.25, 2.3) }), 'GarageLights');
     const [sc, sg] = canvas(128, 128);
     for (let y = 0; y < 128; y += 8) {

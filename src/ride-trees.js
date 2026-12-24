@@ -10,7 +10,7 @@ import { offset } from './ride-mesh.js';
 import { rnd, span } from './ride-textures.js';
 
 // where in the picture, how many metres it is high, and how much of its width counts
-const KIND = { oak: [0, 12.6], lime: [1, 10.1], poplar: [2, 13.7], spruce: [3, 12.1], pine: [4, 11.7], birch: [5, 10.5], bush: [6, 4.6], hedge: [7, 5] };
+const KIND = { oak: [0, 12.6], lime: [1, 10.1], poplar: [2, 13.7], spruce: [3, 12.2], pine: [4, 11.7], birch: [5, 10.5], bush: [6, 4.6], hedge: [7, 5] };
 const WIDE = 0.75; // of its height
 
 let pictures = null;
@@ -135,7 +135,7 @@ export function plant(track, clear, { small = false } = {}) {
     depthWrite: false,
     vertexShader: 'varying vec2 vUv; varying float vFar; void main(){ vUv = uv; vec4 p = viewMatrix * vec4( position, 1.0 ); vFar = length( p.xyz ); gl_Position = projectionMatrix * p; }',
     fragmentShader: `${AIR} uniform sampler2D leaves; varying vec2 vUv; varying float vFar;
-      void main(){ gl_FragColor = vec4( 0.0, 0.0, 0.0, smoothstep( 0.15, 0.7, texture2D( leaves, vUv ).a ) * 0.62 * exp( - vFar * airThin * 1.6 ) ); }`,
+      void main(){ gl_FragColor = vec4( 0.0, 0.0, 0.0, smoothstep( 0.15, 0.7, texture2D( leaves, vUv ).a ) * 0.5 * smoothstep( 620.0, 180.0, vFar ) ); }`,
   }), -2, -8));
   far.name = 'TreeShadows';
   far.frustumCulled = false;
@@ -149,7 +149,7 @@ export function plant(track, clear, { small = false } = {}) {
       const inside = shade.has(x, z) || shade.has(x + lx * h, z + lz * h);
       const p = parts[inside ? 0 : 1];
       const first = p.pos.length / 3;
-      const steps = inside ? 3 : 2;
+      const steps = inside ? 3 : 4;
       const half = (h * WIDE) / 2;
       for (let k = 0; k <= steps; k++) {
         const up = (k / steps) * h;
@@ -160,7 +160,7 @@ export function plant(track, clear, { small = false } = {}) {
           [px, pz] = [px + (x + lx * f - px) * 0.8, pz + (z + lz * f - pz) * 0.8];
         }
         for (const e of [-1, 1]) {
-          p.pos.push(px + sx * half * e, gy + 0.12, pz + sz * half * e);
+          p.pos.push(px + sx * half * e, gy + (inside ? 0.12 : 0.2), pz + sz * half * e);
           p.uv.push(((which % 4) + 0.5 + 0.49 * e * turned) / 4, (Math.floor(which / 4) + 1 - (k / steps) * 0.99) / 2);
         }
         if (k) {

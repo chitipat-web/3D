@@ -85,6 +85,12 @@ export function pillow(w, h, d, r) {
   return g;
 }
 
+// Under a roof: no sun, and the lamps on the ceiling in place of most of the sky.
+export const indoors = (m) => edit(m, 'indoors', (h) => {
+  h.fragmentShader = h.fragmentShader
+    .replace('#include <map_fragment>', 'airLit = 0.0;\n#include <map_fragment>')
+    .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * 0.3 + diffuseColor.rgb * vec3( 0.115, 0.12, 0.125 );\nreflectedLight.indirectSpecular *= 0.25;');
+});
 // Cards of leaves and grass are lit as the ground under them is, from whichever
 // side they are seen.
 export const upright = (m) => edit(m, 'upright', (h) => {
@@ -96,10 +102,11 @@ export const layered = (m, near = 3.7, far = 0.083) => edit(m, 'layered' + near 
   h.fragmentShader = h.fragmentShader.replace('#include <map_fragment>', `
     vec4 c0 = texture2D( map, vMapUv );
     vec3 c1 = texture2D( map, vMapUv.yx * ${near.toFixed(3)} + 0.37 ).rgb;
-    vec3 c2 = texture2D( map, vMapUv * ${far.toFixed(3)} + 0.11 ).rgb;
+    vec3 c2 = texture2D( map, mat2( 0.83, 0.56, -0.56, 0.83 ) * vMapUv * ${far.toFixed(3)} + 0.11 ).rgb;
     vec3 mean = textureLod( map, vec2( 0.5 ), 12.0 ).rgb;
-    float close = exp( -length( vViewPosition ) * 0.06 );
-    diffuseColor.rgb *= c0.rgb * mix( vec3( 1.0 ), c1 / mean, 0.25 + 0.6 * close ) * mix( vec3( 1.0 ), c2 / mean, 0.75 );`);
+    float away = length( vViewPosition );
+    float close = exp( - away * 0.06 );
+    diffuseColor.rgb *= mix( mean, c0.rgb, exp( - away * 0.007 ) ) * mix( vec3( 1.0 ), c1 / mean, 0.25 + 0.6 * close ) * mix( vec3( 1.0 ), c2 / mean, 0.75 );`);
 });
 // Grass lets light through: seen against the sun it glows.
 export const glowing = (m, k = 0.5) => edit(m, 'glowing' + k, (h) => {

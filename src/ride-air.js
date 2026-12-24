@@ -6,6 +6,7 @@ import { unpack } from './ride-baked.js';
 import { noise2 } from './ride-ground.js';
 
 const { cos, sin, hypot, PI, max, min } = Math;
+const smoothstep = (a, b, x) => ((t) => t * t * (3 - 2 * t))(min(1, max(0, (x - a) / (b - a))));
 const rgb = (r, g, b, k = 1) => new THREE.Color(r * k, g * k, b * k);
 
 // sun: towards it, x and z; high: how far up, radians. key: its colour and
@@ -15,7 +16,7 @@ const rgb = (r, g, b, k = 1) => new THREE.Color(r * k, g * k, b * k);
 export const LOOKS = {
   evening: {
     name: 'เย็น', sun: [-0.93, 0.37], high: 0.3,
-    key: rgb(1, 0.69, 0.38), power: 6.6, above: '#9db4dd', below: '#8a6f4d', hemi: 0.75, env: 0.95,
+    key: rgb(1, 0.69, 0.38), power: 6.6, above: '#a3b4d2', below: '#8a7350', hemi: 0.75, env: 0.95,
     zenith: rgb(0.085, 0.175, 0.40), haze: rgb(0.46, 0.49, 0.58), glow: rgb(1.5, 0.84, 0.40), thin: 1 / 2300,
     cloudSun: rgb(17, 9.8, 5), cloudSky: rgb(0.56, 0.60, 0.76), low: 1, exposure: 0.92,
   },
@@ -94,7 +95,7 @@ vec3 CustomToneMapping( vec3 color ) {
   color = mix( color, vec3( peak ), 0.22 * peak / ( peak + 2.5 ) );
   vec3 c = ( color * ( 2.5 * color + 0.03 ) ) / ( color * ( 2.43 * color + 0.62 ) + 0.13 );
   float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-  c *= mix( vec3( 0.95, 1.0, 1.07 ), vec3( 1.02, 1.0, 0.97 ), smoothstep( 0.0, 0.5, l ) );
+  c *= mix( vec3( 0.98, 1.0, 1.03 ), vec3( 1.02, 1.0, 0.97 ), smoothstep( 0.0, 0.5, l ) );
   return clamp( mix( vec3( l ), c, 1.1 ), 0.0, 1.0 );
 }`);
 // the same in the pass that finishes a picture with glow
@@ -174,7 +175,7 @@ export function outdoorEnvironment(renderer) {
   s.material.toneMapped = false;
   env.add(s);
   const lit = SUN.y * 1.6 + 0.25;
-  for (const [r, y, col] of [[48, -1.02, [0.12, 0.14, 0.055]], [9, -1, [0.18, 0.175, 0.17]]]) {
+  for (const [r, y, col] of [[48, -1.02, [0.105, 0.12, 0.07]], [22, -1, [0.165, 0.165, 0.165]]]) {
     const c = new THREE.Color(...col).multiply(air.airKey.value.clone().multiplyScalar(lit * 0.32).add(air.airSky.value));
     const g = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ color: c, toneMapped: false }));
     g.rotation.x = -PI / 2;
@@ -230,11 +231,12 @@ export function createHills() {
         // spurs that run down from the ridge
         const spur = (fold(ca * s * 1.7 + 30 + t * 0.35, sa * s * 1.7 + 30) - 0.5) * 0.62 * sin(t * PI);
         const wood = noise2(a * 61 * (r / 1150), t * 3.4 + s) * 0.6 + noise2(a * 190 * (r / 1150), t * 9 + s) * 0.4;
-        const trees = wood > 0.42 - t * 0.25;
-        const jag = trees ? (noise2(i * 0.9, s + j) - 0.3) * 9 : 0;
+        // woods, with a few meadows low down
+        const trees = smoothstep(0.3, 0.44, wood + t * 0.3);
+        const jag = trees * (noise2(i * 0.9, s + j) - 0.3) * 9;
         pos.push(ca * q, max(-6, h * (0.1 + 1.05 * top) * t ** 1.15 * (1 + spur) + jag * t - 5), sa * q + 280);
         const v = 0.8 + 0.4 * noise2(i * 0.53 + s, j * 1.7);
-        col.push(...(trees ? [0.032 * v, 0.055 * v, 0.022 * v] : [0.13 * v, 0.15 * v, 0.055 * v]));
+        col.push(...[[0.085, 0.032], [0.105, 0.055], [0.04, 0.022]].map(([a, b]) => (a + (b - a) * trees) * v));
         if (i && j) {
           const k = first + i * R + j;
           idx.push(k - R - 1, k - R, k, k - R - 1, k, k - 1);

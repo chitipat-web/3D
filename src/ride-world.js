@@ -153,7 +153,7 @@ export function createWorld(track, { small = false } = {}) {
         g.push(ribbon(track, (j) => { const c = Math.max(-5.4, Math.min(5.4, d + (noise2(j * f, q) - 0.5) * 2.6)); return [[c - 0.035, 0.0015, 0, [1, 1, 1, 1]], [c + 0.035, 0.0015, 1, [1, 1, 1, 1]]]; }, { from: i, to: i + Math.round(span(5, 26)) }));
       }
     }
-    add(mergeGeometries(g), offset(std({ color: '#1b1b1d', vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, roughness: 0.55 }), -2, -4), 'Repairs', { receive: true });
+    add(mergeGeometries(g), offset(std({ color: '#1b1b1d', vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, roughness: 0.92 }), -2, -4), 'Repairs', { receive: true });
   }
 
   // ---- kerbs both sides of every corner, with a green strip behind them
