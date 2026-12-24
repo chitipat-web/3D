@@ -31,6 +31,16 @@ if (await until('the bike', () => $('html.ready'))) {
     ok($('#ride-full').hidden, 'no full-screen button');
     ok($('#ride-gas').offsetHeight > 0 && $('#ride-steer').offsetHeight > 0, 'throttle and steering for the thumbs');
     ok(seen() === '0001', 'and nothing of the other pages: ' + seen());
+    ok(['#ride-gas', '#ride-brake', '#ride-steer'].every((q) => !$(q).dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true }))), 'a finger held on them is not for picking text');
+    // what there is to say stays above the road: the upper third of the screen
+    const said = ['#ride-warn', '#ride-fall'].map((q) => {
+      const e = $(q), was = e.hidden;
+      e.hidden = false;
+      const r = e.getBoundingClientRect();
+      e.hidden = was;
+      return r.bottom / innerHeight;
+    }).concat(innerWidth > innerHeight ? $('.ride-dash').getBoundingClientRect().bottom / innerHeight : 0);
+    ok(Math.max(...said) < 1 / 3, 'and the road ahead stays clear: ' + said.map((x) => Math.round(x * 100) + '%').join(' '));
     await w(1500);
     console.log('STEP grid');
     await w(4000 * slow);

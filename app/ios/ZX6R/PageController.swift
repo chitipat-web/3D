@@ -20,6 +20,7 @@ final class PageController: UIViewController {
         c.allowsInlineMediaPlayback = true
         c.mediaTypesRequiringUserActionForPlayback = []
         c.defaultWebpagePreferences.preferredContentMode = .mobile
+        c.preferences.isTextInteractionEnabled = false // no glass for picking text over the throttle
         // what the page asks of the phone (src/app.js)
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "phone")
         var most = UIScreen.main.maximumFramesPerSecond // 120 on the Pro models

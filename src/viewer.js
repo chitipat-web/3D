@@ -649,6 +649,8 @@ const throttleOff = () => {
 revBtn.addEventListener('pointerdown', throttleOn);
 ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach((ev) => revBtn.addEventListener(ev, throttleOff));
 revBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+// held, not tapped: no glass for picking text on an iPhone (see src/ride.js)
+revBtn.addEventListener('touchstart', (e) => e.cancelable && ignition && e.preventDefault(), { passive: false });
 window.addEventListener('keydown', (e) => {
   if (e.code === 'Space' && ignition && !(ride && ride.active) && !e.repeat && document.activeElement?.tagName !== 'INPUT') {
     e.preventDefault();

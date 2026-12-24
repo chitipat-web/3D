@@ -649,6 +649,11 @@ export class Ride {
       this.#knob(0);
     });
     pad.addEventListener('contextmenu', (e) => e.preventDefault());
+    // two quick taps and a hold: an iPhone brings up its glass for picking text,
+    // even where none can be picked, unless the page keeps the touch for itself
+    for (const el of [pad, $('.ride-pedals'), this.canvas]) el.addEventListener('touchstart', (e) => {
+      if (e.cancelable && (el !== this.canvas || this.active)) e.preventDefault();
+    }, { passive: false });
 
     // drag the picture to look round the bike, wheel to move closer
     let drag = null;
@@ -715,6 +720,7 @@ export class Ride {
   // the settings that fold away on a phone
   #menu(open) {
     $('#ride-more').setAttribute('aria-expanded', String(open));
+    $('#ride').dataset.menu = open ? 'on' : 'off'; // and with them the times a phone has no room for
   }
 
   #setRider(on) {
@@ -814,8 +820,9 @@ export class Ride {
       const g = sim.last - this.rival.lap.s[this.rival.lap.s.length - 1];
       const { win, lose } = GHOSTS[this.rival.who];
       this.#showGap(g);
-      if (this.pick !== 'off') this.#put('#ride-result', Math.abs(g) < 0.015 ? 'เวลาเท่ากัน' : `${g < 0 ? win : lose} ${Math.abs(g).toFixed(2)} วิ`);
-      $('#ride-result').dataset.sign = g < 0 ? 'ahead' : 'behind';
+      const alone = this.pick === 'off';
+      this.#put('#ride-result', clock(sim.last) + (alone ? '' : ' · ' + (Math.abs(g) < 0.015 ? 'เวลาเท่ากัน' : `${g < 0 ? win : lose} ${Math.abs(g).toFixed(2)} วิ`)));
+      $('#ride-result').dataset.sign = alone ? 'none' : g < 0 ? 'ahead' : 'behind';
       this.held = 5;
     }
     if (sim.lap !== lap) this.#suggest(this.film.t - sim.last);

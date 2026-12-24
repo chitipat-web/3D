@@ -9,11 +9,11 @@ const FILES = {
  "icons/icon-192.png": "a2554f713d116ab32a15",
  "icons/icon-512.png": "d159b449cfd500f686e1",
  "icons/maskable-512.png": "d3fc78676758bced7b13",
- "index.html": "5155c26fb4fa53400439",
+ "index.html": "6ed816b9ba9544e74592",
  "manifest.webmanifest": "592586d090b65bafa5a6",
  "src/accessories.js": "e992f5a2003afea4d64e",
  "src/accessory-parts.js": "21e9360733ebf827fb85",
- "src/app.js": "a8c25eb4801209493b16",
+ "src/app.js": "9ac6bc7be3879dcd3d4a",
  "src/baked/sky.js": "c89fdfef8d0bc0390b9e",
  "src/baked/trees.js": "0d584b43b21e4f17a69e",
  "src/beat.js": "966ff5f5422d2072ead6",
@@ -65,7 +65,7 @@ const FILES = {
  "src/ride-trackside.js": "5462cb2217e56edf03e7",
  "src/ride-trees.js": "9434b4ea632f0c79d7a5",
  "src/ride-world.js": "3f6b1964cc231c48bd9b",
- "src/ride.js": "e4cd08f25d86bc183af1",
+ "src/ride.js": "184ffa03984ea09e136d",
  "src/rider-fall.js": "5b237b2f63943c7540e0",
  "src/rider-pose.js": "a152fe0fbbd3d7f2ded2",
  "src/rider.js": "8c4e8addcfe41f83e0d1",
@@ -77,7 +77,7 @@ const FILES = {
  "src/tuning.js": "8a690d3f4d72083778fe",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "20d092e8cc9fd2a97c78",
+ "src/viewer.js": "26f89cfff13606a9d257",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [
