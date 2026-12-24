@@ -2,7 +2,8 @@
 // right direction, sets add up in any order, and the tuned bike keeps to the
 // road.  node tools/check-tuning.mjs   (prints the table used in the README)
 import { ITEMS, SETS } from '../src/accessories.js';
-import { RideSim, STOCK, Track, ROAD_HALF } from '../src/ride-physics.js';
+import { course, track } from './each-course.mjs';
+import { RideSim, STOCK, ROAD_HALF } from '../src/ride-physics.js';
 import { EFFECTS, bench, effectText, pilotLap, setupKey, tune } from '../src/tuning.js';
 
 let bad = 0;
@@ -10,7 +11,6 @@ const ok = (good, m) => {
   if (!good) bad++;
   console.log(good ? 'ok  ' : 'FAIL', m);
 };
-const track = new Track();
 const stock = bench(tune([]), track);
 const line = (name, r) => {
   const d = (k, n) => `${r[k] >= stock[k] ? '+' : ''}${(r[k] - stock[k]).toFixed(n)}`;
@@ -72,13 +72,14 @@ ok(twitch(tune(['damper'])) < twitch(STOCK) * 0.6, `bars twitch ${twitch(tune(['
 const ref = pilotLap(STOCK, track).s;
 const sim = new RideSim(track, all);
 sim.auto = true;
-sim.reset(track.n - 200);
-Object.assign(sim, { v: sim.lineV[track.n - 200] * 0.9, neutral: false, gear: 3 });
+const from = track.n - Math.round(course.runup / track.step);
+sim.reset(from);
+Object.assign(sim, { v: sim.lineV[from] * 0.9, neutral: false, gear: 3 });
 let off = 0;
 let jump = 0;
 let last = null;
 let holes = 0;
-for (let i = 0; i < 60 * 120 && !sim.last; i++) {
+for (let i = 0; i < 60 * 240 && !sim.last; i++) {
   sim.step(1 / 60);
   if (sim.last) break;
   off = Math.max(off, Math.abs(sim.pos.off));

@@ -124,7 +124,7 @@ export class Home {
     if (track === this.track) return;
     this.track = track;
     const map = $('#home-map');
-    drawMap(map, track, '<circle r="24" class="me"/>');
+    drawMap(map, track, (k) => `<circle r="${(24 * k).toFixed(0)}" class="me"/>`);
     this.dot = map.querySelector('.me');
     // on the loading screen the lap is drawn as far as it has got
     const load = $('#load-map');

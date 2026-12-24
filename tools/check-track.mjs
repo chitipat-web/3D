@@ -1,6 +1,7 @@
 // Checks of the circuit's hills and banked corners, and what they do to a bike.
 //   node tools/check-track.mjs
-import { Track, RideSim, STOCK, ROAD_HALF } from '../src/ride-physics.js';
+import { course, track as t } from './each-course.mjs';
+import { RideSim, STOCK, ROAD_HALF } from '../src/ride-physics.js';
 import { REACH, WALL, bedEnd, bedStart, country, footing, shoulder } from '../src/ride-ground.js';
 
 const fails = [];
@@ -9,13 +10,19 @@ const check = (name, value, lo, hi, unit = '') => {
   if (!ok) fails.push(name);
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${Number(value).toFixed(3)}${unit} (${lo} to ${hi})`);
 };
-const t = new Track();
 const max = (a) => a.reduce((m, v) => Math.max(m, v), -Infinity);
 const min = (a) => a.reduce((m, v) => Math.min(m, v), Infinity);
 
-check('highest above the lowest point', max(t.h) - min(t.h), 25, 45, ' m');
-check('steepest climb', max(t.climb) * 100, 6, 11, ' %');
-check('steepest way down', -min(t.climb) * 100, 6, 11, ' %');
+const flat = course.id === 'straight'; // the other one goes over the hills
+check('highest above the lowest point', max(t.h) - min(t.h), ...(flat ? [15, 30] : [25, 45]), ' m');
+check('steepest climb', max(t.climb) * 100, ...(flat ? [2, 6] : [6, 11]), ' %');
+check('steepest way down', -min(t.climb) * 100, ...(flat ? [2, 6] : [6, 11]), ' %');
+{
+  // the longest stretch without a corner, and how fast the line is there
+  const bends = t.corners.map((c, k, all) => ({ from: c.b, to: all[k + 1]?.a ?? all[0].a + t.n }));
+  const long = bends.reduce((m, q) => (q.to - q.from > m.to - m.from ? q : m));
+  check('longest straight', (long.to - long.from) * t.step, ...(flat ? [1150, 1500] : [300, 900]), ' m');
+}
 check('sharpest crest', -1 / min(t.hollow), 700, 4000, ' m radius');
 check('deepest dip', 1 / max(t.hollow), 700, 4000, ' m radius');
 check('level by the stands', max([...Array(76).keys()].map((i) => Math.abs(t.h[t.at(i - 38)]))), 0, 0.03, ' m');
@@ -72,7 +79,7 @@ check('steepest shoulder', steep * 100, 0, 25, ' %');
   check('sharpest turn of the barrier line', max([t.edge.l, t.edge.r].flatMap((e) => [...e].map((v, i) => Math.abs(e[t.at(i + 1)] - v) / t.step))), 0, 0.6);
   check('least run-off outside a corner', min(t.corners.map((c) => max(Array.from({ length: c.b - c.a }, (_, j) => t.wall(c.a + j, c.out))))), 20, 40, ' m');
   // behind the barrier there is room before the next part of the circuit
-  let room = Infinity;
+  let room = 60;
   for (let i = 0; i < t.n; i += 3) for (const s of [-1, 1]) {
     const [x, z] = t.point(i, s * t.wall(i, s));
     for (let j = 45; j < t.n - 45; j += 3) {

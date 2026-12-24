@@ -240,6 +240,8 @@ export function placeCameras(track, first = track.n - 16) {
     if (track.k[i] * side > 1 / 95) spot(8.3, 0.55);
   }
   const pace = (i) => max(9, track.lineV[track.at(i)] * 0.96);
+  const rest = new Float64Array(n + 1); // seconds from there to the end of the lap
+  for (let i = n - 1; i >= 0; i--) rest[i] = rest[i + 1] + step / pace(first + i);
   const out = [];
   let at = first;
   while (at < first + n) {
@@ -261,12 +263,14 @@ export function placeCameras(track, first = track.n - 16) {
       }
       if (seen <= at + 4) continue;
       const last = out.at(-1);
+      const left = rest[min(n, seen - first)];
       const score = -((time - 4.6) ** 2) * (time < 4.6 ? 0.55 : 0.12)
         - abs(close - 9) * 0.05
         - (last && last.side === c.side ? 0.5 : 0)
         - (last && last.high === c.high ? 0.6 : 0)
         + (c.high < 1 ? 1.1 : 0)
-        - (seen < c.i - (c.i < at ? -n : 0) ? 0.8 : 0); // lost before it came past
+        - (seen < c.i - (c.i < at ? -n : 0) ? 0.8 : 0) // lost before it came past
+        - (left > 0 && left < 2.6 ? 2 : 0); // too little for the next one
       if (!best || score > best.score) best = { score, c, to: seen };
     }
     if (!best) {

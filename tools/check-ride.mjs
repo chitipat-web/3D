@@ -1,5 +1,6 @@
 // Checks of the riding model: road shape, acceleration, top speed, braking,
 // and laps on autopilot.  node tools/check-ride.mjs
+import { course, track as t } from './each-course.mjs';
 import { Track, RideSim, keySteer, ROAD_HALF } from '../src/ride-physics.js';
 import { WALL } from '../src/ride-ground.js';
 
@@ -9,8 +10,7 @@ const check = (name, value, lo, hi, unit = '') => {
   if (!ok) fails.push(name);
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${Number(value).toFixed(2)}${unit} (${lo} to ${hi})`);
 };
-const t = new Track();
-check('lap length', t.length, 1800, 3500, ' m');
+check('lap length', t.length, ...(course.id === 'straight' ? [4000, 5000] : [1800, 3500]), ' m');
 check('tightest corner', 1 / Math.max(...t.k.map(Math.abs)), WALL + 8, 90, ' m radius');
 // two stretches of road must not run into each other
 let gap = Infinity;

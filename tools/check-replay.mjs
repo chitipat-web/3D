@@ -3,7 +3,8 @@
 // have it in view all the way round.
 //   node tools/check-replay.mjs
 import { Film, act, actor, fallCamera, inSight, onAir, placeCameras } from '../src/replay.js';
-import { RideSim, STOCK, Track } from '../src/ride-physics.js';
+import { track } from './each-course.mjs';
+import { RideSim, STOCK } from '../src/ride-physics.js';
 
 let bad = 0;
 const ok = (good, m) => {
@@ -11,7 +12,6 @@ const ok = (good, m) => {
   console.log(good ? 'ok  ' : 'FAIL', m);
 };
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const track = new Track();
 
 // ---- a lap and a bit on autopilot at an uneven frame rate, then a crash
 const sim = new RideSim(track, STOCK, true);

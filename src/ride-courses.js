@@ -13,6 +13,7 @@
 //   stands   people outside a corner (its number, metres further on) or on the
 //            left of the road (metres from the start): length, rows
 //   post     one more marshal post, on the right; bridge: a footbridge
+//   runup    metres before the line where the stock bike sets off for a flying lap
 //   target   flying laps of the stock bike by itself, s (tools/check-ghost.mjs)
 export const COURSES = {
   // a rise before the first corner and a plunge into the valley, a long climb to
@@ -36,6 +37,7 @@ export const COURSES = {
     stands: [{ corner: 0, on: -16, long: 54, rows: 11 }, { corner: 4, on: 0, long: 40, rows: 9 }, { corner: 5, on: -60, long: 44, rows: 9, desk: true }, { corner: 7, on: 8, long: 44, rows: 10 }],
     post: 1400,
     bridge: 1462,
+    runup: 400,
     target: { real: 91.32, easy: 85.86 },
   },
   // 1.2 km flat out past the stands and downhill, a hard stop at the end of it,
@@ -63,6 +65,7 @@ export const COURSES = {
     stands: [{ corner: 0, on: -8, long: 60, rows: 13 }, { at: 700, long: 72, rows: 11 }, { corner: 4, on: 0, long: 40, rows: 9, desk: true }, { corner: 5, on: 6, long: 50, rows: 11 }, { corner: 8, on: -60, long: 44, rows: 9 }],
     post: 420,
     bridge: 2080,
-    target: { real: 117.59, easy: 112.84 },
+    runup: 1200,
+    target: { real: 117.52, easy: 112.82 },
   },
 };

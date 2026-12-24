@@ -137,8 +137,9 @@ export function bench(spec, track) {
 export function pilotLap(spec, track, standing = false, real = false) {
   const sim = new RideSim(track, spec, real);
   sim.auto = true;
-  sim.reset(track.n - (standing ? 7 : 200));
-  if (!standing) Object.assign(sim, { v: sim.lineV[track.n - 200] * 0.9, neutral: false, gear: 3 });
+  const from = track.n - (standing ? 7 : Math.round(track.course.runup / track.step));
+  sim.reset(from);
+  if (!standing) Object.assign(sim, { v: sim.lineV[from] * 0.9, neutral: false, gear: 3 });
   for (let i = 0; i < 60 * 200 && !sim.last; i++) sim.step(1 / 60);
   return { t: sim.last, s: sim.lastSplit, o: sim.lastLine, lead: sim.lastLead };
 }

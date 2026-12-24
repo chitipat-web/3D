@@ -2,16 +2,15 @@
 // round, move smoothly, and agree with the gap shown on screen.
 //   node tools/check-ghost.mjs
 import { LapPath } from '../src/ghost-path.js';
-import { RideSim, STOCK, Track, ROAD_HALF } from '../src/ride-physics.js';
+import { course, track } from './each-course.mjs';
+import { RideSim, STOCK, ROAD_HALF } from '../src/ride-physics.js';
 import { pilotLap } from '../src/tuning.js';
-import { COURSES } from '../src/ride-courses.js';
 
 let bad = 0;
 const ok = (good, m) => {
   if (!good) bad++;
   console.log(good ? 'ok  ' : 'FAIL', m);
 };
-const track = new Track();
 for (const standing of [true, false]) {
   const name = standing ? 'from the grid' : 'flying lap';
   const lap = pilotLap(STOCK, track, standing);
@@ -19,8 +18,9 @@ for (const standing of [true, false]) {
   // the same ride again, next to its ghost
   const sim = new RideSim(track);
   sim.auto = true;
-  sim.reset(track.n - (standing ? 7 : 200));
-  if (!standing) Object.assign(sim, { v: sim.lineV[track.n - 200] * 0.9, neutral: false, gear: 3 });
+  const from = track.n - (standing ? 7 : Math.round(course.runup / track.step));
+  sim.reset(from);
+  if (!standing) Object.assign(sim, { v: sim.lineV[from] * 0.9, neutral: false, gear: 3 });
   const worst = { place: 0, v: 0, lean: 0, yaw: 0, gap: 0, jump: 0, off: 0 };
   let clock = 0;
   let last = null;
@@ -62,10 +62,10 @@ for (let t = 0; t < lap.t; t += 0.05) {
 }
 ok(off < ROAD_HALF, 'an older record rides the racing line');
 // the times to beat on the title screen
-for (const course of Object.values(COURSES)) for (const real of [true, false]) {
-  const { t } = pilotLap(STOCK, new Track(course), false, real);
+for (const real of [true, false]) {
+  const { t } = pilotLap(STOCK, track, false, real);
   const said = course.target[real ? 'real' : 'easy'];
-  ok(Math.abs(t - said) < 0.006, `${course.id}, ${real ? 'realistic' : 'easy'} mode: the title screen says ${said} s, the stock bike does ${t.toFixed(2)} s`);
+  ok(Math.abs(t - said) < 0.006, `${real ? 'realistic' : 'easy'} mode: the title screen says ${said} s, the stock bike does ${t.toFixed(2)} s`);
 }
 console.log(bad ? `${bad} problem(s)` : 'ghost OK');
 process.exit(bad ? 1 : 0);

@@ -1452,7 +1452,7 @@ export class Ride {
   // ---------------------------------------------------------------- HUD
   #map() {
     const svg = $('#ride-map');
-    drawMap(svg, this.track, '<circle r="17" class="them"/><circle r="21" class="me"/>');
+    drawMap(svg, this.track, (k) => `<circle r="${(17 * k).toFixed(0)}" class="them"/><circle r="${(21 * k).toFixed(0)}" class="me"/>`);
     this.dot = svg.querySelector('.me');
     this.them = svg.querySelector('.them');
     this.text = new Map();

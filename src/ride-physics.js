@@ -609,7 +609,8 @@ export class RideSim {
       this.lapTime += dt;
       const c = Math.floor(p.i / SPLIT);
       if (p.i >= from && p.i - from < 40 && this.split[c] === undefined) {
-        this.split[c] = this.lapTime;
+        // when it was passed, between two steps
+        this.split[c] = this.lapTime - clamp((p.s - splitAt(track, c, 1e9)) / Math.max(1, nv), 0, dt);
         this.line[c] = p.off;
       }
     }
