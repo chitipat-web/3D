@@ -779,8 +779,9 @@ if (specBtn) {
 
 // ---------------------------------------------------------------- downloads
 const status = $('#status');
-function say(msg) {
+function say(msg, over = false) { // over: also while riding
   status.textContent = msg;
+  status.classList.toggle('over', over);
   status.hidden = false;
   clearTimeout(say.t);
   say.t = setTimeout(() => (status.hidden = true), 3200);
@@ -1182,14 +1183,15 @@ function showFast() {
 $('#ride-fast').addEventListener('click', (e) => {
   e.currentTarget.blur();
   const on = !fast();
-  if (!choose(on)) return;
+  const kept = choose(on);
   // the canvas can be handed over only before the first picture
   if (on && !fast()) {
-    say('กำลังเปิดใหม่ให้วาดได้ 120 เฟรม');
+    if (!kept) return say('หน้านี้จำค่าไม่ได้ เปิด 120 เฟรมได้จากเว็บหลักหรือแอป', true);
+    say('กำลังเปิดใหม่ให้วาดได้ 120 เฟรม', true);
     try {
       sessionStorage.setItem(OPENED, '1');
     } catch {}
-    setTimeout(() => location.reload(), 700);
+    setTimeout(() => location.reload(), 1200);
     return;
   }
   pace.load(steps(), 0);

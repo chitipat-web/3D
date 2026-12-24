@@ -285,7 +285,8 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .ready .loading { display: none; }
 
 /* ride mode: the studio panels give way to a dark dash over the daylight scene */
-.riding .title, .riding .spec, .riding .dock, .riding .labels, .riding #status, .riding #fresh { display: none; }
+.riding .title, .riding .spec, .riding .dock, .riding .labels, .riding #status:not(.over), .riding #fresh { display: none; }
+.riding #status { z-index: 7; top: 56%; width: max-content; max-width: calc(100% - 32px); text-align: center; border-radius: 18px; }
 #ride {
   --fg: #f1f3f4; --muted: #aab2b8; --chip: rgba(18, 21, 24, 0.72); --line: rgba(255, 255, 255, 0.16);
   --accent: #7cd335; --accent-ink: #0e1a05;

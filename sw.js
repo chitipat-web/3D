@@ -9,12 +9,12 @@ const FILES = {
  "icons/icon-192.png": "a2554f713d116ab32a15",
  "icons/icon-512.png": "d159b449cfd500f686e1",
  "icons/maskable-512.png": "d3fc78676758bced7b13",
- "index.html": "f49fd40b465320f5f2ee",
+ "index.html": "4ab79855db2e801da87b",
  "manifest.webmanifest": "0ee2fca794edebee6c0a",
  "src/accessories.js": "e992f5a2003afea4d64e",
  "src/accessory-parts.js": "21e9360733ebf827fb85",
  "src/app.js": "a8c25eb4801209493b16",
- "src/beat.js": "a6f64b64a2e89ca89fa5",
+ "src/beat.js": "966ff5f5422d2072ead6",
  "src/body.js": "d6a813ea6c3c23e617cd",
  "src/brakes.js": "2123720b62bbe6c93fc4",
  "src/cage.js": "ae6ab7783a948836da76",
@@ -68,7 +68,7 @@ const FILES = {
  "src/tuning.js": "8a690d3f4d72083778fe",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "c62ecbb5a2d416a7ba39",
+ "src/viewer.js": "8c7bf4d3e48f955b47ed",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [

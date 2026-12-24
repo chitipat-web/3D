@@ -24,17 +24,20 @@ function works() {
   return !!gl;
 }
 
+let now = null; // for a page that may not keep anything
 // as chosen, or else where the phone app knows of a quick screen; null: not known
 export function chosen(screen = 0) {
-  let saved = null;
+  let saved = now;
   try {
-    saved = localStorage.getItem(FAST);
+    saved = localStorage.getItem(FAST) ?? now;
   } catch {}
   return saved === null ? (screen >= 90 ? true : null) : saved === '1';
 }
+// true when it is also kept for the next time
 export function choose(on) {
+  now = on ? '1' : '0';
   try {
-    localStorage.setItem(FAST, on ? '1' : '0');
+    localStorage.setItem(FAST, now);
     return localStorage.getItem(FAST) !== null;
   } catch {
     return false;
