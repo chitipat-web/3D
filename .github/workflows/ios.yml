@@ -15,13 +15,14 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 60
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        # xcode-27: what goes to TestFlight is built there too. The other two are
-        # older Macs and iPhones; macos-15-intel only when asked for from the Actions tab
-        mac: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["xcode-27", "macos-26-intel", "macos-15-intel"]' || '["xcode-27", "macos-26-intel"]') }}
+        # xcode-27: what goes to TestFlight is built there too, and tried as if
+        # its screen showed 120 pictures a second. The older Macs and iPhones:
+        # macos-15-intel only when asked for from the Actions tab
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"mac":"xcode-27","part":"ride"},{"mac":"xcode-27","part":"make"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"},{"mac":"macos-15-intel","part":"all"}]' || '[{"mac":"xcode-27","part":"ride"},{"mac":"xcode-27","part":"make"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,6 +53,7 @@ jobs:
           (cd out && zip -qry zx6r-2019-unsigned.ipa Payload && rm -r Payload)
           ls -la out
       - uses: actions/upload-artifact@v4
+        if: matrix.part == 'all'
         with:
           name: ipa-${{ matrix.mac }}
           path: out/zx6r-2019-unsigned.ipa
@@ -60,9 +62,9 @@ jobs:
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b
-          SLOW=3 app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
+          PART=${{ matrix.part }} SLOW=3 app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: trial-${{ matrix.mac }}
+          name: trial-${{ matrix.mac }}-${{ matrix.part }}
           path: out/trial

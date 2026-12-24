@@ -1,6 +1,8 @@
 // Runs inside the phone apps while they are tried out (android/trial.mjs,
 // ios/trial.sh). STEP lines ask for a picture. __slow: how patient to be.
+// __part: 'ride' without the video, 'make' without playing it, or 'all'
 const slow = window.__slow || 1;
+const part = window.__part || 'all';
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * slow) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
 const $ = (q) => document.querySelector(q);
@@ -62,7 +64,7 @@ if (await until('the bike', () => $('html.ready'))) {
     // the sound as it is, the way older iPhones get it
     const { clip } = V;
     clip.maker.stage.light = () => true;
-    for (const raw of [false, true]) {
+    for (const raw of part === 'ride' ? [] : part === 'make' ? [false] : [false, true]) {
       globalThis.zx6rRawSound = raw;
       $('#film-video').click();
       if ($('#clip-go').disabled) { ok(!window.VideoEncoder, 'no video here, and it says so: ' + $('#clip-said').textContent); $('.clip-ask .clip-shut').click(); break; }
@@ -104,6 +106,7 @@ if (await until('the bike', () => $('html.ready'))) {
         }
         break;
       }
+      if (part === 'make') { ok(true, 'made: ' + JSON.stringify(file.clip) + ' ' + file.size + ' bytes in ' + ((Date.now() - t) / 1000).toFixed(0) + ' s'); $('.clip-done .clip-shut').click(); break; }
       const v = $('#clip-video');
       v.muted = true;
       await until('it to be ready to play', () => v.readyState > 1 || v.error, 20000);

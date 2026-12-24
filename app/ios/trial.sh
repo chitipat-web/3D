@@ -11,7 +11,7 @@ xcrun simctl install booted "$app"
 [ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext;"
 # as if its screen showed 120: a simulated one never does, but the drawing is the same
 [ "$(uname -m)" = arm64 ] && export SIMCTL_CHILD_ZX6R_FAST=120
-SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1};
+SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1}; window.__part = '${PART:-all}';
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
 few() { # few <seconds> <command>: for so long at most
   local most=$1; shift
@@ -28,7 +28,9 @@ while [ $SECONDS -lt $end ]; do
   for step in $(grep -ao 'STEP [a-z]*' "$log" | cut -d' ' -f2); do
     case " $seen " in *" $step "*) ;; *) shoot "$step"; seen="$seen $step" ;; esac
   done
-  grep -aqE 'log END|trial ended failure' "$log" && break
+  grep -aq 'log END' "$log" && break
+  # ended by a mistake, not by the page starting again
+  grep -a 'trial ended failure' "$log" | grep -aqv 'no longer reachable' && break
   sleep 0.5
 done
 cat "$log"
