@@ -287,7 +287,8 @@ export class Garage {
   // stays where it is, so that each point of the floor finds its mirror image at
   // its own place on the screen.
   reflect(renderer, scene, camera, { bike, key, fill, spin = 0 }) {
-    if (this.count++ % this.every) return;
+    const n = this.count++;
+    if (!n || n % this.every) return; // the first picture has enough to wait for, and the lamps are still off
     renderer.getDrawingBufferSize(this.uniforms.gSize.value);
     const { x, y } = this.uniforms.gSize.value;
     const k = min(1, (this.small ? 760 : 1100) / max(x, y));

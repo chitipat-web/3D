@@ -233,7 +233,11 @@ function applyTheme() {
 garage.shade(floor.getObjectByName('ContactShadow'));
 garage.notice(bike, lights.key, lights.fill, lights.hemi, beam);
 applyTheme();
-(async () => {
+// only once the studio is wanted: 1.5 MB to fetch, and work for the graphics card
+let hdrAsked = false;
+async function askForStudio() {
+  if (hdrAsked) return;
+  hdrAsked = true;
   // the offline single-file build embeds the HDRI as base64; the published
   // page ships it as a base64 text file, since its host does not serve .hdr
   let source = STUDIO_HDR;
@@ -249,7 +253,7 @@ applyTheme();
   }
   hdrEnv = await loadStudioHDR(renderer, source);
   if (hdrEnv) applyTheme();
-})();
+}
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
@@ -843,6 +847,7 @@ try {
 } catch {}
 function setPlace(name) {
   place = name;
+  if (name === 'studio') askForStudio();
   root.classList.toggle('studio', place === 'studio');
   $('#toggle-place').setAttribute('aria-pressed', String(place === 'studio'));
   applyTheme();

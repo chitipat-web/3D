@@ -95,14 +95,19 @@ try {
   adb('shell', 'am', 'set-debug-app', APP);
   adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
   await connect();
+  let was = '';
   await tryFor('the page to arrive', async () => {
-    try { return await run(`location.href.endsWith('index.html') && document.readyState !== 'loading'`); } catch (e) {
+    try {
+      const is = await run(`location.href + ' ' + document.readyState`);
+      if (is !== was) say('     ' + (was = is));
+      return /index\.html (interactive|complete)$/.test(is);
+    } catch (e) {
       say('again: ' + e.message + '; ' + alive());
       if (alive() === 'gone') adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
       await connect();
       return false;
     }
-  });
+  }, 100);
   say(await run('navigator.userAgent'));
   await run(`window.__slow = ${slow}; (async () => { ${fs.readFileSync(path.join(here, '../trial.js'), 'utf8')} })()`);
 

@@ -35,7 +35,7 @@ const FILES = {
  "src/fender.js": "21bb89235fb95bc33b5f",
  "src/fonts.js": "55f2c8b6325770dfa260",
  "src/frame.js": "0c9cb78367c729bcd1cf",
- "src/garage.js": "d35504272efee492d2c7",
+ "src/garage.js": "610195eb1bf6dd55c6d1",
  "src/gauge.js": "bc3dc10b6473c886b645",
  "src/geom.js": "99954f07b7fbea91da19",
  "src/ghost-path.js": "d51bea0acead2978f1bb",
@@ -77,7 +77,7 @@ const FILES = {
  "src/tuning.js": "8a690d3f4d72083778fe",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "4bff6e79eedca2f6e46b",
+ "src/viewer.js": "20d092e8cc9fd2a97c78",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [
