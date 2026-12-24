@@ -72,6 +72,7 @@ labelRenderer.domElement.className = 'labels';
 stageEl.appendChild(labelRenderer.domElement);
 
 let ride = null; // ride mode, set up below
+let online = null; // playing with friends, where there is a server for it
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 60);
 const controls = new OrbitControls(camera, view);
@@ -747,6 +748,7 @@ $$('[data-livery]').forEach((b) =>
 function showLivery(L) {
   setPressed('[data-livery]', $(`[data-livery="${L.id}"]`));
   $('#livery-name').textContent = L.colors;
+  online?.dressed();
 }
 showLivery(LIVERIES[currentLivery]);
 $$('[data-view]').forEach((b) => b.addEventListener('click', () => goTo(b.dataset.view)));
@@ -773,7 +775,6 @@ const FIGURES = [
 ];
 let stockFigures = null;
 let home = null; // the title screen, set up with ride mode
-let online = null; // and playing with friends, where there is a server for it
 function showFigures() {
   if (!ride) return; // the track is not laid out yet
   stockFigures ??= bench(tune([]), ride.track);
@@ -815,6 +816,7 @@ function fitKit(ids, colors, keep = true) {
   kit.set(ids, colors);
   showKit();
   if (!keep) return;
+  online?.dressed();
   try {
     localStorage.setItem(KIT, JSON.stringify({ on: [...kit.on], color: kit.color, wheel: kit.wheel, number: kit.number }));
   } catch {} // storage can be blocked

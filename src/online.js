@@ -51,8 +51,16 @@ export class Online {
     }
   }
 
+  // not where the page is alone with itself (tools/build-artifact.mjs)
   static get on() {
-    return !!server();
+    return !!server() && !window.__ZX6R_ALONE;
+  }
+
+  // the bike wears something else: the friends will see it too
+  dressed() {
+    if (!this.room) return;
+    clearTimeout(this.soon);
+    this.soon = setTimeout(() => this.line?.send({ t: 'look', name: this.name, look: this.look() }), 400);
   }
 
   // ---------------------------------------------------------------- pages
@@ -265,8 +273,8 @@ export class Online {
     if (!code) return;
     const url = `${HOME}?room=${code}`;
     const text = `มาแข่ง ZX-6R กัน รหัสห้อง ${code}`;
-    if (phoneApp?.share) {
-      phoneApp.share(`${text}\n${url}`);
+    if (phoneApp?.invite) {
+      phoneApp.invite(`${text}\n${url}`);
       return;
     }
     if (navigator.share) try {
