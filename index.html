@@ -164,6 +164,102 @@ body {
 /* (spelled out: one ":is" and a phone from before 2021 leaves out the whole rule) */
 :root:not([data-page="home"]) #home, :root:not([data-page="shop"]) #shop-bar, :root:not([data-page="shop"]) .dock, :root:not([data-page="shop"]) .spec, .riding #home, .riding #shop-bar { display: none; }
 
+/* ---- with friends */
+#menu-net { display: none; }
+:root[data-net] #menu-net { display: inline-flex; }
+:root[data-net] .home-row.menu { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.home-row #menu-net { background: rgba(124, 211, 53, 0.2); }
+@media (max-width: 400px) { :root[data-net] .home-row.menu .slant { padding: 5px 2px 5px 13px; } :root[data-net] .home-row.menu small { font-size: 10px; } }
+#menu-net b { color: var(--accent); }
+#online { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; box-sizing: border-box; padding: calc(var(--top) + 12px) var(--right) calc(var(--bottom) + 12px) var(--left); background: linear-gradient(90deg, rgba(3, 5, 4, 0.86), rgba(3, 5, 4, 0.6)); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+:root:not([data-page="online"]) #online, .riding #online { display: none; }
+.net-bar { display: flex; align-items: center; flex: none; }
+.net-bar > button { min-height: 40px; padding: 0 16px 0 13px; background: rgba(9, 12, 11, 0.8); }
+.net-bar .tabs { margin-left: 14px; border: 1px solid var(--line); background: rgba(9, 12, 11, 0.8); }
+.net-bar .tabs [role="tab"] { min-width: 104px; padding: 12px 14px 11px; }
+#online section { flex: 1; min-height: 0; margin-top: 14px; }
+#online h2 { margin: 0; font: italic 800 min(38px, 7.4vw, max(24px, 6.4vh))/1.1 var(--font-display); white-space: nowrap; }
+#online input { box-sizing: border-box; min-width: 0; padding: 9px 12px; font: 500 16px/1.3 var(--font-body); color: var(--fg); background: rgba(0, 0, 0, 0.4); border: 1px solid var(--line); border-radius: 8px; user-select: text; -webkit-user-select: text; }
+#online input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.net-main { background: linear-gradient(100deg, #a4f04d, #64c41f 62%, #4fae14); color: #0b1503; min-height: 48px; padding: 0 26px; justify-content: center; }
+.net-main b { font: italic 800 20px/1.1 var(--font-display); white-space: nowrap; }
+.net-main:disabled { background: rgba(255, 255, 255, 0.13); color: var(--muted); }
+#net-door { display: grid; align-content: center; justify-items: start; gap: 14px; max-width: 760px; overflow-y: auto; }
+#net-door > label { display: flex; align-items: center; font-size: 14px; color: var(--muted); }
+#net-door > label input { width: 210px; margin-left: 12px; }
+.net-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.net-ways > * { margin: 0; padding: 14px 16px 16px; background: rgba(6, 9, 7, 0.72); border-left: 3px solid var(--accent); }
+.net-ways > * > b { font: italic 700 18px/1.2 var(--font-display); }
+.net-ways p { margin: 3px 0 12px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.net-ways form > div { display: flex; }
+#net-code { width: 118px; margin-right: 10px; text-transform: uppercase; letter-spacing: 0.22em; text-align: center; font: 500 20px/1.3 var(--font-mono) !important; }
+#net-code::placeholder { color: rgba(255, 255, 255, 0.25); }
+#net-why { margin: 0; min-height: 1.5em; font-size: 14px; color: var(--bad); }
+#net-room { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 14px 26px; align-items: stretch; }
+#net-room > div { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.net-code { display: flex; align-items: center; flex-wrap: wrap; }
+.net-code small { font-size: 12.5px; color: var(--muted); margin-right: 10px; }
+#net-letters { font: 500 34px/1 var(--font-mono); letter-spacing: 0.14em; color: var(--accent); margin-right: 12px; }
+.net-code button { min-height: 38px; }
+.racers { list-style: none; margin: 10px 0 0; padding: 0; overflow-y: auto; }
+.racers li { display: flex; align-items: baseline; padding: 6px 12px 6px 10px; border-left: 4px solid var(--c, transparent); background: rgba(6, 9, 7, 0.66); }
+.racers li + li { margin-top: 3px; }
+.racers b { font: 600 15px/1.35 var(--font-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.racers .you b::after { content: "คุณ"; margin-left: 8px; font: 600 11px/1 var(--font-body); color: var(--accent); }
+.racers span { margin-left: auto; padding-left: 12px; font: 500 13px/1.35 var(--font-body); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+.racers .away, .racers .free { opacity: 0.55; }
+.racers .free { background: none; border-left-color: rgba(255, 255, 255, 0.2); }
+.racers .free b { font-weight: 400; font-size: 13px; }
+.net-picks { display: grid; gap: 7px; }
+.net-picks .slant { min-height: 48px; padding: 6px 24px 6px 26px; justify-content: space-between; background: rgba(4, 7, 5, 0.72); color: var(--fg); }
+.net-picks .slant:disabled { opacity: 1; }
+.net-picks .slant:disabled b { color: var(--fg); }
+.net-picks small { font: 400 12.5px/1.2 var(--font-body); color: var(--muted); }
+.net-picks b { font: italic 700 17px/1.2 var(--font-display); color: var(--accent); white-space: nowrap; }
+#net-go { width: 100%; margin-top: 12px; flex: none; }
+#net-leave { align-self: flex-start; margin-top: 12px; }
+#net-note { margin: 9px 0 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
+#net-board { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); grid-template-rows: auto 1fr; gap: 10px 26px; }
+#net-board .net-side { grid-row: 1 / 3; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+#board-say { margin: 0; font-size: 13.5px; line-height: 1.5; min-height: 1.5em; }
+#board-again { align-self: flex-start; margin-bottom: 8px; }
+#board-send { margin-top: 10px; padding: 9px 14px; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; background: rgba(4, 7, 5, 0.72); color: var(--fg); border-color: var(--line); }
+#board-send b { font: 600 14px/1.35 var(--font-body); }
+#board-send small { font-size: 12px; line-height: 1.4; color: var(--muted); }
+#board-send[aria-pressed="true"] { border-color: var(--accent); }
+#board-send[aria-pressed="true"] b { color: var(--accent); }
+#board-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+#board-list button { width: 100%; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 0; background: rgba(6, 9, 7, 0.66); color: var(--fg); text-align: left; }
+#board-list li + li { margin-top: 3px; }
+#board-list i { flex: none; width: 2em; font: italic 700 15px/1.2 var(--font-display); color: var(--accent); }
+#board-list b { flex: 1; min-width: 0; font: 600 15px/1.35 var(--font-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#board-list span { font: 500 14px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; }
+#board-list small { flex: none; width: 74px; text-align: right; font-size: 11.5px; color: var(--muted); }
+#board-list .you button { box-shadow: inset 3px 0 0 var(--accent); }
+@media (max-aspect-ratio: 1/1) {
+  #online { background: linear-gradient(180deg, rgba(3, 5, 4, 0.5), rgba(3, 5, 4, 0.92) 46%); }
+  .net-bar .tabs { flex: 1; }
+  .net-bar .tabs [role="tab"] { min-width: 0; padding-left: 4px; padding-right: 4px; }
+  #net-door { align-content: end; }
+  .net-ways { grid-template-columns: minmax(0, 1fr); }
+  #net-room { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; }
+  #net-room > div:first-child { justify-content: flex-end; }
+  #net-board { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
+  #net-board .net-side { grid-row: auto; }
+}
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  #online { padding-top: calc(var(--top) + 8px); padding-bottom: calc(var(--bottom) + 6px); }
+  #online section { margin-top: 9px; }
+  .net-bar > button, .net-bar .tabs [role="tab"] { min-height: 36px; padding-top: 9px; padding-bottom: 8px; }
+  #net-door { gap: 9px; }
+  #online h2 { font-size: 24px; }
+  .net-picks .slant { min-height: 44px; }
+  .racers { margin-top: 7px; }
+  .racers li { padding-top: 5px; padding-bottom: 5px; }
+  #net-go { margin-top: 8px; }
+  #net-note { margin-top: 6px; font-size: 12.5px; }
+}
+
 /* ---- garage */
 #shop-bar { position: fixed; z-index: 3; top: calc(var(--top) + 12px); left: var(--left); display: flex; align-items: center; }
 #go-home { margin-right: 8px; }
@@ -405,8 +501,8 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 #ride-map .start { stroke: #ff5a4f; stroke-width: calc(12px * var(--k, 1)); }
 #ride-map .them { stroke: #0b0d0f; stroke-width: calc(7px * var(--k, 1)); }
 #ride-map .me { fill: var(--accent); stroke: #0b0d0f; stroke-width: calc(9px * var(--k, 1)); }
-.ride-info dl { margin: 6px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; font-size: 12px; }
-.ride-info dt { color: var(--muted); white-space: nowrap; }
+.ride-info dl { margin: 6px 0 0; display: grid; grid-template-columns: minmax(0, auto) 1fr; gap: 3px 8px; font-size: 12px; }
+.ride-info dt { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ride-info dd { margin: 0; text-align: right; white-space: nowrap; font: 500 12px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }
 #ride-gap[data-sign="ahead"] { color: #8ee05a; }
 #ride-gap[data-sign="behind"] { color: #ff9a8f; }
@@ -458,6 +554,35 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .ride-grip em { font: 600 10.5px/1 var(--font-mono); font-style: normal; padding: 3px 5px; border-radius: 4px; color: var(--muted); border: 1px solid var(--line); text-align: center; }
 .ride-grip em.lit { background: #ffb02e; border-color: #ffb02e; color: #1c1200; }
 #ride[data-aids="off"] .ride-grip em { opacity: 0.45; text-decoration: line-through; }
+/* a race against friends */
+#ride[data-race] .solo, #ride:not([data-race]) .in-race, #ride[data-race] #ride-auto, #ride[data-race] #ride-mode, #ride[data-race] #ride-ghost, #ride[data-race] #ride-replay { display: none !important; }
+#race-place { font-size: 20px !important; line-height: 1.1 !important; color: var(--accent); }
+.race-near { position: absolute; left: 0; right: 0; top: calc(100% + 5px); display: flex; justify-content: space-between; font-size: 12px; line-height: 1.3; text-shadow: 0 0 3px #0b0d0f, 0 1px 6px #0b0d0f; }
+.race-near > span { display: flex; min-width: 0; max-width: 50%; align-items: baseline; }
+.race-near > span[hidden] { display: none; }
+#race-behind { margin-left: auto; }
+.race-near i { flex: none; margin-right: 4px; font-style: normal; color: var(--c); }
+.ride-dash .race-near b { font: 600 12px/1.3 var(--font-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.race-near span span { flex: none; margin-left: 5px; font: 500 12px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; }
+#race-lights { position: absolute; left: 50%; top: 24%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(5, auto); justify-content: center; gap: 0 9px; padding: 11px 16px; border-radius: 14px; background: rgba(10, 12, 13, 0.82); }
+#race-lights p { grid-column: 1 / -1; margin: 0; text-align: center; font: 600 15px/1.4 var(--font-body); white-space: nowrap; }
+#race-lights p:empty { display: none; }
+#race-lights i { width: 26px; height: 26px; border-radius: 50%; background: #34100d; box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.09); }
+#race-lights p:not(:empty) ~ i { display: none; }
+#race-lights[data-n="1"] i:nth-of-type(-n + 1), #race-lights[data-n="2"] i:nth-of-type(-n + 2), #race-lights[data-n="3"] i:nth-of-type(-n + 3), #race-lights[data-n="4"] i:nth-of-type(-n + 4), #race-lights[data-n="5"] i { background: #ff2d1c; box-shadow: 0 0 16px #ff2d1c; }
+#ride[data-race] #ride-hint, #ride.results #ride-result, #ride.results #ride-steer, #ride.results .ride-pedals { display: none; }
+@media (max-aspect-ratio: 1/1) { #ride.results .ride-dash { display: none; } }
+#race-end { position: absolute; left: 50%; bottom: calc(var(--bottom) + 4px); transform: translateX(-50%); width: min(430px, calc(100vw - 2 * var(--side))); max-height: calc(100% - var(--top) - var(--bottom) - 60px); display: flex; flex-direction: column; box-sizing: border-box; padding: 12px 16px 14px; background: rgba(9, 12, 11, 0.86); border: 1px solid var(--line); border-top: 3px solid var(--accent); pointer-events: auto; }
+#race-end h2 { margin: 0; font: italic 800 24px/1.15 var(--font-display); }
+#race-end .racers { margin-top: 8px; min-height: 0; }
+#race-end .racers small { flex: none; width: 104px; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#race-end .racers span { color: var(--fg); }
+#race-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+#race-note:empty { display: none; }
+.race-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 7px; margin-top: 10px; }
+#ride .race-acts button { justify-content: center; min-height: 42px; padding: 0 8px; }
+#ride #race-more { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+#ride #race-more:disabled { background: var(--chip); border-color: var(--line); color: var(--muted); }
 /* a replay: like television, with only the speed on top, and a bar that fades away */
 #ride-watch svg { width: 11px; height: 11px; margin-right: 5px; }
 #ride #ride-watch { background: var(--fg); border-color: var(--fg); color: #14181b; font-weight: 600; }
@@ -744,6 +869,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
       <button type="button" id="pick-ghost" class="slant pick"><span><small>คู่แข่ง</small><i class="pips"></i></span><b></b></button>
     </div>
     <div class="home-row menu" role="group" aria-label="โรงรถ">
+      <button type="button" id="menu-net" class="slant"><b>ออนไลน์</b><small>กับเพื่อน</small></button>
       <button type="button" id="menu-kit" class="slant" data-shop="kit"><b>แต่งรถ</b><small>มี 44 ชิ้น</small></button>
       <button type="button" class="slant" data-shop="explore"><b>ส่องรถ</b><small>ดูทุกชิ้นส่วน</small></button>
       <button type="button" class="slant" data-shop="engine"><b>ฟังเสียง</b><small>เบิ้ลเครื่อง</small></button>
@@ -757,6 +883,49 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
     </section>
   </div>
   <button type="button" id="install" hidden><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v7.4M4.8 6.4 8 9.6l3.2-3.2M2.8 11v2.4h10.4V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>ติดตั้งแอป</button>
+</main>
+
+<main id="online" aria-label="แข่งออนไลน์">
+  <header class="net-bar">
+    <button type="button" id="net-home"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 5 8l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>หน้าหลัก</button>
+    <div class="tabs" role="tablist" aria-label="ออนไลน์"><button type="button" role="tab" id="net-tab-room" aria-selected="true">ห้องแข่ง</button><button type="button" role="tab" id="net-tab-board" aria-selected="false">ตารางเวลา</button></div>
+  </header>
+  <section id="net-door">
+    <h2>แข่งกับเพื่อน สูงสุด 6 คน</h2>
+    <label>ชื่อในสนาม<input id="net-name" maxlength="16" autocomplete="nickname" enterkeyhint="done" placeholder="นักบิด"></label>
+    <div class="net-ways">
+      <div><b>ชวนเพื่อนมาแข่ง</b><p>ได้รหัส 4 ตัว ส่งให้เพื่อนแล้วรอในห้อง</p><button type="button" id="net-make" class="slant net-main"><b>สร้างห้อง</b></button></div>
+      <form id="net-enter"><b>เพื่อนส่งรหัสมาแล้ว</b><p>ใส่รหัส 4 ตัวของห้องเพื่อน</p><div><input id="net-code" maxlength="8" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="ABCD" aria-label="รหัสห้อง"><button type="submit" class="slant net-main"><b>เข้าห้อง</b></button></div></form>
+    </div>
+    <p id="net-why" role="alert"></p>
+  </section>
+  <section id="net-room" hidden>
+    <div>
+      <div class="net-code"><small>รหัสห้อง</small><b id="net-letters"></b><button type="button" id="net-share"><span>ส่งลิงก์ให้เพื่อน</span></button></div>
+      <ol id="net-riders" class="racers" aria-live="polite"></ol>
+    </div>
+    <div>
+      <div class="net-picks" role="group" aria-label="ตั้งค่าการแข่ง">
+        <button type="button" id="net-course" class="slant"><small>สนาม</small><b></b></button>
+        <button type="button" id="net-mode" class="slant"><small>โหมด</small><b></b></button>
+        <button type="button" id="net-laps" class="slant"><small>ระยะ</small><b></b></button>
+      </div>
+      <button type="button" id="net-go" class="slant net-main"><b>เริ่มแข่ง</b></button>
+      <p id="net-note"></p>
+      <button type="button" id="net-leave">ออกจากห้อง</button>
+    </div>
+  </section>
+  <section id="net-board" hidden>
+    <div class="net-side">
+      <div class="net-picks" role="group" aria-label="เลือกตาราง">
+        <button type="button" id="board-course" class="slant"><small>สนาม</small><b></b></button>
+        <button type="button" id="board-mode" class="slant"><small>โหมด</small><b></b></button>
+      </div>
+      <button type="button" id="board-send" aria-pressed="false"><b></b><small></small></button>
+    </div>
+    <div><p id="board-say" role="status"></p><button type="button" id="board-again" hidden>ลองใหม่</button></div>
+    <ol id="board-list"></ol>
+  </section>
 </main>
 
 <header id="shop-bar">
@@ -893,7 +1062,12 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   </div>
   <div class="ride-info">
     <svg id="ride-map" role="img" aria-label="แผนที่สนาม"></svg>
-    <dl>
+    <dl class="in-race">
+      <dt>อันดับ</dt><dd id="race-place"></dd>
+      <dt>รอบ</dt><dd id="race-lap"></dd>
+      <dt>เวลา</dt><dd id="race-time"></dd>
+    </dl>
+    <dl class="solo">
       <dt class="more">ของแต่ง</dt><dd class="more" id="ride-bike">ไม่มี</dd>
       <dt>รอบนี้</dt><dd id="ride-lap">–:––.––</dd>
       <dt id="ride-gap-name">เทียบรถเดิม</dt><dd id="ride-gap">–</dd>
@@ -905,6 +1079,13 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   <p id="ride-warn" hidden>เบรก โค้งข้างหน้า</p>
   <div id="ride-fall" role="status" hidden><b id="ride-fall-what"></b><span id="ride-fall-why"></span><small id="ride-fall-tip"></small></div>
   <p id="ride-result" aria-live="polite"></p>
+  <div id="race-lights" role="status" hidden><p></p><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="race-end" role="dialog" aria-label="ผลการแข่ง" hidden>
+    <h2></h2>
+    <ol class="racers"></ol>
+    <p id="race-note"></p>
+    <div class="race-acts"><button type="button" id="race-more">แข่งอีกรอบ</button><button type="button" id="race-film">ดูรีเพลย์</button><button type="button" id="race-back">กลับห้อง</button></div>
+  </div>
   <p id="ride-hint"><span class="keys">↑ บิดคันเร่ง · ↓ เบรก · ← → เลี้ยว<span class="if-real"> · Shift ค้าง = เบามือ</span><br>C เปลี่ยนกล้อง · V รีเพลย์ · G รถเงา · M โหมด · R กลับเข้าแทร็ก · Esc ออก</span><span class="touch">กดคันเร่งค้างเพื่อออกตัว เลื่อนแป้นซ้ายเพื่อเลี้ยว<span class="if-real"><br>แตะแป้นสูงขึ้น = บิดหรือเบรกแรงขึ้น</span></span><span class="if-real"><br>เบรกให้เสร็จก่อนเอียงรถ ล้มได้จริง</span></p>
   <div class="ride-dash">
     <div class="ride-bar"><div id="ride-rpm"></div></div>
@@ -915,7 +1096,8 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
       <span>หน้า <span id="ride-heat-f">60°</span></span><i><i id="ride-use-f"></i></i><em id="ride-tc">KTRC</em>
       <span>หลัง <span id="ride-heat-r">62°</span></span><i><i id="ride-use-r"></i></i><em id="ride-abs">ABS</em>
     </div>
-    <p id="ride-near"></p>
+    <p id="ride-near" class="solo"></p>
+    <div class="race-near in-race"><span id="race-ahead" hidden><i>▲</i><b></b><span></span></span><span id="race-behind" hidden><i>▼</i><b></b><span></span></span></div>
   </div>
   <div id="ride-steer" aria-label="แป้นเลี้ยว"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2.5 4.5 8l6.5 5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="ride-knob"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2.5 11.5 8 5 13.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
   <div id="ride-fade" aria-hidden="true"></div>

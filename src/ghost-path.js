@@ -29,6 +29,16 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const LEVEL = { y: 0, climb: 0, bank: 0, hollow: 0 };
 const GRID = 7; // samples before the line where the bikes stand
 
+// The road at s metres past the line and `off` to the right of its middle:
+// road: height, climb and bank there; x, z: its centre line; mid: which way it goes.
+export function placeOn(track, s, off) {
+  const f = s / track.step;
+  const i = Math.floor(f);
+  const [a, b, t] = [track.at(i), track.at(i + 1), f - i];
+  const road = track.h ? between(track, f, off, Math.max(0.3, 1 - track.k[a] * off)) : LEVEL;
+  return { road, x: track.x[a] + (track.x[b] - track.x[a]) * t, z: track.z[a] + (track.z[b] - track.z[a]) * t, mid: track.yaw[a] + wrap(track.yaw[b] - track.yaw[a]) * t, off };
+}
+
 export class LapPath {
   constructor(track, lap) {
     this.track = track;
@@ -96,13 +106,9 @@ export class LapPath {
     const { track, S } = this;
     const q = Math.min(Math.max(s, S[0]), S[S.length - 1]);
     const [off, slope] = this.#cubic(S, this.O, this.D, this.#find(S, q), q);
-    const f = s / track.step;
-    const i = Math.floor(f);
-    const [a, b, t] = [track.at(i), track.at(i + 1), f - i];
-    const mid = track.yaw[a] + wrap(track.yaw[b] - track.yaw[a]) * t;
-    // the road there: height, climb and bank
-    const road = track.h ? between(track, f, off, Math.max(0.3, 1 - track.k[a] * off)) : LEVEL;
-    return { road, x: track.x[a] + (track.x[b] - track.x[a]) * t, z: track.z[a] + (track.z[b] - track.z[a]) * t, mid, off, yaw: mid - Math.atan(slope) };
+    const p = placeOn(track, s, off);
+    p.yaw = p.mid - Math.atan(slope);
+    return p;
   }
 
   // The bike t seconds after the line (before it: on the way from the grid, or

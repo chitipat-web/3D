@@ -228,7 +228,7 @@ function join(parts, names) {
 }
 
 const MAPS = ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'clearcoatNormalMap'];
-const wants = (m) => [...(MAPS.some((k) => m[k]) ? ['uv'] : []), ...(m.vertexColors ? ['color'] : [])];
+export const wants = (m) => [...(MAPS.some((k) => m[k]) ? ['uv'] : []), ...(m.vertexColors ? ['color'] : [])];
 const plainProgram = (m) => !Object.hasOwn(m, 'onBeforeCompile') || onlyNookish(m) || m.userData.plain;
 
 // Plain metal, plastic and rubber differ only in colour, roughness and
@@ -278,6 +278,11 @@ export class LightBike {
     }
     if (!kinds.has(key)) kinds.set(key, thin(geometry, group, want, error));
     return kinds.get(key);
+  }
+
+  // The same for others who draw parts of the bike (src/rival.js).
+  lighter(geometry, group, want) {
+    return this.#thin(geometry, group, want, 0.0006);
   }
 
   // Puts the lighter copy in place of what shows now. The bike must be in the

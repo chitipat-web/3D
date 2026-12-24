@@ -315,6 +315,19 @@ public class MainActivity extends Activity {
         }
 
         /** Hands the file kept last to another app; the phone asks which. */
+        /** A few words to a friend, through whichever app is chosen. */
+        @JavascriptInterface
+        public void invite(String text) {
+            Intent ask = Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null);
+            runOnUiThread(() -> {
+                try {
+                    startActivity(ask);
+                } catch (RuntimeException e) {
+                    // nothing here can take it
+                }
+            });
+        }
+
         @JavascriptInterface
         public synchronized boolean share() {
             if (at == null || Build.VERSION.SDK_INT < 29) return false; // a file of our own folder stays there

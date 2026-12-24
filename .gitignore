@@ -9,3 +9,6 @@ dist/
 
 # written by tools/app-page.mjs
 app/ios/page/
+
+# written by wrangler dev
+.wrangler/

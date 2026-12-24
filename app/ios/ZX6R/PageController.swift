@@ -38,6 +38,7 @@ final class PageController: UIViewController {
                 add: (piece) => ask('add', piece),
                 end: (good) => ask('end', good),
                 ar: () => ask('ar'),
+                invite: (text) => { ask('invite', text); },
               };
             })();
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -102,11 +103,15 @@ final class PageController: UIViewController {
             try? FileManager.default.removeItem(at: at)
             return ""
         }
-        let sheet = UIActivityViewController(activityItems: [at], applicationActivities: nil)
+        share(at)
+        return "share"
+    }
+
+    private func share(_ what: Any) {
+        let sheet = UIActivityViewController(activityItems: [what], applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = view // iPad
         sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 80, width: 1, height: 1)
         present(sheet, animated: true)
-        return "share"
     }
 
     // ---- the bike in the room, in Apple's own AR view
@@ -142,6 +147,9 @@ extension PageController: WKScriptMessageHandlerWithReply {
         case "add": return (add(text ?? ""), nil)
         case "end": return (finish(yes), nil)
         case "ar": return (await showAR(), nil)
+        case "invite": // a few words to a friend
+            share(text ?? "")
+            return (true, nil)
         #if DEBUG
         case "log":
             print("PAGE", text ?? "")

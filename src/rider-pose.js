@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { SD, steerAt } from './layout.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
-const { lerp, clamp, degToRad: rad } = THREE.MathUtils;
+const { lerp, clamp, smoothstep, degToRad: rad } = THREE.MathUtils;
 
 // lengths in metres, a rider of about 1.75 m
 export const BODY = { spine: 0.49, shoulder: 0.168, upperArm: 0.285, foreArm: 0.262, hip: 0.092, thigh: 0.425, shin: 0.415 };
@@ -162,4 +162,36 @@ export function solvePose(s) {
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(headRoll, headYaw, headPitch + rad(lerp(-3, 2, tuck)), 'XYZ'));
   F.head = new THREE.Matrix4().makeRotationFromQuaternion(q).setPosition(H);
   return { J, F };
+}
+
+// How a rider moves with the bike: down behind the screen on the straights, up
+// under braking, off the inside of the seat in corners, and a foot on the
+// ground at a standstill. body: what is remembered between frames.
+export const newBody = () => ({ tuck: 0, hang: { x: 0, v: 0 }, foot: 1, brake: 0, roll: 0, yaw: 0 });
+// t: a clock for breathing and shaking
+export function bodyPose(body, { v, thr, brk, lean, bank = 0, kappa, squat = 0, steer = 0 }, dt, calm, t) {
+  const ease = (k, to, rate) => (body[k] += (to - body[k]) * (1 - Math.exp(-dt * rate)));
+  const straight = 1 - smoothstep(Math.abs(lean), 0.12, 0.5);
+  const still = v < 1.4 && thr < 0.05;
+  ease('brake', brk * smoothstep(v, 6, 20), 6);
+  ease('tuck', v < 5 ? 0 : 0.3 + 0.7 * smoothstep(v, 26, 46) * straight * (brk > 0.05 ? 0 : 1), brk > 0.05 ? 5 : 2.4);
+  ease('foot', still ? 1 : 0, still ? 5 : 3.2);
+  const want = Math.sign(lean) * smoothstep(Math.abs(lean), 0.14, 0.76);
+  body.hang.v += (42 * (want - body.hang.x) - 11.5 * body.hang.v) * dt;
+  body.hang.x = clamp(body.hang.x + body.hang.v * dt, -1.05, 1.05);
+  ease('roll', -lean * 0.5, 7);
+  ease('yaw', -clamp(kappa * (6 + v * 0.55), -0.6, 0.6), 7);
+  const shake = calm ? 0 : clamp(v / 70, 0, 1);
+  return {
+    tuck: body.tuck,
+    hang: body.hang.x,
+    lean: lean - bank, // against the road, so that a knee clears it
+    brake: body.brake,
+    foot: body.foot,
+    steer,
+    headYaw: body.yaw,
+    headRoll: body.roll + Math.sin(t * 23) * 0.006 * shake,
+    headPitch: Math.sin(t * 29 + 1) * 0.005 * shake - squat * 0.4,
+    breathe: Math.sin(t * 2.1) + shake * Math.sin(t * 37) * 0.5,
+  };
 }
