@@ -22,7 +22,7 @@ const BESIDE = 1.35; // metres between two bikes that are level
 const FINE = 0.0032; // metres the near one may differ from the real surface
 const FAR = [13, 42]; // metres away from which the coarser ones will do
 const GLASS = /^(ScreenGlass|TallScreen)$/;
-const RED = /TailLight(Lens|LED)/;
+const RED = /TailLightLED/; // seen through a lens that is left out
 // flat pictures lying on a panel, and the paint under them
 const ON = { TankLogo: 'tank', TailMark: 'decalTail', SeatLogo: 'tank' };
 const LEAVE = /Logo|Tape|Label|Lens|Facets|GaugeNeedle|RiderVisorSeal/;
@@ -270,7 +270,7 @@ function lookOf(m, name, M) {
   if (RED.test(name)) light = 1;
   else if (m.emissive?.getHex() && m.emissiveIntensity > 0.5 && !m.map) light = 0.4;
   const color = m.color ? m.color.clone() : new THREE.Color(1, 1, 1);
-  if (light && light < 1) color.copy(m.emissive);
+  if (light) color.copy(m.emissive);
   return { color, map: null, surf: [clamp(m.roughness ?? 0.6, 0.12, 1), m.metalness ?? 0, coated, light].map((x) => Math.round(x * 255)), M };
 }
 
@@ -300,7 +300,7 @@ export function modelOf({ bike, rider, light, M, wheels }) {
       const screen = GLASS.test(o.name);
       if (!m.visible || (LEAVE.test(o.name) && !under && !RED.test(o.name)) || (m.transparent && !under && !screen && !RED.test(o.name)) || m.type === 'MeshBasicMaterial') continue;
       const map = m.map?.image?.width ? m.map : null;
-      const own = map && !!(under || inside || /^decal|^number/.test(m.name) || m === M.decalSide || m === M.decalSideL || m === M.decalLower || m === M.decalLowerL || o.name.includes('Number'));
+      const own = map && !!(under || inside || /^decal|^number/.test(m.name) || m === M.decalSide || m === M.decalSideL || m === M.decalLower || m === M.decalLowerL || m === M.plate || o.name.includes('Number'));
       const want = [...(own ? ['uv'] : []), ...(m.vertexColors ? ['color'] : []), ...(o.isSkinnedMesh ? ['skinIndex', 'skinWeight'] : [])];
       const got = light.lighter(geometry, group, want);
       if (!got.index.length) continue;
@@ -525,7 +525,7 @@ export class Rival {
     const turning = Math.min(q.v / R_REAR, 27) * (down ? Math.max(0, 1 - this.down * 0.5) : 1);
     this.spin = (this.spin + turning * dt) % (Math.PI * 2);
     for (const w of this.turn) w.rotation.z = -this.spin;
-    this.brake.value = q.brk > 0.05 ? 11 : 3.2;
+    this.brake.value = q.brk > 0.05 ? 9 : 3; // as on the real one
 
     const far = camera.position.distanceTo(group.position) * Math.tan((camera.fov * Math.PI) / 360) * 2.2; // as large as with the usual lens
     this.far = far;

@@ -56,8 +56,12 @@ export class Race {
     const { t } = this;
     return t === null || t < 0;
   }
-  get over() {
+  // through the last lap; over: that, or the room has stopped waiting
+  get home() {
     return this.done >= this.laps;
+  }
+  get over() {
+    return this.home || !!this.cut;
   }
 
   // ---------------------------------------------------------------- set-up
@@ -122,7 +126,7 @@ export class Race {
     const g = new THREE.BufferGeometry();
     for (const [k, a] of Object.entries(off.geometry.attributes)) g.setAttribute(k, a);
     g.setIndex(off.geometry.index);
-    this.glow = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 0.35, 0.2), fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    this.glow = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.02, 0.01), fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     this.glow.position.x = -0.006;
     this.glow.visible = false;
     off.add(this.glow);
@@ -157,6 +161,12 @@ export class Race {
     this.room = room;
     this.#report();
     this.dirty = true;
+    if (room.run === this.run && room.phase === 'end' && !this.over && this.ride?.active) {
+      this.cut = true;
+      this.ride.coast();
+      this.ride.tell('หมดเวลา', 'behind', 4);
+      this.wait = 2.5;
+    }
   }
 
   // Laps the room does not know of yet: also those ridden while the line was down.
@@ -186,7 +196,7 @@ export class Race {
       this.best = this.best ? Math.min(this.best, last) : last;
       this.#report();
       this.dirty = true;
-      if (this.over) this.#through();
+      if (this.home) this.#through();
       else ride.tell(`${time(last)}${this.done === this.laps - 1 ? ' · รอบสุดท้าย' : ''}`, 'none', 3.5);
     }
     if (t !== null) {
@@ -194,7 +204,7 @@ export class Race {
       const now = performance.now();
       if (now - this.sent >= EVERY * 1000 - 4) {
         this.sent = now;
-        this.line.send(pack(stateOf(sim, t, this.s, { rider: ride.withRider, done: this.over })));
+        this.line.send(pack(stateOf(sim, t, this.s, { rider: ride.withRider, done: this.home })));
       }
       const { film } = ride;
       const d = t - film.t;
@@ -251,7 +261,7 @@ export class Race {
   order() {
     return standing(this.room.riders.filter((r) => r.in).map((r) => {
       const mine = r.id === this.you;
-      const ms = r.ms || (mine && this.over ? this.times.at(-1) : 0);
+      const ms = r.ms || (mine && this.home ? this.times.at(-1) : 0);
       return { ...r, ms, best: mine && this.best ? this.best : r.best, s: mine ? this.s : this.rivals.find((q) => q.id === r.id)?.s ?? -1e9 };
     }));
   }
@@ -284,6 +294,7 @@ export class Race {
       Object.assign(this, { lit: n, waited: waiting });
       const el = $('#race-lights');
       el.hidden = !this.held;
+      $('#ride').dataset.race = this.held ? 'wait' : 'on';
       el.dataset.n = n;
       if (this.glow) {
         this.glow.visible = n > 0;
@@ -301,7 +312,7 @@ export class Race {
     if (at < 0) return;
     text($('#race-place'), `${at + 1}/${order.length}`);
     text($('#race-lap'), `${clamp(this.done + 1, 1, laps)}/${laps}`);
-    text($('#race-time'), time(this.over ? this.times.at(-1) : Math.max(0, t || 0) * 1000 || 0));
+    text($('#race-time'), time(this.home ? this.times.at(-1) : Math.max(0, t || 0) * 1000 || 0));
     this.#gap($('#race-ahead'), order[at - 1], at > 0 && !this.over && !this.held, true);
     this.#gap($('#race-behind'), order[at + 1], !this.over && !this.held, false);
     if (this.dirty || ride.frame % 30 === 0) this.#results(order);
@@ -331,7 +342,7 @@ export class Race {
     const { room } = this;
     const first = order[0];
     const at = order.findIndex((r) => r.id === this.you) + 1;
-    text(el.querySelector('h2'), this.over ? (at === 1 ? 'คุณชนะ!' : `คุณได้อันดับ ${at}`) : 'ผลการแข่ง');
+    text(el.querySelector('h2'), this.home ? (at === 1 ? 'คุณชนะ!' : `คุณได้อันดับ ${at}`) : 'ผลการแข่ง');
     const list = el.querySelector('ol');
     const rows = order.map((r, i) => {
       const how = r.ms ? (i && first.ms ? `+${((r.ms - first.ms) / 1000).toFixed(2)}` : time(r.ms)) : r.out ? 'ออกจากการแข่ง' : r.away ? 'หลุดจากห้อง' : room.phase === 'end' ? 'ไม่จบ' : `รอบ ${Math.min(r.lap + 1, this.laps)}/${this.laps}`;

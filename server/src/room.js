@@ -134,7 +134,7 @@ export class Room {
         this.check(now);
         break;
       case 'out': // gives up the race, stays in the room
-        if (!r.in || r.ms) return;
+        if (!r.in || r.ms || m.run !== s.run) return;
         r.out = true;
         this.check(now);
         break;

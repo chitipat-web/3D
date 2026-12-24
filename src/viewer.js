@@ -1700,7 +1700,7 @@ if (phoneApp) {
       return true;
     }
     if (ride.active) {
-      ride.exit();
+      ride.leave();
       return true;
     }
     const card = $('#hot-close');

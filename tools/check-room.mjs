@@ -98,7 +98,7 @@ const hello = (i, more = {}) => ({ key: key(i), name: `คนที่ ${i}`, lo
   room.hear(0, { t: 'here', run: 1 }, 500);
   room.check(46e3);
   ok(room.state.phase === 'race' && !room.rider(1).in, 'whoever does not get ready is left behind');
-  room.hear(0, { t: 'out' }, 60e3);
+  room.hear(0, { t: 'out', run: 1 }, 60e3);
   ok(room.state.phase === 'end', 'giving up ends a race alone');
   room.hear(0, { t: 'set', laps: 5 }, 61e3);
   ok(room.state.race.laps === 5, 'the next race can be chosen while the results are up');

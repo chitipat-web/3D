@@ -17,7 +17,7 @@ const WHY = {
   again: 'เข้าห้องนี้จากอีกหน้าจอแล้ว',
   hello: 'เข้าห้องไม่ได้ ลองใหม่อีกครั้ง',
   line: 'ต่อกับห้องแข่งไม่ได้ ดูว่าเครื่องต่อเน็ตอยู่ไหม แล้วลองใหม่',
-  late: 'เข้าสนามไม่ทันเพื่อน รอรอบต่อไปได้เลย',
+  late: 'ไม่ทันรอบนี้ รอรอบต่อไปได้เลย',
 };
 const saved = (k, v) => {
   try {
@@ -129,7 +129,7 @@ export class Online {
     saved(NAME, nameOf($('#net-name').value));
     this.#why('');
     this.#busy(true);
-    this.making = make;
+    this.run = 0; // the last race this phone went to
     this.line = new Line(code, () => ({ name: this.name, look: this.look(), make, race: this.pick }), {
       room: (view) => this.#told(view),
       where: (id, word) => this.race?.hear(id, word),
@@ -182,7 +182,7 @@ export class Online {
       this.show('room');
     }
     const me = view.riders.find((r) => r.id === view.you);
-    if (view.phase === 'load' && me?.in && !me.here && this.race?.run !== view.run) this.#race(view);
+    if (view.phase === 'load' && me?.in && !me.here && this.run !== view.run) this.#race(view);
     else if (this.race) {
       this.race.told(view);
       if (this.race.lost && this.ride.active) {
@@ -194,13 +194,12 @@ export class Online {
   }
 
   async #race(view) {
-    const race = new Race({ line: this.line, room: view });
     const { ride } = this;
-    this.race = race;
+    this.run = view.run;
     while (ride.loading) await new Promise((r) => setTimeout(r, 100));
-    if (ride.active) ride.exit();
-    this.race = race;
-    if (!this.room) return;
+    if (ride.active) ride.exit(); // still at the one before
+    if (!this.room || this.run !== view.run) return;
+    const race = (this.race = new Race({ line: this.line, room: this.room }));
     this.was ??= { course: ride.track.course.id, real: ride.sim.real };
     ride.setCourse(view.race.course, false);
     ride.sim.real = view.race.real;
@@ -216,7 +215,7 @@ export class Online {
   left() {
     const { race, was, ride } = this;
     if (!race) return null;
-    if (!race.over) this.line?.send({ t: 'out' });
+    if (!race.over) this.line?.send({ t: 'out', run: race.run });
     this.race = null;
     if (was) {
       this.was = null;
