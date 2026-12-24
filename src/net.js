@@ -1,6 +1,6 @@
 // The line to the server for races with friends (server/): one for a room, and
 // a few plain questions for the board of the fastest laps.
-export const SERVER = ''; // where it runs, https://…workers.dev; empty: no online play yet
+export const SERVER = 'https://zx6r-online.chitipat-kao.workers.dev'; // where server/ runs; empty: no online play
 
 const KEY = 'zx6r-key'; // this rider's own secret, made up here the first time
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';

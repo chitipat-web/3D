@@ -720,7 +720,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 /* On a phone nothing may stand before the road: the map keeps the two times that
    change, the rest comes with the menu, and what there is to say takes a line. */
 @media (pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 480px) {
-  .ride-info { width: 122px; padding: 4px 8px 5px; }
+  .ride-info { width: 132px; padding: 4px 8px 5px; }
   #ride-map { height: 44px; }
   .ride-info dl { margin-top: 2px; gap: 0 6px; font-size: 11px; }
   .ride-info dd { font-size: 11px; line-height: 1.4; }
@@ -806,7 +806,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 }
 /* a small phone: of the circuit only its name, to choose */
 @media (max-aspect-ratio: 1/1) and (max-height: 640px) { #home-map, #home-track dl, #home-goal { display: none; } .home-card { padding: 6px 14px 7px; } #pick-course { margin: 0; grid-template-columns: 1fr auto; align-items: baseline; } #pick-course span { grid-column: 1 / -1; } }
-@media (max-width: 350px) { .logo sup, .menu small, #home-about { display: none; } }
+@media (max-width: 350px) { .logo sup, .menu small, #home-about { display: none; } :root[data-net] .home-row.menu b { font-size: 13px; } }
 @media (max-width: 385px) { .kit-fig { margin: 0 -4px; } .kit-fig dt { font-size: 10.5px; } .kit-fig dd, .kit-fig .d { font-size: 11.5px; } .kit-fig small { font-size: 9.5px; margin-left: 1px; } }
 @media (max-height: 480px) and (min-aspect-ratio: 1/1) and (max-width: 640px) { .kit-fig { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 0; } .kit-fig div:nth-child(4) { border-left: 0; } }
 @media (max-width: 1240px) { #home-bars { display: none; } }
