@@ -43,11 +43,12 @@ const lost = new Phone(1);
 ok(await lost.until((p) => p.got.some((m) => m.t === 'no' && m.why === 'none')), 'a room that nobody made says so');
 const a = new Phone(0, { make: true, can: 1, race: { course: 'straight', real: true, laps: 1, bots: 2 } });
 ok(await a.until((p) => p.room), 'a room is made');
-const b = new Phone(1);
+const b = new Phone(1, { look: { bike: 'r6', paint: 'r6blue', kit: ['belly'] } });
 const inside = await b.until((p) => p.room); // over a real network two at once come in either order
 const c = new Phone(2);
 ok(inside && (await c.until((p) => p.room?.riders.length === 3)) && (await a.until((p) => p.room.riders.length === 3)), 'two more come in');
 ok(b.room.you === 1 && b.room.race.course === 'straight' && b.room.riders[1].look.kit[0] === 'belly', 'and see what the race is and what the others ride');
+ok(a.room.riders[1].look.bike === 'r6' && a.room.riders[0].look.bike === 'zx6r', 'which of the three bikes, and an app that does not say is on the first');
 ok(!JSON.stringify([a.got, b.got, c.got]).includes('0123456789abcdef'), 'keys stay secret');
 const twice = new Phone(7, { make: true });
 ok(await twice.until((p) => p.got.some((m) => m.why === 'taken')), 'the code is taken');
