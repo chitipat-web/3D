@@ -2,7 +2,7 @@
 // with seven floating bobbins, black carriers, radial Nissin calipers on
 // forged brackets.
 import * as THREE from 'three';
-import { merge, mirrorZ, cyl, rod, tube, place, shape, circlePts, extrude, rbox } from './geom.js';
+import { merge, mirrorZ, cyl, rod, tube, place, shape, circlePts, extrude, rbox, sweep, rrect, latheZ } from './geom.js';
 import { FA, forkAt, steerAt, S_LOWER_CLAMP } from './layout.js';
 
 const TAU = Math.PI * 2;
@@ -45,7 +45,7 @@ export function petalRing({ R, Ri, lobes, wave, tabs, rBob, rTab = 0.0098, holes
   const hs = [inner.reverse()];
   for (let k = 0; k < lobes; k++) for (const [r, o] of holes) {
     const [x, y] = pol(r, ((k + o) / lobes) * TAU);
-    hs.push(circlePts(x, y, hr, 8, true));
+    hs.push(circlePts(x, y, hr, 10, true));
   }
   return shape(outer, hs);
 }
@@ -99,7 +99,7 @@ const DISC_Z = 0.068;
 export function frontDiscs(M, grp) {
   const tabs = 7;
   const twist = 0.602;
-  const disc = extrude(petalRing({ R: 0.1555, Ri: 0.113, lobes: 35, wave: 0.0034, tabs, rBob: 0.0995, twist, holes: [[0.1478, 0.05], [0.1345, 0.55], [0.1215, 0.1]] }), 0.0045, 0.0004, 1, 4).translate(0, 0, -0.00225);
+  const disc = extrude(petalRing({ R: 0.156, Ri: 0.113, lobes: 42, wave: 0.0046, tabs, rBob: 0.0995, twist, hr: 0.0036, holes: [[0.1472, 0.08], [0.1352, 0.5], [0.1235, 0.92]] }), 0.0045, 0.0004, 1, 4).translate(0, 0, -0.00225);
   const carr = extrude(carrierShape({ rHub: 0.034, rRing: 0.06, rOut: 0.0925, rBob: 0.0985, tabs, twist }), 0.006, 0.0008, 1, 4).translate(0, 0, -0.003);
   const [discs, carriers, bobs, cores] = [[], [], [], []];
   for (const s of [-1, 1]) {
@@ -110,8 +110,8 @@ export function frontDiscs(M, grp) {
     carriers.push(place(cyl(0.0585, 0.0585, 0.006, 48, true), { r: [Math.PI / 2, 0, 0], p: [0, 0, z + s * 0.002] }));
     for (let k = 0; k < tabs; k++) {
       const [x, y] = pol(0.0988, (k / tabs) * TAU + twist);
-      bobs.push(new THREE.TorusGeometry(0.0059, 0.0021, 8, 22).translate(x, y, z + s * 0.0035));
-      cores.push(place(cyl(0.0045, 0.0045, 0.011, 14), { r: [Math.PI / 2, 0, 0], p: [x, y, z] }));
+      bobs.push(new THREE.TorusGeometry(0.0066, 0.0026, 10, 24).translate(x, y, z + s * 0.0035));
+      cores.push(place(cyl(0.0046, 0.0046, 0.011, 14), { r: [Math.PI / 2, 0, 0], p: [x, y, z] }));
     }
     for (let k = 0; k < 5; k++) {
       const [x, y] = pol(0.0495, (k / 5) * TAU + 0.35);
@@ -134,6 +134,12 @@ export function frontDiscs(M, grp) {
 
 // side-view pixels of the calibrated left studio photo -> bike x, y
 const px = (u, v) => [FA.x - (u - 243.5) / 571, FA.y - (v - 501) / 571];
+// the same outline with its corners rounded off
+const smoothed = (pts) => {
+  let p = pts;
+  for (let k = 0; k < 2; k++) p = p.flatMap((a, i) => { const b = p[(i + 1) % p.length]; return [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]]; });
+  return p;
+};
 const poly = (pts) => shape(pts.map(([u, v]) => px(u, v)));
 
 export function buildFrontBrakes(M, textTexture) {
@@ -143,21 +149,22 @@ export function buildFrontBrakes(M, textTexture) {
   const pads = [];
   const bolts = [];
   const dark = [];
-  // monobloc body: outer half, bridge and inner half round the disc
-  const outline = [[305, 467], [311, 461], [331, 460], [336, 453], [344, 456], [347, 466], [343, 476], [345, 490], [344, 507], [345, 519], [338, 524], [330, 520], [325, 511], [313, 507], [309, 492], [306, 478]];
-  const half = forge(poly(outline), 0.033, 0.006);
-  body.push(half.clone().translate(0, 0, 0.0765));
-  body.push(half.clone().translate(0, 0, 0.0265));
+  // monobloc body, each half in three layers: the flange with the mounting
+  // lugs, the waisted housing of the two pistons, and a raised pad for the name
+  const flange = [[306, 467], [313, 461], [330, 460], [336, 455], [343, 457], [346, 466], [342, 477], [343, 489], [346, 497], [345, 509], [346, 519], [339, 525], [330, 521], [322, 514], [312, 511], [308, 499], [309, 486]];
+  const housing = [[305.5, 468], [309.5, 463.6], [321, 463.2], [329, 464.5], [332, 471], [330.6, 479], [329, 486], [331, 493], [332.5, 501], [331, 511], [325, 513.4], [314, 512.6], [309.8, 505], [311.8, 497.5], [309.6, 489], [308, 481], [309, 475]];
+  const name = [[311.5, 469], [321, 467.6], [327, 469.5], [326.4, 480], [325, 487], [327, 496], [327, 506], [317, 508.6], [313.6, 503], [315, 495], [313, 486], [312.2, 477]];
+  const bulk = [forge(poly(smoothed(flange)), 0.022, 0.004).translate(0, 0, 0.0755), forge(poly(smoothed(housing)), 0.026, 0.0085, 5).translate(0, 0, 0.0835), forge(poly(smoothed(name)), 0.006, 0.0018).translate(0, 0, 0.1068)];
+  const axis = 0.068; // the disc's middle
+  for (const g of bulk) {
+    body.push(g);
+    if (g !== bulk[2]) body.push(mirrorZ(g).translate(0, 0, 2 * axis));
+  }
   const bridge = [[331, 462], [343, 460], [345, 472], [342, 490], [344, 518], [336, 521], [329, 508], [330, 480]];
   body.push(extrude(poly(bridge), 0.05, 0.002, 1, 6).translate(0, 0, 0.044));
-  // piston housings on the outer face, window ribs
-  for (const [u, v] of [[320, 474], [324, 497]]) {
-    const [x, y] = px(u, v);
-    body.push(place(cyl(0.0155, 0.018, 0.007, 28), { r: [Math.PI / 2, 0, 0], p: [x, y, 0.1095] }));
-  }
   // sintered pads and their backing plates either side of the disc
   for (const z of [0.0745, 0.0605]) pads.push(extrude(poly([[299, 470], [311, 466], [314, 480], [315, 498], [311, 508], [300, 503], [302, 486]]), 0.005, 0.0005, 1, 4).translate(0, 0, z));
-  for (const [u, v, r, z] of [[333, 467, 0.0055, 0.1085], [339, 499, 0.0055, 0.1085], [337.5, 515, 0.0065, 0.1085], [334, 455, 0.005, 0.1085], [300, 507, 0.0075, 0.1205]]) {
+  for (const [u, v, r, z] of [[336.5, 467, 0.0052, 0.1], [339, 499, 0.0052, 0.1], [339, 516, 0.006, 0.1], [334, 455, 0.005, 0.1085], [300, 507, 0.0075, 0.1185]]) {
     const [x, y] = px(u, v);
     bolts.push(place(cyl(r * 0.92, r, 0.006, 20), { r: [Math.PI / 2, 0, 0], p: [x, y, z] }));
     dark.push(place(cyl(r * 0.45, r * 0.45, 0.001, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, z + 0.0032] }));
@@ -176,11 +183,11 @@ export function buildFrontBrakes(M, textTexture) {
   const tex = textTexture('NISSIN', { color: '#e6e4e1', h: 150, font: 'italic 900 128px "Kanit", Arial, sans-serif' });
   if (tex) {
     const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.5, metalness: 0.1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    const [x, y] = px(321.5, 486);
+    const [x, y] = px(320.3, 487.5);
     for (const s of [-1, 1]) {
-      const d = new THREE.Mesh(new THREE.PlaneGeometry(0.052, 0.0152), mat);
+      const d = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.0146), mat);
       d.name = 'NissinLogo';
-      d.position.set(x, y, s * 0.1125);
+      d.position.set(x, y, s * 0.1131);
       if (s > 0) d.rotation.set(0, 0, 1.45);
       else d.rotation.set(0, Math.PI, -1.7);
       grp.add(d);
@@ -207,19 +214,26 @@ export function buildFrontBrakes(M, textTexture) {
   return grp;
 }
 
-// Forged fork bottom of one side (z > 0): axle clamp and caliper bracket arms.
+// Forged fork bottom of one side (z > 0): the axle clamp, a web, and the two
+// round arms that carry the caliper.
 export function forkBottom() {
-  const pts = [
-    [249, 446], [263, 449], [277, 453], [300, 452], [330, 445], [336, 449], [335, 456], [318, 459], [303, 463], [293, 471], [287, 482], [286, 494],
-    [290, 505], [300, 512], [325, 512], [341, 510], [346, 515], [344, 523], [336, 528], [312, 529], [290, 526], [272, 519], [258, 517], [246, 520], [234, 516], [227, 506], [226, 494], [232, 484], [240, 468],
+  const at = (u, v, z) => new THREE.Vector3(...px(u, v), z);
+  const Z = new THREE.Vector3(0, 0, 1);
+  const g = [
+    // web between the leg and the lower arm
+    forge(poly(smoothed([[236, 470], [252, 462], [268, 466], [280, 482], [291, 500], [303, 511], [300, 524], [280, 526], [262, 521], [246, 520], [233, 513], [228, 500], [229, 484]])), 0.03, 0.0095, 4).translate(0, 0, 0.0885),
+    sweep([at(256, 462, 0.103), at(272, 456.5, 0.103), at(294, 453, 0.101), at(316, 450.5, 0.099), at(337, 450, 0.097)], (t) => rrect(0.027 - 0.005 * t, 0.017 - 0.002 * t, 0.0075, 4), { steps: 24, up: Z }),
+    sweep([at(256, 512, 0.104), at(276, 519, 0.104), at(298, 522.5, 0.102), at(320, 521.5, 0.099), at(341, 520, 0.097)], (t) => rrect(0.029 - 0.006 * t, 0.021 - 0.004 * t, 0.0085, 4), { steps: 24, up: Z }),
   ];
-  const g = [forge(poly(pts), 0.036, 0.008).translate(0, 0, 0.0865)];
-  g.push(place(cyl(0.027, 0.0285, 0.046, 32), { r: [Math.PI / 2, 0, 0], p: [FA.x, FA.y, 0.108] }));
+  // lugs that take the caliper's bolts
+  for (const [u, v] of [[336, 453.5], [340, 517.5]]) g.push(place(cyl(0.0088, 0.0092, 0.024, 24), { r: [Math.PI / 2, 0, 0], p: [...px(u, v), 0.0965] }));
+  // clamp round the axle: a barrel with a step and a rounded face
+  g.push(latheZ([[0.0001, 0.082], [0.0285, 0.082], [0.0285, 0.124], [0.0272, 0.127], [0.0245, 0.128], [0.0232, 0.129], [0.0232, 0.1315], [0.0222, 0.1328], [0.0001, 0.1328]], 40).translate(FA.x, FA.y, 0));
   // pinch bolts below the axle
   const bolts = [];
   for (const [u, v] of [[262, 520], [270, 522]]) {
     const [x, y] = px(u, v);
-    bolts.push(place(cyl(0.0042, 0.0042, 0.034, 12), { r: [Math.PI / 2, 0, 0], p: [x, y, 0.1085] }));
+    bolts.push(place(cyl(0.0042, 0.0042, 0.0325, 14), { r: [Math.PI / 2, 0, 0], p: [x, y, 0.1045] }));
   }
   return { body: merge(g), bolts: merge(bolts) };
 }

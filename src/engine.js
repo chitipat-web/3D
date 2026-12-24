@@ -18,12 +18,17 @@ function finTexture() {
   c.width = 256;
   c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = '#3b3d41';
+  g.fillStyle = '#5a5654';
   g.fillRect(0, 0, 256, 256);
-  g.fillStyle = '#141516';
+  g.fillStyle = '#292624';
   for (let x = 0; x < 256; x += 4) g.fillRect(x, 0, 2, 256);
-  g.fillStyle = 'rgba(0,0,0,0.6)';
-  for (let y = 0; y < 256; y += 16) g.fillRect(0, y, 256, 3);
+  // the water tubes across it
+  for (let y = 0; y < 256; y += 16) {
+    g.fillStyle = '#a39e9a';
+    g.fillRect(0, y, 256, 3);
+    g.fillStyle = 'rgba(0,0,0,0.65)';
+    g.fillRect(0, y + 3, 256, 3);
+  }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(6, 3);

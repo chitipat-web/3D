@@ -13,58 +13,94 @@ const mesh = (g, m, name) => {
 };
 
 // ---------------------------------------------------------------------------
-// Tyre tread / sidewall texture (bump map) drawn on a canvas.
+// Tyre: a profile, and one grey picture of its surface that serves for both
+// colour and height: grooves dark, moulded lettering a little brighter.
 // ---------------------------------------------------------------------------
-// Tyre texture: tread grooves and sidewall lettering. kind 'bump' gives a
-// height map (grey = surface), 'color' a multiply map (white = rubber).
-function tyreBump(front, kind = 'bump') {
+const TYRE = {
+  front: { R: R_FRONT, rho: 0.0664, phi: 60.8 * DEG, pitches: 12, sw: [[0.2165, 0.0415], [0.227, 0.0435], [0.2306, 0.0472], [0.2318, 0.0522], [0.2345, 0.0562], [0.2395, 0.0592], [0.249, 0.06], [0.258, 0.0595]] },
+  rear: { R: R_REAR, rho: 0.104, phi: 56.8 * DEG, pitches: 13, sw: [[0.2165, 0.067], [0.227, 0.069], [0.2306, 0.0728], [0.2318, 0.0785], [0.2345, 0.084], [0.2405, 0.0878], [0.25, 0.09], [0.259, 0.0895]] },
+};
+const ARC = 26; // steps across the tread
+function tyreProfile({ R, rho, phi, sw }) {
+  const prof = sw.map(([r, z]) => [r, -z]);
+  for (let i = 0; i <= ARC; i++) {
+    const f = -phi + (2 * phi * i) / ARC;
+    prof.push([R - rho * (1 - Math.cos(f)), rho * Math.sin(f)]);
+  }
+  sw.slice().reverse().forEach(([r, z]) => prof.push([r, z]));
+  return prof;
+}
+function tyrePicture(T) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
-  c.width = 2048;
-  c.height = 256;
+  c.width = 2048; // half way round the tyre: it shows twice
+  c.height = 512;
   const g = c.getContext('2d');
-  const color = kind === 'color';
-  g.fillStyle = color ? '#ffffff' : '#808080';
+  g.fillStyle = '#dcdcdc';
   g.fillRect(0, 0, c.width, c.height);
-  // grooves: sweeping S22-style cuts, repeated around the circumference (u) on the tread band (v 0.3..0.7)
-  g.strokeStyle = color ? '#3a3a3a' : '#303030';
-  g.lineCap = 'round';
-  const reps = front ? 18 : 20;
-  for (let k = 0; k < reps; k++) {
-    const u0 = (k / reps) * c.width;
+  const last = T.sw.length * 2 + ARC;
+  const row = (i) => (i / last) * c.height;
+  const half = T.rho * T.phi; // metres from the middle of the tread to its edge
+  const across = (w) => row(T.sw.length + (ARC / 2) * (1 + w / half)); // w: metres from the middle
+  const along = c.width / (Math.PI * T.R); // pixels in a metre
+  // a groove with pointed ends through three points [along, across], in metres
+  const cut = (x0, side, pts, wide) => {
+    const [a, b, d] = pts.map(([x, w]) => [x0 + x * along, across(side * w)]);
+    const n = 14;
+    const [L, R] = [[], []];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const q = (k) => (1 - t) ** 2 * a[k] + 2 * (1 - t) * t * b[k] + t * t * d[k];
+      const e = (k) => 2 * (1 - t) * (b[k] - a[k]) + 2 * t * (d[k] - b[k]);
+      const l = Math.hypot(e(0), e(1)) || 1;
+      const h = (wide / 2) * along * Math.min(1, 3.2 * t, 5 * (1 - t));
+      L.push([q(0) - (e(1) / l) * h, q(1) + (e(0) / l) * h]);
+      R.push([q(0) + (e(1) / l) * h, q(1) - (e(0) / l) * h]);
+    }
+    for (const dx of [-c.width, 0, c.width]) {
+      g.beginPath();
+      [...L, ...R.reverse()].forEach(([x, y]) => g.lineTo(x + dx, y));
+      g.fill();
+    }
+  };
+  const p = Math.PI * T.R / T.pitches; // metres to the next set of grooves
+  for (let k = 0; k < T.pitches; k++) {
     for (const side of [-1, 1]) {
-      g.lineWidth = 5;
-      g.beginPath();
-      // from near centre outward with a sweep
-      const vC = c.height * 0.5;
-      g.moveTo(u0 + 10 * side, vC + side * 10);
-      g.bezierCurveTo(u0 + 30, vC + side * 30, u0 + 55, vC + side * 52, u0 + 95, vC + side * 74);
-      g.stroke();
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(u0 + 60 + 20 * side, vC + side * 28);
-      g.bezierCurveTo(u0 + 80, vC + side * 40, u0 + 100, vC + side * 48, u0 + 120, vC + side * 54);
-      g.stroke();
+      const x0 = (k + (side < 0 ? 0.5 : 0)) * p * along;
+      const at = (l) => l.map(([x, w]) => [x * p, w * half]);
+      g.fillStyle = '#1d1d1d';
+      cut(x0, side, at([[0, 0.05], [0.2, 0.3], [0.78, 0.48]]), 0.0042); // long, out of the middle
+      cut(x0, side, at([[0.5, 0.5], [0.84, 0.66], [1, 0.92]]), 0.0036); // on to the shoulder
+      cut(x0, side, at([[0.08, 0.58], [0.3, 0.7], [0.42, 0.88]]), 0.003); // short, between those
     }
   }
-  // sidewall rib lines and moulded lettering (both sidewalls)
-  g.fillStyle = color ? '#c4c4c4' : '#9a9a9a';
-  for (const v of [0.07, 0.93]) g.fillRect(0, c.height * v - 2, c.width, 4);
-  g.fillStyle = color ? '#d8d8d8' : '#a8a8a8';
-  g.font = 'italic 900 15px Arial, sans-serif';
+  // scuffed-in shoulders, fine ribs by the rim, moulded lettering
+  const line = (i, h, tone) => {
+    g.fillStyle = tone;
+    for (const y of [row(i), c.height - row(i)]) g.fillRect(0, y - h / 2, c.width, h);
+  };
+  line(T.sw.length - 0.2, 2.5, '#a8a8a8');
+  for (const i of [3.7, 4.4]) line(i, 2, '#f6f6f6');
+  g.textAlign = 'center';
   g.textBaseline = 'middle';
-  for (const [v, flip] of [[0.035, 1], [0.965, -1]]) {
-    for (const [u, word] of [[0.05, 'BRIDGESTONE'], [0.3, 'BATTLAX'], [0.55, 'BRIDGESTONE'], [0.8, 'BATTLAX']]) {
+  const words = [[0.17, 'BRIDGESTONE', 30, 1], [0.43, 'BATTLAX', 30, 1], [0.63, T === TYRE.front ? '120/70ZR17 M/C (58W)' : '180/55ZR17 M/C (73W)', 13, 0.9], [0.83, 'HYPERSPORT', 19, 1]];
+  for (const flip of [1, -1]) {
+    for (const [u, word, high, k] of words) {
       g.save();
-      g.translate(u * c.width, v * c.height);
-      g.scale(flip, flip);
+      g.translate(u * c.width, flip > 0 ? row(5.85) : c.height - row(5.85));
+      g.scale(flip * 1.25 * k, flip);
+      g.font = `italic 900 ${high}px Arial, sans-serif`;
+      g.fillStyle = '#8d8d8d'; // the letters stand in their own small shade
+      g.fillText(word, 1.6, 1.6);
+      g.fillStyle = '#ffffff';
       g.fillText(word, 0, 0);
       g.restore();
     }
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.RepeatWrapping;
-  t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.repeat.set(2, 1);
+  t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
 }
@@ -75,13 +111,15 @@ export function rimGeometry(front) {
   const rw = front ? 0.0445 : 0.07;
   const bead = 0.2165;
   const fl = rw + 0.0055;
-  return latheZ([
-    [0.196, -fl + 0.002], [0.197, -fl], [0.226, -fl], [0.2305, -fl + 0.0025], [0.2305, -rw - 0.0005],
-    [0.2235, -rw + 0.001], [bead - 0.0005, -rw + 0.003], [bead - 0.0005, -rw * 0.55], [0.205, -rw * 0.3],
-    [0.205, rw * 0.3], [bead - 0.0005, rw * 0.55], [bead - 0.0005, rw - 0.003], [0.2235, rw - 0.001],
-    [0.2305, rw + 0.0005], [0.2305, fl - 0.0025], [0.226, fl], [0.197, fl], [0.196, fl - 0.002],
-    [0.191, rw * 0.6], [0.189, 0], [0.191, -rw * 0.6], [0.196, -fl + 0.002],
-  ], 120);
+  // one side, from the seat of the tyre over the lip and into the wheel: a flat
+  // land for the tape, a step, the wide face, and the ledges of the drop centre
+  const side = [
+    [bead - 0.0005, rw * 0.55], [bead - 0.0005, rw - 0.003], [0.2235, rw - 0.001], [0.2305, rw + 0.0005], [0.2305, fl - 0.0022], [0.2298, fl - 0.0006], [0.2286, fl],
+    [0.2212, fl], [0.2202, fl - 0.0005], [0.2193, fl - 0.0032], [0.2182, fl - 0.0042], [0.2075, fl - 0.0052], [0.2035, fl - 0.0062], [0.2012, fl - 0.0082], [0.2, fl - 0.0115],
+    [0.1992, fl - 0.0165], [0.1984, fl - 0.0176], [0.1962, fl - 0.0184], [0.195, fl - 0.0196], [0.1943, fl - 0.0225], [0.1938, rw * 0.36], [0.193, rw * 0.36 - 0.0014], [0.1912, rw * 0.36 - 0.003], [0.1905, rw * 0.36 - 0.006], [0.1898, 0.001],
+  ];
+  const back = side.map(([r, z]) => [r, -z]).reverse();
+  return latheZ([...side, ...back, [0.205, -rw * 0.3], [0.205, rw * 0.3], side[0]], 128);
 }
 export function hubGeometry(front) {
   const hw = front ? 0.072 : 0.082;
@@ -99,57 +137,45 @@ export function hubGeometry(front) {
 export function buildWheel(M, front) {
   const grp = new THREE.Group();
   grp.name = front ? 'FrontWheel' : 'RearWheel';
-  const R = front ? R_FRONT : R_REAR;
-  const tw = front ? 0.06 : 0.09;
   const rw = front ? 0.0445 : 0.07;
-  const rho = front ? 0.0664 : 0.104;
-  const phi = (front ? 60.8 : 56.8) * DEG;
-  const bead = 0.2165;
 
   // --- tyre
-  const sw = front
-    ? [[bead, 0.046], [0.222, 0.0525], [0.23, 0.0575], [0.24, 0.0598], [0.25, 0.06], [0.258, 0.0595]]
-    : [[bead, 0.0715], [0.222, 0.079], [0.23, 0.085], [0.24, 0.0885], [0.25, 0.09], [0.259, 0.0895]];
-  const prof = [];
-  sw.forEach(([r, z]) => prof.push([r, -z]));
-  const arcN = 22;
-  for (let i = 0; i <= arcN; i++) {
-    const f = -phi + (2 * phi * i) / arcN;
-    prof.push([R - rho * (1 - Math.cos(f)), rho * Math.sin(f)]);
-  }
-  sw.slice().reverse().forEach(([r, z]) => prof.push([r, z]));
-  const tyreG = latheZ(prof, 120);
+  const T = front ? TYRE.front : TYRE.rear;
   const tyreMat = M.tire.clone();
-  const bump = tyreBump(front);
-  if (bump) {
-    tyreMat.bumpMap = bump;
-    tyreMat.bumpScale = 1.2;
-    bump.repeat.set(1, 1);
-    tyreMat.map = tyreBump(front, 'color');
-    tyreMat.color.set('#2a2a2b');
+  const picture = tyrePicture(T);
+  if (picture) {
+    tyreMat.map = tyreMat.bumpMap = picture;
+    tyreMat.bumpScale = 1.6;
+    tyreMat.color.set('#3f3b38');
   }
-  grp.add(mesh(tyreG, tyreMat, 'Tyre'));
+  grp.add(mesh(latheZ(tyreProfile(T), 144), tyreMat, 'Tyre'));
 
   // --- rim and hub
   const fl = rw + 0.0055; // flange outer face
   const parts = [rimGeometry(front)];
 
-  // --- spokes (6, gently tapered)
+  // --- six straight, slim spokes: deep, with a ridge along both faces, and
+  // spreading where they run into the hub and the rim
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2 + (front ? 0.52 : 0.26);
     const path = [];
-    for (let i = 0; i <= 8; i++) {
-      const t = i / 8;
-      const r = 0.05 + t * (0.193 - 0.05);
-      const aa = a + 0.05 * Math.sin(Math.PI * t);
-      path.push(new THREE.Vector3(r * Math.cos(aa), r * Math.sin(aa), 0));
+    for (let i = 0; i <= 34; i++) {
+      // short steps at both ends, where it widens
+      const t = 0.5 - 0.5 * Math.cos(Math.PI * (i / 34));
+      const r = 0.05 + t * (0.1955 - 0.05);
+      path.push(new THREE.Vector3(r * Math.cos(a), r * Math.sin(a), 0));
     }
-    const g = sweep(path, (t) => {
-      const depth = THREE.MathUtils.lerp(front ? 0.036 : 0.05, front ? 0.024 : 0.032, t);
-      const width = THREE.MathUtils.lerp(0.03, 0.017, Math.pow(t, 0.7)) + 0.012 * Math.pow(t, 6);
-      return rrect(depth, width, 0.006, 2);
-    }, { steps: 16, up: new THREE.Vector3(0, 0, 1) });
-    parts.push(g);
+    parts.push(sweep(path, (q) => {
+      const t = 0.5 - 0.5 * Math.cos(Math.PI * q);
+      const root = Math.max(0, 1 - t / 0.16) ** 2;
+      const foot = Math.max(0, (t - 0.86) / 0.14) ** 2.2;
+      const d = THREE.MathUtils.lerp(front ? 0.019 : 0.027, front ? 0.0125 : 0.018, t) + foot * (front ? 0.008 : 0.016);
+      const w = THREE.MathUtils.lerp(0.0105, 0.0072, t) + root * 0.009 + foot * 0.013;
+      const e = 0.0024;
+      // ridge, shoulders and flanks, each edge doubled so that it stays crisp
+      const quarter = [[d, 0.0006], [d - 0.0008, 0.0016], [d - 0.0045, w - e], [d - 0.006, w - e * 0.35], [d - 0.0085, w]];
+      return [...quarter, ...quarter.slice().reverse().map(([x, y]) => [-x, y]), ...quarter.map(([x, y]) => [-x, -y]), ...quarter.slice().reverse().map(([x, y]) => [x, -y])];
+    }, { spline: false, up: new THREE.Vector3(0, 0, 1) }));
   }
   parts.push(hubGeometry(front));
   grp.add(mesh(merge(parts), M.wheel, 'Rim'));
@@ -168,10 +194,10 @@ export function buildWheel(M, front) {
         const g = new THREE.BufferGeometry();
         const pos = [];
         const idx = [];
-        const lean = 0.035; // slanted ends
+        const lean = 0.026; // slanted ends
         for (let i = 0; i <= n; i++) {
           const a = from + ((to - from) * i) / n;
-          for (const [r, o] of [[0.2095, 0], [0.2185, lean]]) pos.push(r * Math.cos(dir(a + o)), r * Math.sin(dir(a + o)), s * zf);
+          for (const [r, o] of [[0.2217, 0], [0.2282, lean]]) pos.push(r * Math.cos(dir(a + o)), r * Math.sin(dir(a + o)), s * zf);
           if (i) {
             const k = 2 * i;
             idx.push(k - 2, k, k - 1, k - 1, k, k + 1);
@@ -185,11 +211,11 @@ export function buildWheel(M, front) {
         return g;
       };
       stripeG.push(arc(a0, a0 + 0.05), arc(a0 + 0.075, a0 + 0.14), arc(a0 + 0.165, a0 + 1.9));
-      const t = new THREE.PlaneGeometry(0.034, 0.0105);
+      const t = new THREE.PlaneGeometry(0.0255, 0.0078);
       if (s < 0) t.rotateY(Math.PI);
-      const at = dir(a0 - 0.1);
+      const at = dir(a0 - 0.085);
       t.rotateZ(at + (s > 0 ? -Math.PI / 2 : Math.PI / 2) + (s < 0 ? Math.PI : 0));
-      t.translate(0.2145 * Math.cos(at), 0.2145 * Math.sin(at), s * zf);
+      t.translate(0.2249 * Math.cos(at), 0.2249 * Math.sin(at), s * zf);
       textG.push(t);
     }
   }
@@ -199,14 +225,14 @@ export function buildWheel(M, front) {
   if (tex636) grp.add(mesh(merge(textG), new THREE.MeshStandardMaterial({ map: tex636, transparent: true, depthWrite: false, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }), 'RimTapeText'));
 
   // --- axle stub
-  grp.add(mesh(place(cyl(0.0125, 0.0125, front ? 0.27 : 0.31, 20), { r: [Math.PI / 2, 0, 0] }), M.chrome, 'Axle'));
+  grp.add(mesh(place(cyl(0.0125, 0.0125, front ? 0.244 : 0.31, 20), { r: [Math.PI / 2, 0, 0] }), M.chrome, 'Axle'));
 
   // --- brake discs
   if (front) {
     frontDiscs(M, grp);
   } else {
     // petal disc on five bobbins, black carrier, and the ABS tone ring
-    const discShape = petalRing({ R: 0.1115, Ri: 0.0745, lobes: 25, wave: 0.0034, tabs: 5, rBob: 0.0655, holes: [[0.1015, 0.2], [0.0925, 0.55], [0.0835, 0.85]], hr: 0.0032 });
+    const discShape = petalRing({ R: 0.112, Ri: 0.0745, lobes: 30, wave: 0.0042, tabs: 5, rBob: 0.0655, holes: [[0.1035, 0.12], [0.0935, 0.5], [0.0835, 0.88]], hr: 0.0036 });
     const discG = extrude(discShape, 0.005, 0.0004, 1, 6).translate(0, 0, 0.09);
     const slots = [circlePts(0, 0, 0.0475, 48, true)];
     for (let k = 0; k < 44; k++) {
@@ -270,7 +296,7 @@ export function buildWheel(M, front) {
     const nuts = [];
     for (let k = 0; k < 6; k++) {
       const a = (k / 6) * Math.PI * 2;
-      nuts.push(place(cyl(0.0055, 0.0055, 0.006, 6), { r: [Math.PI / 2, 0, 0], p: [0.049 * Math.cos(a), 0.049 * Math.sin(a), -0.103] }));
+      nuts.push(place(cyl(0.0068, 0.0072, 0.007, 18), { r: [Math.PI / 2, 0, 0], p: [0.049 * Math.cos(a), 0.049 * Math.sin(a), -0.103] }));
     }
     grp.add(mesh(merge(nuts), M.bolt, 'SprocketNuts'));
   }
@@ -331,10 +357,9 @@ export function buildRearBrake(M) {
 // Front suspension: inverted Showa SFF-BP fork, triple clamps, front axle.
 // ---------------------------------------------------------------------------
 // end of the front axle: a bright ring round a deep hexagon socket
-function axleHead(z) {
-  const outer = circlePts(0, 0, 0.0185, 40);
-  const g = extrude(shape(outer, [circlePts(0, 0, 0.0105, 6, true)]), 0.008, 0.0012, 2, 8);
-  return g.translate(FA.x, FA.y, z - 0.002);
+function axleHead(z, r = 0.0185, hole = 0) {
+  const g = extrude(shape(circlePts(0, 0, r, 40), [circlePts(0, 0, hole || 0.0105, hole ? 28 : 6, true)]), 0.008, 0.0012, 2, 8);
+  return g.translate(FA.x, FA.y, z - 0.002 * Math.sign(z));
 }
 
 export function buildFrontEnd(M) {
@@ -364,9 +389,9 @@ export function buildFrontEnd(M) {
     inner.push(align(cyl(0.0205, 0.0205, 0.2, 28).translate(0, 0.1, 0), 0.08, 0, z));
     // axle bracket (fork foot)
     const footProf = [
-      [0.0001, 0], [0.024, 0], [0.0265, 0.01], [0.0265, 0.12], [0.0235, 0.135], [0.0001, 0.135],
+      [0.0001, 0], [0.025, 0], [0.028, 0.01], [0.0282, 0.119], [0.0275, 0.1215], [0.0262, 0.123], [0.0262, 0.129], [0.0245, 0.1325], [0.022, 0.1335], [0.0208, 0.1335], [0.0001, 0.1335],
     ].map(([r, h]) => new THREE.Vector2(r, h));
-    feet.push(align(new THREE.LatheGeometry(footProf, 28), -0.02, 0, z));
+    feet.push(align(new THREE.LatheGeometry(footProf, 40), -0.02, 0, z));
     // forged axle clamp and caliper bracket
     const fb = forkBottom();
     feet.push(s > 0 ? fb.body : mirrorZ(fb.body));
@@ -384,8 +409,8 @@ export function buildFrontEnd(M) {
 
   // axle nut / head
   grp.add(mesh(merge([
-    place(cyl(0.0115, 0.012, 0.012, 28), { r: [Math.PI / 2, 0, 0], p: [FA.x, FA.y, -0.133] }),
-    axleHead(0.133),
+    axleHead(-0.1335, 0.0165, 0.0095),
+    axleHead(0.1335),
   ]), M.alu, 'FrontAxleEnds'));
 
   // triple clamps: plates normal to the steering axis

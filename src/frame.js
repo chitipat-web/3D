@@ -340,7 +340,8 @@ export const CHAIN_RR = 0.1087;
 
 // Links of the chain, moved `shift` links along its path (the upper run goes
 // forward). Inner and outer links alternate, so the pattern repeats every two.
-export function chainLinks(shift = 0) {
+// fine: plates with a waist and riveted pins, for the bike standing still.
+export function chainLinks(shift = 0, fine = false) {
   const F = v3(SPROCKET_F.x, SPROCKET_F.y, 0);
   const R = v3(RA.x, RA.y, 0);
   const rf = CHAIN_RF;
@@ -409,11 +410,31 @@ export function chainLinks(shift = 0) {
   };
   const plates = [];
   const rollers = [];
+  let kinds = null;
+  if (fine) {
+    kinds = [0.0061, 0.0056].map((r) => {
+      const out = [];
+      for (const s of [1, -1]) {
+        for (let i = 0; i <= 8; i++) {
+          const a = s * (-1.05 + (2.1 * i) / 8);
+          out.push([s * (step / 2 + r * Math.cos(a)), s * r * Math.sin(a) * s]);
+        }
+        out.push([s * step * 0.17, s * r * 0.72], [-s * step * 0.17, s * r * 0.72]);
+      }
+      return extrude(shape(out), 0.0016, 0.0003, 1, 1);
+    });
+  }
   for (let i = 0; i < n; i++) {
     const { p, dir } = at(i * step + step / 2);
     const ang = Math.atan2(dir.y, dir.x);
     const outer = i % 2 === 0;
     for (const s of [-1, 1]) {
+      if (fine) {
+        const z = CHAIN_Z + s * (outer ? 0.0095 : 0.0074);
+        plates.push(kinds[outer ? 0 : 1].clone().rotateZ(ang).translate(p.x, p.y, z));
+        if (outer) for (const e of [-1, 1]) rollers.push(place(cyl(0.0027, 0.0027, 0.0012, 10), { r: [Math.PI / 2, 0, 0], p: [p.x + (e * dir.x * step) / 2, p.y + (e * dir.y * step) / 2, z + s * 0.0012] }));
+        continue;
+      }
       const g = new THREE.BoxGeometry(step * 1.22, outer ? 0.0118 : 0.011, 0.0016);
       g.rotateZ(ang);
       g.translate(p.x, p.y, CHAIN_Z + s * (outer ? 0.0095 : 0.0072));
@@ -429,7 +450,7 @@ export function buildChain(M) {
   const grp = new THREE.Group();
   grp.name = 'Drive';
   const rf = CHAIN_RF;
-  const { plates, rollers } = chainLinks();
+  const { plates, rollers } = chainLinks(0, true);
   grp.add(mesh(plates, M.chain, 'ChainPlates'));
   grp.add(mesh(rollers, M.chainPin, 'ChainRollers'));
   // front sprocket (15T)
@@ -492,17 +513,15 @@ export function buildFootControls(M) {
   // before, and the peg pivots 4.5 cm further back under its lower tip)
   for (const s of [-1, 1]) {
     const z = s * 0.158;
-    // machined heel plate with three slots
+    // machined heel plate
     const outline = [[-0.384, 0.541], [-0.376, 0.55], [-0.36, 0.549], [-0.3, 0.519], [-0.262, 0.493], [-0.232, 0.468], [-0.223, 0.458], [-0.232, 0.45], [-0.247, 0.448], [-0.253, 0.436], [-0.259, 0.418], [-0.27, 0.409], [-0.282, 0.413], [-0.296, 0.429], [-0.34, 0.45], [-0.35, 0.462], [-0.37, 0.498], [-0.386, 0.526]];
-    const slot = (x0, y0, x1, y1, w) => {
-      const dx = x1 - x0;
-      const dy = y1 - y0;
-      const l = Math.hypot(dx, dy);
-      const nx = (-dy / l) * w;
-      const ny = (dx / l) * w;
-      return [[x0 + nx, y0 + ny], [x1 + nx, y1 + ny], [x1 - nx, y1 - ny], [x0 - nx, y0 - ny]];
-    };
-    const holes = [slot(-0.352, 0.525, -0.33, 0.514, 0.0032), slot(-0.359, 0.513, -0.34, 0.498, 0.0032), slot(-0.32, 0.509, -0.307, 0.5, 0.0035), slot(-0.33, 0.488, -0.317, 0.481, 0.0035)];
+    // two long tapered windows and two short ones, all pointing to the tip
+    const holes = [
+      [[-0.3577, 0.5254], [-0.3547, 0.5254], [-0.3333, 0.5129], [-0.3310, 0.5078], [-0.3325, 0.5055], [-0.3350, 0.5058], [-0.3477, 0.5134]],
+      [[-0.3662, 0.5152], [-0.3632, 0.5149], [-0.3468, 0.5014], [-0.3428, 0.4943], [-0.3444, 0.4918], [-0.3471, 0.4924], [-0.3543, 0.4990]],
+      [[-0.3206, 0.5049], [-0.3176, 0.5055], [-0.3101, 0.5002], [-0.3061, 0.4926], [-0.3082, 0.4901], [-0.3111, 0.4910], [-0.3179, 0.4963]],
+      [[-0.3400, 0.4819], [-0.3367, 0.4830], [-0.3289, 0.4804], [-0.3234, 0.4743], [-0.3242, 0.4710], [-0.3272, 0.4714], [-0.3352, 0.4752]],
+    ];
     alu.push(plate(outline, z, 0.01, holes, 0.0015));
     // its two bolts into the hanger
     for (const [x, y] of [[-0.234, 0.4585], [-0.27, 0.42]]) alu.push(place(cyl(0.006, 0.006, 0.005, 6), { r: [Math.PI / 2, 0, 0], p: [x, y, z + s * 0.007] }));

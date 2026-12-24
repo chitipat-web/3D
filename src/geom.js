@@ -448,8 +448,11 @@ export function rbox(w, h, d, r = 0.004, seg = 3) {
   return new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4));
 }
 
+// rows along a bar: its ends are often inside other parts, where it is dark
+// (src/nooks.js), and that must not colour all of it
+const along = (l) => Math.max(1, Math.min(12, Math.round(l / 0.022)));
 export function cyl(r1, r2, h, seg = 24, open = false) {
-  return new THREE.CylinderGeometry(r1, r2, h, seg, 1, open);
+  return new THREE.CylinderGeometry(r1, r2, h, seg, along(h), open);
 }
 
 // Cylinder between two points.
@@ -457,7 +460,7 @@ export function rod(a, b, r, seg = 12, r2 = r) {
   const A = a.isVector3 ? a : new THREE.Vector3(...a);
   const B = b.isVector3 ? b : new THREE.Vector3(...b);
   const len = A.distanceTo(B);
-  const g = new THREE.CylinderGeometry(r2, r, len, seg, 1, false);
+  const g = new THREE.CylinderGeometry(r2, r, len, seg, along(len), false);
   const dir = new THREE.Vector3().subVectors(B, A).normalize();
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   g.applyQuaternion(q);

@@ -104,7 +104,7 @@ const UPPER = {
     ['sd0', 'sd1', 'sve', 'vf'], ['sd1', 'sd2', 've1', 'sve'], ['sc3', 'sc4', 've2', 've1', 'sd2'],
     ['sh', 'sa0', 'sb0', 'sc0', 'sd0', 'vf'],
   ],
-  crease: [[2.6, 'dc', 'dt', 'c1', 'c2', 'c3', 'c4', 'c5'], [4, 'br', 'w1', 'w2', 'w3'], [2, 'w3', 'wx'], [4, 'ow0', 'ow1', 'ow2', 'ow3', 'ow4', 'ow5'], [4, 'dc', 'fa1', 'fa2', 'fa3', 'ow3'], [2.4, 'vsp', 'vc1', 'svm', 'vc2'], [1.6, 'vc2', 'vl', 'vm', 'vt'], [1.6, 'sv0', 'sv1', 'sv2', 'c4']],
+  crease: [[4, 'dc', 'dt', 'c1', 'c2', 'c3', 'c4', 'c5'], [4, 'br', 'w1', 'w2', 'w3'], [2, 'w3', 'wx'], [4, 'ow0', 'ow1', 'ow2', 'ow3', 'ow4', 'ow5'], [4, 'dc', 'fa1', 'fa2', 'fa3', 'ow3'], [3.4, 'vsp', 'vc1', 'svm', 'vc2'], [2.6, 'vc2', 'vl', 'vm', 'vt'], [1.6, 'sv0', 'sv1', 'sv2', 'c4']],
   pin: ['c35', 'svm', 'sv0', 'sv1', 'sv2', 'vc1', 'sh', 'vsp', 'sa0', 'sa1', 'sa2', 'sa3', 'sa4', 'sb0', 'sb1', 'sb2', 'sb3', 'sb4', 'sc0', 'sc1', 'sc2', 'sc3', 'sc4', 'sd0', 'sd1', 'sd2', 'sve'],
   corner: ['cl', 'de', 'dc', 'S0', 'S5', 'vf', 'vt', 't8', 'vsp', 'sh', 'sd0', 'sc0', 'sd2', 'lt', 'bb', 'br', 'ow5', 'ow0', 'wx'],
 };
@@ -284,21 +284,54 @@ function headlight(M, grp) {
     });
     return r;
   };
-  const field = flat;
-  const cups = [[-0.062, -0.006, 0.03, 4], [0.002, 0.002, 0.026, 6], [0.048, 0.014, 0.025, 6], [0.088, 0.029, 0.018, 5]].map(([u, w, r, n]) => ({ u, w, r, n, t: rnd() }));
-  const seeds = [];
-  const put = (u, w) => seeds.every(([e, f]) => Math.hypot(e - u, f - w) > 0.007) && seeds.push([u, w]);
+  // Two half bowls under lamps at the upper edge, and the drawn-out corner,
+  // each cut into mirrors that fan out in rings and turn a little from ring to
+  // ring; below them, behind a bright
+  // edge, the ribbed chamber of the position light.
+  const edge = [[0.07, 0.019], [-0.032, 0.034]];
+  const en = [edge[0][1] - edge[1][1], edge[1][0] - edge[0][0]].map((v) => -v / Math.hypot(edge[0][0] - edge[1][0], edge[0][1] - edge[1][1]));
+  const main = clip(flat, edge[0], en);
+  const chamber = clip(flat, edge[0], en.map((v) => -v));
+  const cups = [
+    { u: -0.052, w: -0.024, r: 0.066, deep: 0.03, n: [9, 13, 15], ring: [0.007, 0.024, 0.042], t: 0.3 },
+    { u: 0.02, w: -0.027, r: 0.064, deep: 0.028, n: [9, 12, 14], ring: [0.007, 0.022, 0.04], t: 1.1 },
+    { u: 0.09, w: -0.026, r: 0.045, deep: 0.014, n: [8, 11], ring: [0.006, 0.022], t: 0.5 },
+  ];
+  const depth = (u, w) => cups.reduce((m, q) => Math.max(m, q.deep * (1 - ((u - q.u) ** 2 + (w - q.w) ** 2) / q.r ** 2)), 0);
+  const cells = [];
   for (const q of cups) {
-    put(q.u, q.w);
-    for (let k = 0; k < q.n; k++) {
-      const e = ((k + q.t + 0.8 * rnd()) / q.n) * Math.PI * 2;
-      const r = q.r * (0.34 + 0.45 * rnd());
-      put(q.u + r * Math.cos(e), q.w + r * Math.sin(e));
-      const o = e + Math.PI / q.n;
-      put(q.u + q.r * (0.9 + 0.4 * rnd()) * Math.cos(o), q.w + q.r * (0.9 + 0.4 * rnd()) * Math.sin(o));
+    let zone = main;
+    for (const o of cups) {
+      if (o === q) continue;
+      const d = [o.u - q.u, o.w - q.w];
+      const l = Math.hypot(...d);
+      const k = 0.5 + (q.r ** 2 - o.r ** 2) / (2 * l * l);
+      zone = clip(zone, [q.u + d[0] * k, q.w + d[1] * k], [d[0] / l, d[1] / l]);
+    }
+    const R = [0, ...q.ring, 0.2];
+    for (let j = 0; j + 1 < R.length; j++) {
+      const n = j ? q.n[j - 1] : 1;
+      if (!j) {
+        let c0 = zone;
+        for (let k = 0; k < 8; k++) c0 = clip(c0, [q.u + R[1] * Math.cos((k / 8) * Math.PI * 2 + q.t), q.w + R[1] * Math.sin((k / 8) * Math.PI * 2 + q.t)], [Math.cos((k / 8) * Math.PI * 2 + q.t), Math.sin((k / 8) * Math.PI * 2 + q.t)]);
+        cells.push({ poly: c0, q, j });
+        continue;
+      }
+      const D = (Math.PI * 2) / n;
+      for (let k = 0; k < n; k++) {
+        const e = q.t + (k + 0.5 * j) * D + 0.25 * D * Math.sin(3 * k + j);
+        const f = q.t + (k + 1 + 0.5 * j) * D + 0.25 * D * Math.sin(3 * (k + 1) + j);
+        const f1 = k === n - 1 ? q.t + (n + 0.5 * j) * D + 0.25 * D * Math.sin(j) : f;
+        let c1 = clip(zone, [q.u, q.w], [Math.sin(e), -Math.cos(e)]);
+        c1 = clip(c1, [q.u, q.w], [-Math.sin(f1), Math.cos(f1)]);
+        const m = (e + f1) / 2;
+        const N2 = [Math.cos(m), Math.sin(m)];
+        c1 = clip(c1, [q.u + N2[0] * R[j], q.w + N2[1] * R[j]], [-N2[0], -N2[1]]);
+        c1 = clip(c1, [q.u + N2[0] * R[j + 1], q.w + N2[1] * R[j + 1]], N2);
+        cells.push({ poly: c1, q, j, dir: m });
+      }
     }
   }
-  const depth = (u, w) => cups.reduce((m, q) => Math.max(m, 0.02 * (1 - Math.min(1, ((u - q.u) ** 2 + (w - q.w) ** 2) / (q.r * 1.15) ** 2))), 0);
   const pos = [];
   const col = [];
   const nor = [];
@@ -307,54 +340,95 @@ function headlight(M, grp) {
     nor.push(...n.toArray());
     col.push(v * 0.97, v * 0.985, v);
   });
-  const TONE = [1, 0.2, 0.9, 1, 0.1, 0.7, 1, 0.35, 1, 0.14, 0.8, 1, 0.08, 0.6];
-  // facets are shards, longer along the swirl than across it
-  const warp = ([u, w]) => [u * 0.62 + w * 0.5, w * 1.15 - u * 0.25];
-  seeds.forEach((sd, si) => {
-    let poly = field;
-    seeds.forEach((o, k) => {
-      if (k === si || poly.length < 3) return;
-      const x = warp(o).map((v, i) => v - warp(sd)[i]);
-      poly = clip(poly, [(sd[0] + o[0]) / 2, (sd[1] + o[1]) / 2], [x[0] * 0.62 - x[1] * 0.25, x[0] * 0.5 + x[1] * 1.15]);
-    });
+  const TONE = [1, 0.2, 1, 0.8, 0.1, 1, 0.5, 1, 0.16, 1, 1, 0.1, 0.9];
+  cells.forEach(({ poly, q, j, dir }, si) => {
     if (poly.length < 3) return;
     // longer edges in short steps, so that the dish is round
     const ring = [];
     poly.forEach((p, i) => {
-      const q = poly[(i + 1) % poly.length];
-      const n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.004));
-      for (let k = 0; k < n; k++) ring.push([p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n]);
+      const o = poly[(i + 1) % poly.length];
+      const n = Math.max(1, Math.round(Math.hypot(o[0] - p[0], o[1] - p[1]) / 0.004));
+      for (let k = 0; k < n; k++) ring.push([p[0] + ((o[0] - p[0]) * k) / n, p[1] + ((o[1] - p[1]) * k) / n]);
     });
     const m = ring.reduce((e, p) => [e[0] + p[0] / ring.length, e[1] + p[1] / ring.length], [0, 0]);
-    const rad = ring.reduce((e, p) => Math.max(e, Math.hypot(p[0] - m[0], p[1] - m[1])), 0);
-    const dish = 0.0035 * (rnd() < 0.7 ? 1 : -1);
-    const tilt = [(rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5];
-    const tone = TONE[(si * 5 + 3) % TONE.length] * (m[0] < -0.035 ? 0.6 : 1);
-    const dir = rnd() * Math.PI * 2;
+    const rad = Math.max(0.004, ring.reduce((e, p) => Math.max(e, Math.hypot(p[0] - m[0], p[1] - m[1])), 0));
+    const bulge = j ? 0.0026 : 0.0008;
+    const tilt = [(rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3];
+    const tone = j ? TONE[(si * 5 + 1) % TONE.length] : 0.35;
+    const across = j ? [-Math.sin(dir), Math.cos(dir)] : [0, 1];
     const g = (p, t) => {
       const u = m[0] + (p[0] - m[0]) * t;
       const w = m[1] + (p[1] - m[1]) * t;
       const x = u - m[0];
       const y = w - m[1];
-      const h = depth(u, w) + dish * (1 - t * t) + tilt[0] * x + tilt[1] * y;
-      // normal of the dish: gradient of the height
+      const h = depth(u, w) - bulge * (1 - t * t) + tilt[0] * x + tilt[1] * y;
+      // normal of the mirror: gradient of the height
       const e = 0.0008;
-      const H = (a, b) => zAt(a, b) - depth(a, b) - tilt[0] * a - tilt[1] * b + (dish > 0 ? 0.22 : -0.22) * (((a - m[0]) ** 2 + (b - m[1]) ** 2) / rad);
+      const H = (a1, b1) => zAt(a1, b1) - depth(a1, b1) - tilt[0] * a1 - tilt[1] * b1 - 0.2 * (((a1 - m[0]) ** 2 + (b1 - m[1]) ** 2) / rad);
       const nn = LAMP_N.clone().addScaledVector(U, -(H(u + e, w) - H(u - e, w)) / (2 * e)).addScaledVector(W, -(H(u, w + e) - H(u, w - e)) / (2 * e)).normalize();
-      const v = Math.min(1, Math.max(0.03, tone * (1 + (55 * (x * Math.cos(dir) + y * Math.sin(dir))) )));
+      const s2 = (x * across[0] + y * across[1]) / rad;
+      const v = Math.min(1, Math.max(0.05, tone * (1 + 0.7 * s2)));
       return [P(u, w, h), nn, v];
     };
     const T = [1, 0.66, 0.33];
     ring.forEach((p, i) => {
-      const q = ring[(i + 1) % ring.length];
+      const o = ring[(i + 1) % ring.length];
       for (let k = 0; k < 2; k++) {
-        const f = [g(p, T[k]), g(q, T[k]), g(q, T[k + 1]), g(p, T[k + 1])];
+        const f = [g(p, T[k]), g(o, T[k]), g(o, T[k + 1]), g(p, T[k + 1])];
         put3(f[0], f[1], f[2]);
         put3(f[0], f[2], f[3]);
       }
-      put3(g(p, T[2]), g(q, T[2]), g(p, 0));
+      put3(g(p, T[2]), g(o, T[2]), g(p, 0));
     });
   });
+  // the chamber: upright ribs that shorten towards the nose, standing forward
+  {
+    const E = [edge[1][0] - edge[0][0], edge[1][1] - edge[0][1]];
+    const el = Math.hypot(...E);
+    const e1 = E.map((v) => v / el);
+    const N = 22;
+    const front = -0.012;
+    for (let k = 0; k < N; k++) {
+      const wide = k < 3 ? 1 : 0;
+      const s0 = -0.02 + ((el + 0.02) * k) / N;
+      const s1 = -0.02 + ((el + 0.02) * (k + 1)) / N;
+      let rib = clip(chamber, [edge[0][0] + e1[0] * s0, edge[0][1] + e1[1] * s0], [-e1[0], -e1[1]]);
+      rib = clip(rib, [edge[0][0] + e1[0] * s1, edge[0][1] + e1[1] * s1], e1);
+      if (rib.length < 3) continue;
+      const sOf = (p) => ((p[0] - edge[0][0]) * e1[0] + (p[1] - edge[0][1]) * e1[1] - s0) / (s1 - s0);
+      const v3 = (p, back) => {
+        const t = Math.min(1, Math.max(0, sOf(p)));
+        const lean = (t - 0.5) * (wide ? 0.9 : 1.9);
+        const nn = LAMP_N.clone().addScaledVector(U, lean * e1[0]).addScaledVector(W, lean * e1[1]).normalize();
+        return [P(p[0], p[1], front + 0.0012 * (2 * t - 1) ** 2 + back), nn, (k % 2 ? 0.9 : 0.62) * (0.55 + 0.45 * t)];
+      };
+      // each rib in slices across its width
+      const SL = 4;
+      for (let j = 0; j < SL; j++) {
+        const a1 = s0 + ((s1 - s0) * j) / SL;
+        const b1 = s0 + ((s1 - s0) * (j + 1)) / SL;
+        let sl = clip(rib, [edge[0][0] + e1[0] * a1, edge[0][1] + e1[1] * a1], [-e1[0], -e1[1]]);
+        sl = clip(sl, [edge[0][0] + e1[0] * b1, edge[0][1] + e1[1] * b1], e1);
+        for (let i = 1; i + 1 < sl.length; i++) put3(v3(sl[0], 0), v3(sl[i], 0), v3(sl[i + 1], 0));
+      }
+    }
+    // its bright upper edge: a narrow band that turns down into the bowls
+    const M2 = 24;
+    const band = (t, d, off, lean, v) => {
+      const p = [edge[0][0] + E[0] * t - en[0] * off, edge[0][1] + E[1] * t - en[1] * off];
+      return [P(p[0], p[1], d), LAMP_N.clone().addScaledVector(U, -en[0] * lean).addScaledVector(W, -en[1] * lean).normalize(), v];
+    };
+    for (let k = 0; k < M2; k++) {
+      const a1 = k / M2;
+      const b1 = (k + 1) / M2;
+      const rows = [[front, -0.0003, 0.2, 1], [front + 0.0006, 0.0016, 0.9, 1], [front + 0.006, 0.0024, 3, 0.8], [front + 0.03, 0.0032, 3, 0.25]];
+      for (let j = 0; j + 1 < rows.length; j++) {
+        const f = [band(a1, ...rows[j]), band(b1, ...rows[j]), band(b1, ...rows[j + 1]), band(a1, ...rows[j + 1])];
+        put3(f[0], f[1], f[2]);
+        put3(f[0], f[2], f[3]);
+      }
+    }
+  }
   const rg = new THREE.BufferGeometry();
   rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   rg.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((pos.length / 3) * 2).fill(0), 2));
@@ -366,8 +440,8 @@ function headlight(M, grp) {
   pair(grp, back, M.plastic, M.plastic, 'HeadlightBack');
 
   // LED chips in the cups
-  const led = cups.slice(1).map((q) => {
-    const p = P(q.u, q.w, 0.021);
+  const led = cups.slice(0, 2).map((q) => {
+    const p = P(q.u, q.w + 0.004, q.deep - 0.002);
     return rod(p, p.clone().addScaledVector(LAMP_N, 0.003), 0.0026, 12);
   });
   pair(grp, merge(led), M.led, M.led, 'HeadlightLED');
@@ -386,9 +460,10 @@ export function buildNose(M) {
   pair(grp, net, M.grille, M.grille, 'IntakeMesh');
   grp.add(mesh(cage(CHIN), M.primary, 'ChinSpoiler'));
   headlight(M, grp);
-  // black duct under the chin
+  // black tray under the lamps, close under the chin: past its rear edge one
+  // looks through to the fork and the radiator
   const ring = (dy, k, dx) => ['fe', 'U1', 'U2', 'U3', 'cq'].map((n) => add(PT[n], [dx, dy, -PT[n][2] * (1 - k)]));
-  const rows = [ring(0.004, 0.97, -0.006), ring(-0.012, 0.93, -0.03), ring(-0.05, 0.9, -0.07)].map((r) => r.slice().reverse().map((p) => [p[0], p[1], -p[2]]).concat(r));
+  const rows = [ring(0.004, 0.97, -0.006), ring(0.002, 0.95, -0.03), ring(0.006, 0.92, -0.1)].map((r) => r.slice().reverse().map((p) => [p[0], p[1], -p[2]]).concat(r));
   grp.add(mesh(loft(rows, { su: 3, sv: 3 }), M.plastic, 'LowerDuct'));
   return grp;
 }

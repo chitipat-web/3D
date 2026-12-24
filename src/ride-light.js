@@ -7,6 +7,7 @@
 // The materials are shared, so liveries and colours show at once.
 import * as THREE from 'three';
 import { MeshoptSimplifier as Mo } from './vendor/meshopt_simplifier.js';
+import { isNookish, nookish, onlyNookish } from './nooks.js';
 
 const HIDDEN = 30; // layers: the full meshes meanwhile,
 const SHADOW = 9; // and the shapes that only cast shadows
@@ -98,7 +99,7 @@ function crease(pos, index, angle = 0.5) {
   return { position: pick(P, 3, w.keep), normal: pick(N, 3, w.keep), index: w.index };
 }
 
-const SIZES = { position: 3, normal: 3, uv: 2, color: 3, surf: 2, skinIndex: 4, skinWeight: 4 };
+const SIZES = { position: 3, normal: 3, uv: 2, color: 3, surf: 2, skinIndex: 4, skinWeight: 4, nook: 4 };
 const STEPS = { position: 1e-5, normal: 0.004, uv: 2e-5, color: 0.004, skinIndex: 1, skinWeight: 0.004 };
 
 // The triangles of one mesh, or of one of its material groups, within `error`
@@ -113,6 +114,9 @@ function thin(geometry, group, want, error) {
   const w = weld(position.count, list, names.map((k) => [raw[k], SIZES[k], STEPS[k]]));
   const got = Object.fromEntries(names.map((k) => [k, pick(raw[k], SIZES[k], w.keep)]));
   got.index = w.index;
+  // the shade in the nooks goes with the corners that are kept
+  const { nook } = geometry.attributes;
+  if (nook) got.nook = pick(nook.array, 4, w.keep);
   if (!Mo.supported || !error || w.index.length < 90) return got;
   const n = w.keep.length;
   // a unit of these counts as a shift of the surface by so many metres
@@ -133,12 +137,37 @@ function thin(geometry, group, want, error) {
     const solid = weld(n, w.index, [[got.position, 3, 2e-5]]);
     const p = pick(got.position, 3, solid.keep);
     const [ix] = Mo.simplify(solid.index, p, 3, 0, error * 0.7, ['ErrorAbsolute']);
-    if (ix.length < index.length * 0.8) return crease(p, ix);
+    if (ix.length < index.length * 0.8) return lend(crease(p, ix), got);
   }
   const used = weld(n, index, [[Float32Array.from({ length: n }, (_, i) => i), 1, 1]]);
-  for (const k of names) got[k] = pick(got[k], SIZES[k], used.keep);
+  for (const k of nook ? [...names, 'nook'] : names) got[k] = pick(got[k], SIZES[k], used.keep);
   got.index = used.index;
   return got;
+}
+
+// Corners made anew take the shade of the one that was in the same place and
+// faced most like them.
+function lend(g, from) {
+  if (!from.nook) return g;
+  const key = (a, i) => `${Math.round(a[i * 3] * 5e4)} ${Math.round(a[i * 3 + 1] * 5e4)} ${Math.round(a[i * 3 + 2] * 5e4)}`;
+  const at = new Map();
+  for (let i = 0; i < from.position.length / 3; i++) {
+    const k = key(from.position, i);
+    if (at.has(k)) at.get(k).push(i);
+    else at.set(k, [i]);
+  }
+  const n = g.position.length / 3;
+  g.nook = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    let best = -1;
+    let most = -2;
+    for (const j of at.get(key(g.position, i)) || []) {
+      const d = g.normal[i * 3] * from.normal[j * 3] + g.normal[i * 3 + 1] * from.normal[j * 3 + 1] + g.normal[i * 3 + 2] * from.normal[j * 3 + 2];
+      if (d > most) [best, most] = [j, d];
+    }
+    if (best >= 0) for (let k = 0; k < 4; k++) g.nook[i * 4 + k] = from.nook[best * 4 + k];
+  }
+  return g;
 }
 
 // A shape that is already joined up, with flat parts in fewer triangles.
@@ -163,7 +192,7 @@ export function shave(g, error) {
 function join(parts, names) {
   const verts = parts.reduce((s, { g }) => s + g.position.length / 3, 0);
   const index = new (verts < 65536 ? Uint16Array : Uint32Array)(parts.reduce((s, { g }) => s + g.index.length, 0));
-  const data = Object.fromEntries(names.map((k) => [k, k === 'skinIndex' ? new Uint16Array(verts * 4) : new Float32Array(verts * SIZES[k])]));
+  const data = Object.fromEntries(names.map((k) => [k, k === 'skinIndex' ? new Uint16Array(verts * 4) : k === 'nook' ? new Int8Array(verts * 4) : new Float32Array(verts * SIZES[k])]));
   let v = 0;
   let q = 0;
   for (const { g, matrix, bone } of parts) {
@@ -172,9 +201,13 @@ function join(parts, names) {
     for (let i = 0; i < n; i++) {
       tmp.fromArray(g.position, i * 3).applyMatrix4(matrix).toArray(data.position, (v + i) * 3);
       if (data.normal) tmp.fromArray(g.normal, i * 3).applyMatrix3(nm).normalize().toArray(data.normal, (v + i) * 3);
+      if (data.nook && g.nook) {
+        tmp.fromArray(g.nook, i * 4).applyMatrix3(nm).round().toArray(data.nook, (v + i) * 4);
+        data.nook[(v + i) * 4 + 3] = g.nook[i * 4 + 3];
+      }
     }
     for (const k of names) {
-      if (k === 'position' || k === 'normal') continue;
+      if (k === 'position' || k === 'normal' || k === 'nook') continue;
       if (g[k]) data[k].set(g[k], v * SIZES[k]);
       else if (k === 'color') data[k].fill(1, v * 3, (v + n) * 3);
       else if (k === 'skinIndex') for (let i = 0; i < n; i++) data[k][(v + i) * 4] = bone;
@@ -189,24 +222,26 @@ function join(parts, names) {
     v += n;
   }
   const out = new THREE.BufferGeometry();
-  for (const k of names) out.setAttribute(k, new THREE.BufferAttribute(data[k], SIZES[k]));
+  for (const k of names) out.setAttribute(k, new THREE.BufferAttribute(data[k], SIZES[k], k === 'nook'));
   out.setIndex(new THREE.BufferAttribute(index, 1));
   return out;
 }
 
 const MAPS = ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'clearcoatNormalMap'];
 const wants = (m) => [...(MAPS.some((k) => m[k]) ? ['uv'] : []), ...(m.vertexColors ? ['color'] : [])];
+const plainProgram = (m) => !Object.hasOwn(m, 'onBeforeCompile') || onlyNookish(m) || m.userData.plain;
 
 // Plain metal, plastic and rubber differ only in colour, roughness and
 // metalness: with those written into the corners they can all be one mesh.
-const isPlain = (m) => m.type === 'MeshStandardMaterial' && !m.transparent && !m.polygonOffset && !m.flatShading && !m.alphaTest && m.visible && !MAPS.some((k) => m[k]) && !(m.emissive.getHex() && m.emissiveIntensity) && !Object.hasOwn(m, 'onBeforeCompile');
-function palette(side, envMapIntensity) {
+const isPlain = (m) => m.type === 'MeshStandardMaterial' && !m.transparent && !m.polygonOffset && !m.flatShading && !m.alphaTest && m.visible && !MAPS.some((k) => m[k]) && !(m.emissive.getHex() && m.emissiveIntensity) && plainProgram(m);
+function palette(side, envMapIntensity, nooks) {
   const m = new THREE.MeshStandardMaterial({ name: 'palette', vertexColors: true, side, envMapIntensity });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = `attribute vec2 surf;\nvarying vec2 vSurf;\n${sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;')}`;
     sh.fragmentShader = `varying vec2 vSurf;\n${sh.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.y;')}`;
   };
-  return m;
+  m.customProgramCacheKey = () => 'palette';
+  return nooks ? nookish(m) : m;
 }
 function dye(g, { color, roughness, metalness }) {
   const n = g.position.length / 3;
@@ -237,6 +272,10 @@ export class LightBike {
     let kinds = this.cache.get(geometry);
     if (!kinds) this.cache.set(geometry, (kinds = new Map()));
     const key = [group ? group.start : '', want, error].join();
+    if (geometry.attributes.nook && kinds.nook !== geometry.attributes.nook.version) {
+      kinds.clear(); // the shade is another one now
+      kinds.nook = geometry.attributes.nook.version;
+    }
     if (!kinds.has(key)) kinds.set(key, thin(geometry, group, want, error));
     return kinds.get(key);
   }
@@ -303,8 +342,9 @@ export class LightBike {
         const to = own ? o : frame;
         let look = m;
         if (!own && !keep.has(m) && isPlain(m)) {
-          const kind = `${m.side} ${m.envMapIntensity} ${inside}`; // each material for one kind of mesh, or three.js looks up its program again for every one
-          if (!this.palettes.has(kind)) this.palettes.set(kind, palette(m.side, m.envMapIntensity));
+          const nooks = isNookish(m);
+          const kind = `${m.side} ${m.envMapIntensity} ${inside} ${nooks}`; // each material for one kind of mesh, or three.js looks up its program again for every one
+          if (!this.palettes.has(kind)) this.palettes.set(kind, palette(m.side, m.envMapIntensity, nooks));
           look = this.palettes.get(kind);
         }
         const key = [inside ? 'rider' : to.uuid, look.uuid, o.renderOrder, o.receiveShadow].join();
@@ -332,7 +372,7 @@ export class LightBike {
       return m;
     };
     for (const { frame, inside, material, order, receive, parts } of sets.values()) {
-      const names = ['position', 'normal', ...wants(material), ...(material.name === 'palette' ? ['surf'] : []), ...(inside ? ['skinIndex', 'skinWeight'] : [])];
+      const names = ['position', 'normal', ...wants(material), ...(material.name === 'palette' ? ['surf'] : []), ...(isNookish(material) ? ['nook'] : []), ...(inside ? ['skinIndex', 'skinWeight'] : [])];
       const m = put(join(parts, names), material, frame, inside);
       m.name = 'Light';
       m.renderOrder = order;

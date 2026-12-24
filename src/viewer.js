@@ -9,6 +9,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildZX6R, setLivery } from './zx6r.js';
+import { Nooks, showNooks } from './nooks.js';
 import { createEnvironment, addStudioLights, createFloor, loadStudioHDR, STUDIO_HDR } from './studio.js';
 import { Garage } from './garage.js';
 import { Home, Shots } from './home.js';
@@ -101,6 +102,15 @@ bike.traverse((o) => {
 });
 scene.add(bike);
 const M = bike.userData.materials;
+let rider = null; // built when first needed
+let riderOn = false; // sitting on the bike in the studio
+// the shade between its parts, worked out while the title page shows
+const nooks = new Nooks(renderer, bike, {
+  sides: small ? 64 : 80, size: small ? 768 : 1024,
+  turning: ['FrontWheel', 'RearWheel'].map((k) => bike.getObjectByName(k)),
+  skip: (o) => !!rider && o === rider.group,
+});
+nooks.prepare();
 let currentLivery = 'krt';
 
 // re-draw the livery once its lettering fonts (bundled copies) have loaded
@@ -125,22 +135,30 @@ function setLights(on) {
   M.led.emissiveIntensity = on ? (night ? 14 : 7) : 0;
   M.ledRed.emissiveIntensity = on ? 5 : 0.12;
   M.lampFacets.emissiveIntensity = on ? (night ? 0.9 : 0.12) : 0;
-  M.lampCut.emissiveIntensity = on ? (night ? 2.4 : 0.35) : 0;
+  M.lampCut.emissiveIntensity = on ? (night ? 1.3 : 0.3) : 0;
   beam.intensity = on ? 10 : 0;
   $('#toggle-lights').setAttribute('aria-pressed', String(on));
+}
+
+let nooksFrom = 0; // since when the shade shows
+let nooksWait = 0; // leaves a slow phone time for its pictures
+function shadeNooks(raw, now) {
+  if (nooksFrom) showNooks(Math.min(1, (now - nooksFrom) / 900) * (1 - 0.65 * explodeK));
+  if (nooks.ready || explodeK || explodeTarget || hall < 1 || now < nooksWait) return false;
+  if (nooks.work(small ? 3 : 5)) nooksFrom ||= now;
+  if (raw > 0.034) nooksWait = now + Math.min(3000, 2500 * raw);
+  return true;
 }
 
 // ---------------------------------------------------------------- post-processing
 // quality 2: ambient occlusion + bloom, 1: bloom only, 0: plain render
 let quality = small ? 1 : 2;
-let rider = null; // built when first needed
-let riderOn = false; // sitting on the bike in the studio
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
 const renderPass = new RenderPass(scene, camera);
 const gtao = new GTAOPass(scene, camera, 1, 1);
 gtao.output = GTAOPass.OUTPUT.Default;
-gtao.blendIntensity = 0.8;
+gtao.blendIntensity = 0.55; // the wide shade is there already (src/nooks.js)
 gtao.updateGtaoMaterial({ radius: 0.12, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 12, distanceFallOff: 1.0 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 });
 // keep glass out of the AO normal/depth pass, and trees, whose pictures count as whole squares there
@@ -757,6 +775,7 @@ function showKit() {
   $$('[data-wheel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wheel === kit.wheel)));
   engine.open = kit.on.has('exhaust');
   garage.notice(bike); // new parts, too
+  nooks.again();
   showFigures();
   home?.show();
   if (explodeK) applyExplode(explodeK);
@@ -1155,7 +1174,11 @@ $('#save-glb').addEventListener('click', () => {
   applyExplode(0);
   bike.position.set(0, 0, 0);
   if (rider) bike.remove(rider.group); // the file holds the bike alone
+  const shades = new Map(); // its shade is of no use to other programs
+  bike.traverse(({ geometry: g }) => g?.attributes.nook && shades.set(g, g.attributes.nook));
+  for (const g of shades.keys()) g.deleteAttribute('nook');
   const done = () => {
+    for (const [g, a] of shades) g.setAttribute('nook', a);
     applyExplode(k);
     if (rider) bike.add(rider.group);
   };
@@ -1203,6 +1226,11 @@ const WARM = 29; // a layer for what is being made ready
         controls.enabled = false;
         setLights(true);
         Object.assign(bloom, { strength: 0.2, radius: 0.3, threshold: 4.5 }); // sun glints need less glow than studio lamps
+      },
+      // the rest of it, unless the phone is too slow for that
+      async shade() {
+        if (await nooks.finish(1500)) nooksFrom ||= 1;
+        showNooks(nooksFrom ? 1 : 0);
       },
       // Everything the ride can show goes to the graphics card now: compiled,
       // uploaded and drawn once, in or out of view.
@@ -1559,7 +1587,7 @@ function frame(t) {
   lookForEmpty();
   labelRenderer.render(scene, camera);
 
-  lighter(dt, now);
+  if (!shadeNooks(raw, now)) lighter(dt, now);
 }
 // the lamps come on when the page opens, the bike's own the last
 function lampsOn(k) {
@@ -1618,7 +1646,7 @@ if (phoneApp) {
   };
 }
 window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get pace() { return pace; }, beat, paper, garage, home, shots, openPage, scene, camera, controls, floor, lampsOn,
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get pace() { return pace; }, beat, paper, garage, home, shots, nooks, showNooks, openPage, scene, camera, controls, floor, lampsOn,
   free: () => [free.left, free.top, free.right, free.bottom],
   // where the bike is on the screen
   fitted() {

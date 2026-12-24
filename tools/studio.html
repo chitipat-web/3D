@@ -84,6 +84,16 @@ try {
   if (q.get('naked') === '1') bike.traverse((o) => { if (o.name === 'Bodywork') o.visible = false; });
   bike.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   scene.add(bike);
+  // the shade in the nooks (nooks=0 leaves it out)
+  if (q.get('nooks') !== '0' && !q.get('export')) {
+    const { Nooks, showNooks } = await import('../src/nooks.js');
+    const t = performance.now();
+    const n = new Nooks(renderer, bike, { sides: 80, size: 1024, turning: ['FrontWheel', 'RearWheel'].map((k) => bike.getObjectByName(k)) });
+    n.prepare();
+    window.__nooks = [await n.finish(), Math.round(performance.now() - t), n.corners];
+    console.log('nooks', window.__nooks.join(' '));
+    showNooks(+(q.get('nooks') || 1));
+  }
 
   // diagnostics: draw the named meshes solid black (e.g. the clear screen)
   // paintenv=k scales the environment reflection of the painted panels,

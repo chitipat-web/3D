@@ -77,15 +77,23 @@ export function buildSilencer(M, grp) {
   // under the guard the canister is drawn in a little; the guard's rear edge
   // runs obliquely across it
   const edge = kf([[-0.08, -0.05], [-0.038, -0.031], [0, -0.012], [0.054, 0.034], [0.07, 0.085], [0.089, 0.165], [0.1, 0.2]]);
-  const steps = 48;
+  // its rows of corners follow that edge, so that the step there is clean
+  const wide = (pts) => pts.flatMap((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    const n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.011));
+    return Array.from({ length: n }, (_, k) => [lerp(p[0], q[0], k / n), lerp(p[1], q[1], k / n)]);
+  });
+  const outline = wide(sec(1));
   const body = [];
-  for (let i = 0; i <= steps; i++) {
-    const f = (a) => lerp(-0.075, sEnd(a) - cap, i / steps);
-    body.push(sec(1).map(([a, z]) => {
-      const s = f(a);
-      const k = grow(s) * (1 - 0.085 * (1 - THREE.MathUtils.smoothstep(s, edge(a) - 0.012, edge(a) + 0.003)) - 0.3 * THREE.MathUtils.smoothstep(-s, -0.06, 0.075));
-      return at(s, a * k, 0.186 + (z - 0.186) * k);
-    }));
+  for (const [part, n] of [[0, 7], [1, 6], [2, 26]]) {
+    for (let i = part ? 1 : 0; i <= n; i++) {
+      body.push(outline.map(([a, z]) => {
+        const E = edge(a);
+        const s = [() => lerp(-0.075, E - 0.012, i / n), () => lerp(E - 0.012, E + 0.003, i / n), () => lerp(E + 0.003, sEnd(a) - cap, i / n)][part]();
+        const k = grow(s) * (1 - 0.085 * (1 - THREE.MathUtils.smoothstep(s, E - 0.012, E + 0.003)) - 0.3 * THREE.MathUtils.smoothstep(-s, -0.06, 0.075));
+        return at(s, a * k, 0.186 + (z - 0.186) * k);
+      }));
+    }
   }
   const orient = (g, outward = true) => {
     const p = g.attributes.position;

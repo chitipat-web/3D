@@ -435,6 +435,7 @@ export class Ride {
     document.documentElement.classList.add('loading-ride');
     await Promise.all([paint(), ready(), loadSky(), loadTrees()]);
     this.hooks.onEnter();
+    await this.hooks.shade();
     const old = this.#build();
     tell(0.45);
     await paint();

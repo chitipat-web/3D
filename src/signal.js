@@ -84,7 +84,7 @@ export function signalParts(corners) {
   }
   const cupG = new THREE.BufferGeometry();
   cupG.setAttribute('position', new THREE.Float32BufferAttribute(cupPos, 3));
-  cupG.setAttribute('color', new THREE.Float32BufferAttribute(cupPos.map((_, i) => [0.2, 0.19, 0.18][i % 3]), 3));
+  cupG.setAttribute('color', new THREE.Float32BufferAttribute(cupPos.map((_, i) => [0.46, 0.45, 0.44][i % 3]), 3));
   cupG.setIndex(cupIdx);
   cupG.computeVertexNormals();
 

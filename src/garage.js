@@ -250,10 +250,10 @@ export class Garage {
     add(this.white.geometry, COOL, 9, (o) => (o.position.y = -0.6));
     for (const z of [1, -1]) {
       add(new THREE.PlaneGeometry(7, 0.9), COOL, 2.4, (o) => { o.position.set(0.4, 1.5, z * 6.4); o.lookAt(0, 0, 0); });
-      add(new THREE.PlaneGeometry(9, 0.7), COOL, 0.45, (o) => { o.position.set(0, 0.2, z * 6.6); o.lookAt(0, 0, 0); });
+      add(new THREE.PlaneGeometry(9, 1.5), COOL, 0.95, (o) => { o.position.set(0, -0.1, z * 6.2); o.lookAt(0, 0, 0); });
     }
     add(new THREE.PlaneGeometry(1.6, 2.2), COOL, 1.2, (o) => { o.position.set(6.4, 1.6, 1.2); o.lookAt(0, 0, 0); });
-    add(new THREE.CircleGeometry(WIDE, 48), new THREE.Color(0.035, 0.04, 0.038), 1, (o) => { o.rotation.x = PI / 2; o.position.y = -0.6; });
+    add(new THREE.CircleGeometry(WIDE, 48), new THREE.Color(0.1, 0.112, 0.108), 1, (o) => { o.rotation.x = PI / 2; o.position.y = -0.6; });
     s.add(g);
     const pm = new THREE.PMREMGenerator(renderer);
     this.env = pm.fromScene(s, 0.006, 0.1, 60, { size: 512 }).texture;

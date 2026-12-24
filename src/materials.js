@@ -6,8 +6,9 @@ export const LIVERIES = {
     id: 'krt',
     name: 'KRT Edition',
     colors: 'Lime Green / Ebony / Metallic Graphite Gray',
-    primary: { color: '#4ba52b', metalness: 0.08, roughness: 0.3 },
-    body: { color: '#1b1917', metalness: 0.2, roughness: 0.26 },
+    // candy lime: under the lacquer the flakes throw a wide, slightly golden shine
+    primary: { color: '#47972b', metalness: 0.06, roughness: 0.4, ior: 1.95, shine: '#fff2c4' },
+    body: { color: '#161412', metalness: 0.15, roughness: 0.32 },
     accent: { color: '#504d4c', metalness: 0.55, roughness: 0.35 },
     stripeA: '#4fae2b', // lime green
     stripeB: '#cfe03a', // yellow-green
@@ -194,7 +195,7 @@ export function createMaterials() {
     leverBlack: std({ color: '#4a4643', roughness: 0.38, metalness: 0.45 }),
     // back wall of the fairing vents: reads as a shadowed cavity
     ventDark: std({ color: '#060607', roughness: 0.9, metalness: 0, side: THREE.DoubleSide }),
-    tire: std({ color: '#1f1c1a', roughness: 0.78, metalness: 0 }),
+    tire: std({ color: '#1f1c1a', roughness: 0.68, metalness: 0 }),
     seat: std({ color: '#38332f', roughness: 0.62, metalness: 0, side: THREE.DoubleSide }),
     seatStitch: std({ color: '#1f1c1a', roughness: 0.8 }),
 
@@ -204,7 +205,7 @@ export function createMaterials() {
     steel: std({ color: '#c8c5c1', roughness: 0.3, metalness: 1 }),
     // (v19: machined stainless reads mid-light grey in the side photos,
     // median 146 on the front disc's ring; it was 88)
-    disc: std({ color: '#a19d9c', roughness: 0.33, metalness: 1 }),
+    disc: std({ color: '#b9b7b6', roughness: 0.3, metalness: 1 }),
     alu: std({ color: '#c6c3bf', roughness: 0.3, metalness: 1 }),
     aluDark: std({ color: '#35312f', roughness: 0.42, metalness: 0.45 }),
     // cast aluminium frame and swingarm, black painted: reads dark grey in
@@ -225,12 +226,12 @@ export function createMaterials() {
     // between them darker, so the links show instead of a dotted line)
     chain: std({ color: '#7f7b77', roughness: 0.42, metalness: 0.9 }),
     chainPin: std({ color: '#45474b', roughness: 0.5, metalness: 0.8 }),
-    sprocket: std({ color: '#c6cace', roughness: 0.32, metalness: 1 }),
+    sprocket: std({ color: '#a29e9a', roughness: 0.36, metalness: 1 }),
     exhaust: phys({ color: '#181513', roughness: 0.28, metalness: 0.65, clearcoat: 0.6 }),
     exhaustTip: std({ color: '#d3cfcb', roughness: 0.14, metalness: 1, side: THREE.DoubleSide }),
     // (v19: warmer, so the canister reads neutral light grey like the side
     // photo instead of picking up the studio's blue)
-    brushed: phys({ color: '#a8a29d', roughness: 0.3, metalness: 1, clearcoat: 0.3, clearcoatRoughness: 0.2 }),
+    brushed: phys({ color: '#8f8b88', roughness: 0.33, metalness: 1, clearcoat: 0.3, clearcoatRoughness: 0.2 }),
     // stainless headers, faintly heat-tinted (pale bronze-grey in the 3/4 photo)
     exhaustHot: std({ color: '#76716a', roughness: 0.36, metalness: 0.9 }),
     exhaustHot2: std({ color: '#4a4338', roughness: 0.45, metalness: 0.9, side: THREE.DoubleSide }),
@@ -250,7 +251,7 @@ export function createMaterials() {
     // headlight reflector: polished, flat-shaded facets; faintly lit with the lights on
     hood: std({ color: '#524e50', roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide }),
     grille: std({ color: '#ffffff', map: grilleTexture(), roughness: 0.6, metalness: 0.1, side: THREE.DoubleSide }),
-    lampCut: std({ color: '#f2f5fa', roughness: 0.12, metalness: 0.85, emissive: '#e6efff', emissiveIntensity: 0.3, vertexColors: true, side: THREE.DoubleSide }),
+    lampCut: std({ color: '#f2f5fa', roughness: 0.12, metalness: 0.85, emissive: '#e6efff', emissiveIntensity: 0.12, vertexColors: true, envMapIntensity: 1.7, side: THREE.DoubleSide }),
     signalCut: std({ color: '#f2f5fa', roughness: 0.14, metalness: 0.85, vertexColors: true, side: THREE.DoubleSide }),
     lampWall: std({ color: '#5d6166', roughness: 0.18, metalness: 0.95, side: THREE.DoubleSide }),
     mirrorShell: std({ color: '#474241', roughness: 0.46, metalness: 0.12 }),
@@ -262,7 +263,7 @@ export function createMaterials() {
     controlBlack: std({ color: '#2f2c2b', roughness: 0.46, metalness: 0.25 }),
     yoke: std({ color: '#3a3736', roughness: 0.42, metalness: 0.6 }),
     lampFacets: std({ color: '#e9edf2', roughness: 0.08, metalness: 1, emissive: '#dfe9ff', emissiveIntensity: 0.08, side: THREE.DoubleSide }),
-    lampBezel: phys({ color: '#26262a', roughness: 0.35, metalness: 0.3, clearcoat: 0.5, side: THREE.DoubleSide }),
+    lampBezel: phys({ color: '#121112', roughness: 0.4, metalness: 0, clearcoat: 0.5, side: THREE.DoubleSide }),
     screenEdge: std({ color: '#6f8088', roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.7 }),
     led: std({ color: '#ffffff', emissive: '#e9f3ff', emissiveIntensity: 2.4, roughness: 0.3 }),
     ledRed: std({ color: '#ff2a2a', emissive: '#ff1010', emissiveIntensity: 1.6, roughness: 0.4 }),
@@ -276,17 +277,35 @@ export function createMaterials() {
   // scene.environmentIntensity for every material and ignores
   // material.envMapIntensity, so reflections are tuned by clearcoat roughness
   // and by the environment rotation in the viewer instead.
-  for (const k of ['body', 'accent']) M[k].clearcoatRoughness = 0.1;
-  for (const k of ['decalSide', 'decalSideL', 'plasticGloss']) M[k].clearcoatRoughness = 0.1;
-  for (const k of ['primary', 'decalFront']) M[k].clearcoatRoughness = 0.08;
+  for (const k of ['body', 'accent', 'decalSide', 'decalSideL', 'plasticGloss', 'primary', 'decalFront', 'decalTank', 'decalTail']) M[k].clearcoatRoughness = 0.035;
   M.wheel.clearcoatRoughness = 0.16;
   for (const k of ['primary', 'body', 'accent', 'decalSide', 'decalSideL', 'decalLower', 'decalLowerL', 'decalFront', 'decalTank', 'decalTail', 'plasticGloss']) paintShader(M[k]);
+  turned(M.disc);
   for (const [k, m] of Object.entries(M)) m.name = k;
   // the lamp's facets glow with their own brightness when the LEDs are on
   M.lampCut.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\t#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= vColor;\n\t#endif');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\t#ifdef USE_COLOR\n\ttotalEmissiveRadiance *= vColor * vColor;\n\t#endif');
   };
   return M;
+}
+
+// Ground on a turntable, like a brake disc: the fine rings of the grinding
+// pull every reflection out across them, into the bright fans that wander over
+// a disc as one walks past. For parts built round the z axis of their frame.
+const IBL = 'getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )';
+function turned(m) {
+  m.userData.plain = true; // while riding, any grey metal will do
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = `varying vec3 vRing;\n${sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRing = normalMatrix * vec3( - position.y, position.x, 0.0 ) * step( 0.9, abs( normal.z ) );')}`;
+    sh.fragmentShader = `varying vec3 vRing;\n${sh.fragmentShader.replace('#include <lights_fragment_maps>', `
+      vec3 across = geometryNormal;
+      if ( dot( vRing, vRing ) > 1e-5 ) {
+        vec3 ring = normalize( vRing );
+        across = normalize( mix( geometryNormal, normalize( geometryViewDir - ring * dot( geometryViewDir, ring ) ), 0.6 ) );
+      }
+      ${THREE.ShaderChunk.lights_fragment_maps.replace(IBL, 'getIBLRadiance( geometryViewDir, across, material.roughness )')}`)}`;
+  };
+  m.customProgramCacheKey = () => 'turned';
 }
 
 // Painted panels are double sided; their inner faces (seen through gaps in
@@ -314,6 +333,8 @@ export function applyLivery(M, livery, textures) {
     mat.color.set(spec.color);
     mat.metalness = spec.metalness;
     mat.roughness = spec.roughness;
+    mat.ior = spec.ior || 1.5;
+    mat.specularColor.set(spec.shine || '#ffffff');
     mat.needsUpdate = true;
   };
   set(M.primary, L.primary);
@@ -333,6 +354,10 @@ export function applyLivery(M, livery, textures) {
         const spec = key === 'decalFront' ? L.primary : L.body;
         M[key].metalness = spec.metalness;
         M[key].roughness = spec.roughness;
+        if (M[key].isMeshPhysicalMaterial) {
+          M[key].ior = spec.ior || 1.5;
+          M[key].specularColor.set(spec.shine || '#ffffff');
+        }
         M[key].needsUpdate = true;
       }
     }
