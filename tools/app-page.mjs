@@ -26,6 +26,7 @@ export async function buildPage(page) {
   cut(/(<meta name="viewport" content="[^"]*)"/, '$1, maximum-scale=1, user-scalable=no"');
   // a phone that never updated its WebView: no "inset" before Chrome 87
   const css = html.match(/<style>([\s\S]*?)<\/style>/);
+  if (/:(is|where|has)\(/.test(css[1])) throw new Error('an old WebView leaves out a whole rule for ":is(", ":where(" or ":has("');
   const old = await transform(css[1], { loader: 'css', target: 'chrome80', minify: true });
   html = html.replace(css[0], () => `<style>${old.code}</style>`);
   // holding the throttle is not selecting text

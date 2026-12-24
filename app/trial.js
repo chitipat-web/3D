@@ -20,6 +20,8 @@ if (await until('the bike', () => $('html.ready'))) {
   ok($('#install').hidden && $('#save-offline').hidden && !$('#ar-link').hidden, 'install and HTML buttons hidden, AR shown');
   localStorage.setItem('trial', '1');
   ok(localStorage.getItem('trial') === '1', 'keeps records');
+  const seen = () => ['#home', '#shop-bar', '.dock', '#ride-gas'].map((q) => +($(q).offsetHeight > 0)).join('');
+  ok(seen() === '1000', 'only the title screen: ' + seen());
   await w(2500);
   console.log('STEP studio');
   await w(5000 * slow);
@@ -28,6 +30,7 @@ if (await until('the bike', () => $('html.ready'))) {
   if (await until('the circuit', () => V.ride.active, 120000)) {
     ok($('#ride-full').hidden, 'no full-screen button');
     ok($('#ride-gas').offsetHeight > 0 && $('#ride-steer').offsetHeight > 0, 'throttle and steering for the thumbs');
+    ok(seen() === '0001', 'and nothing of the other pages: ' + seen());
     await w(1500);
     console.log('STEP grid');
     await w(4000 * slow);
@@ -145,9 +148,10 @@ if (await until('the bike', () => $('html.ready'))) {
     await w(1000);
     $('#ride-exit').click();
     await w(1500);
-    ok(!V.ride.active, 'back in the studio');
+    ok(!V.ride.active && seen() === '1000', 'back on the title screen: ' + seen());
   }
   $('#tab-files').click();
+  ok(seen() === '0110', 'the garage with its tools: ' + seen());
   // the iPhone opens a window for each: there the video is the one to see
   if (window.__film && !window.ZX6RApp.share) V.clip.save(window.__film, (t) => console.log('     ' + t));
   else $('#save-png').click();
