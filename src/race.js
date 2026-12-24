@@ -232,6 +232,8 @@ export class Race {
     const { sim, camera } = ride;
     world.clock = ride.beat;
     world.plain = !!ride.show; // no names in a replay
+    // all details only on the two that are nearest
+    [...this.rivals].sort((a, b) => (a.bike.far ?? 1e9) - (b.bike.far ?? 1e9)).forEach((r, i) => (r.bike.fine = i < 2));
     for (const r of this.rivals) {
       const q = where(r);
       if (q) r.s = q.s;
@@ -279,7 +281,7 @@ export class Race {
       r.dot = c;
     }
     $('#ride').dataset.race = 'on';
-    $('#race-end').hidden = true;
+    this.#show(false);
     this.lit = -1;
     this.dirty = true;
   }
@@ -367,8 +369,12 @@ export class Race {
   }
 
   open() {
-    $('#race-end').hidden = false;
+    this.#show(true);
     this.dirty = true;
+  }
+  #show(on) {
+    $('#race-end').hidden = !on;
+    $('#ride').classList.toggle('results', on);
   }
 
   // has something gone wrong for good? then why
@@ -391,6 +397,7 @@ export class Race {
       ride.sim.held = false;
       delete $('#ride').dataset.race;
     }
-    $('#race-lights').hidden = $('#race-end').hidden = true;
+    $('#race-lights').hidden = true;
+    this.#show(false);
   }
 }

@@ -529,7 +529,7 @@ export class Rival {
 
     const far = camera.position.distanceTo(group.position) * Math.tan((camera.fov * Math.PI) / 360) * 2.2; // as large as with the usual lens
     this.far = far;
-    this.grade = far < FAR[0] * (this.grade === 0 ? 1.1 : 1) ? 0 : far < FAR[1] * (this.grade === 1 ? 1.1 : 1) ? 1 : 2;
+    this.grade = this.fine !== false && far < FAR[0] * (this.grade === 0 ? 1.1 : 1) ? 0 : far < FAR[1] * (this.grade === 1 ? 1.1 : 1) ? 1 : 2;
     for (const m of this.meshes) m.geometry = m.userData.grades[this.grade];
 
     // the rider
