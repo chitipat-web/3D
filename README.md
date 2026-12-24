@@ -33,7 +33,7 @@
 
 ![the Android app and the iOS app](screenshots/app-phones.jpg)
 
-สองภาพซ้าย: แอป Android บน Android 16 จำลอง สองภาพขวา: แอป iOS บน iPhone จำลอง ตอนขี่และตอนบันทึกภาพ
+สองภาพซ้าย: แอป Android บน Android 14 จำลอง หน้าหลักและตอนขี่ สองภาพขวา: แอป iOS บน iPhone จำลอง ตอนดูรีเพลย์และตอนแชร์วิดีโอ
 
 **ไฟล์แอป Android (.apk)**
 
