@@ -2,16 +2,19 @@
 // thread where allowed, otherwise on the page's own. No recordings.
 import { makeEngineDSP } from './engine-dsp.js';
 import { Crowd, loops } from './crowd.js';
-import { RevModel, IDLE_RPM, REDLINE_RPM } from './engine-rev.js';
-export { IDLE_RPM, REDLINE_RPM };
+import { RevModel } from './engine-rev.js';
+import { BIKES, bikeOf } from './bikes.js';
 
 const NAME = 'zx6r-engine';
-const WORKLET = `const EngineDSP = (${makeEngineDSP.toString()})();
+const WORKLET = `const make = ${makeEngineDSP.toString()};
 registerProcessor('${NAME}', class extends AudioWorkletProcessor {
-  constructor() {
+  constructor(o) {
     super();
-    this.e = new EngineDSP(sampleRate);
-    this.port.onmessage = (m) => this.e.set(m.data);
+    this.e = new (make(o.processorOptions))(sampleRate);
+    this.port.onmessage = ({ data }) => {
+      if (data.engine) this.e = Object.assign(new (make(data.engine))(sampleRate), { p: this.e.p });
+      else this.e.set(data);
+    };
   }
   process(_, outs) {
     const o = outs[0];
@@ -48,10 +51,20 @@ export class EngineSound {
     this.drive = null;
     this.muted = false;
     this.open = 0; // aftermarket exhaust: how loud, 1 for a slip-on
-    this.revs = new RevModel();
+    this.bike = BIKES.zx6r;
+    this.revs = new RevModel(this.bike);
     this.mode = ''; // 'worklet' or 'page' once it plays
     this.q = {};
     this.aims = new Map(); // where each knob was last told to go
+  }
+
+  // another engine, at rest
+  setBike(bike) {
+    if (bike === this.bike) return;
+    this.bike = bike;
+    const { rpm, throttle, state, time } = this.revs;
+    this.revs = Object.assign(new RevModel(bike), { rpm, throttle, state, time });
+    this.send?.({ engine: bike.sound });
   }
 
   // Must be called from a user gesture (browsers block audio otherwise).
@@ -104,14 +117,14 @@ export class EngineSound {
       for (const make of [blob, () => 'data:text/javascript;charset=utf-8,' + encodeURIComponent(WORKLET)]) {
         try {
           await ctx.audioWorklet.addModule(make());
-          const node = new AudioWorkletNode(ctx, NAME, { numberOfInputs: 0, outputChannelCount: [3] });
+          const node = new AudioWorkletNode(ctx, NAME, { numberOfInputs: 0, outputChannelCount: [3], processorOptions: this.bike.sound });
           this.send = (q) => node.port.postMessage(q);
           this.mode = 'worklet';
           return node;
         } catch {} // a strict host can forbid it: try the next way
       }
     }
-    const e = new (makeEngineDSP())(ctx.sampleRate);
+    let e = new (makeEngineDSP(this.bike.sound))(ctx.sampleRate);
     // phones draw more slowly: leave them more time between two deliveries
     const node = ctx.createScriptProcessor(window.matchMedia?.('(pointer: coarse)').matches ? 4096 : 2048, 0, 3);
     node.onaudioprocess = (ev) => {
@@ -120,7 +133,7 @@ export class EngineSound {
       if (e.still()) o.forEach((x) => x.fill(0));
       else e.process(o, b.length);
     };
-    this.send = (q) => e.set(q);
+    this.send = (q) => (q.engine ? (e = Object.assign(new (makeEngineDSP(q.engine))(ctx.sampleRate), { p: e.p })) : e.set(q));
     this.mode = 'page';
     return node;
   }
@@ -210,10 +223,12 @@ export class EngineSound {
   }
 
   // before a race: everything to hear the other bikes with. wait(): a pause
-  // for the page between two pieces of work
-  async company(wait) {
+  // for the page between two pieces of work; kinds: which bikes are in it
+  async company(wait, kinds = ['zx6r']) {
     if (!this.ctx) return;
-    this.loops = await loops(this.ctx.sampleRate, wait);
+    const all = new Map();
+    for (const id of new Set(kinds)) all.set(id, await loops(this.ctx.sampleRate, wait, bikeOf(id)));
+    this.loops = all;
   }
 
   // The other bikes, see Crowd.hear; null when there are none any more.
@@ -311,6 +326,7 @@ export class SoundTake extends EngineSound {
     super();
     this.ctx = new OfflineAudioContext(2, Math.ceil(seconds * 48000), 48000);
     this.open = like.open;
+    this.bike = like.bike;
     this.loops = like.loops;
     this.running = true;
     this.revs.state = 'run';
@@ -323,7 +339,7 @@ export class SoundTake extends EngineSound {
   }
 
   async source(ctx) {
-    this.dsp = new (makeEngineDSP())(ctx.sampleRate);
+    this.dsp = new (makeEngineDSP(this.bike.sound))(ctx.sampleRate);
     this.tape = ctx.createBuffer(3, ctx.length, ctx.sampleRate);
     this.tracks = [0, 1, 2].map((c) => this.tape.getChannelData(c));
     this.player = ctx.createBufferSource();

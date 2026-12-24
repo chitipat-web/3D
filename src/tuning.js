@@ -1,11 +1,12 @@
-// What each accessory does to the way the bike rides. Weight and power of the
-// exhausts follow makers' figures for this model: slip-on 2.8 kg lighter, +1.9
+// What each accessory does to the way a bike rides. Weight and power of the
+// exhausts follow makers' figures for the ZX-6R, on the other bikes too: slip-on 2.8 kg lighter, +1.9
 // PS at 9,000 rpm, +1.7 Nm at 7,500 rpm; short can 3.6 kg lighter, +3.2 hp; full
 // titanium system about 8 kg lighter, +7.7 hp. Forged wheels are 16-33% lighter
 // than cast ones, carbon ones another 1.4 kg lighter. The rest are careful
 // estimates, there is no published measurement.
 // No page code in here, so it runs in node too (tools/check-tuning.mjs).
-import { RideSim, Track, STOCK, RIDER, STOP, torqueAt } from './ride-physics.js';
+import { along } from './bikes.js';
+import { RideSim, Track, RIDER, STOP, stockOf, torqueAt } from './ride-physics.js';
 
 // kg       change of weight
 // spin     further kg saved (or added) in turning parts, felt when speeding up
@@ -65,30 +66,21 @@ export const EFFECTS = {
   warmers: { warm: 22 },
 };
 
-const curve = (points, x) => {
-  if (x <= points[0][0]) return points[0][1];
-  for (let i = 1; i < points.length; i++) {
-    const [x0, y0] = points[i - 1];
-    const [x1, y1] = points[i];
-    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
-  }
-  return points[points.length - 1][1];
-};
-
 // the same accessories always give the same name, in any order; those without
 // an effect do not count
 export const setupKey = (ids) => [...ids].filter((id) => EFFECTS[id] && Object.keys(EFFECTS[id]).length).sort().join('+');
 
 // The bike with these accessories fitted, as RideSim wants it.
-export function tune(ids) {
-  const s = { ...STOCK };
+export function tune(ids, bike = 'zx6r') {
+  const s = stockOf(bike);
+  const { cda } = s;
   const more = [];
   for (const id of ids) {
     const e = EFFECTS[id];
     if (!e) continue;
     s.mass += e.kg || 0;
     s.spin += e.spin || 0;
-    s.cda += STOCK.cda * (e.cda || 0);
+    s.cda += cda * (e.cda || 0);
     s.down += e.down || 0;
     s.turn += e.turn || 0;
     s.bite += e.bite || 0;
@@ -97,13 +89,13 @@ export function tune(ids) {
     s.warm += e.warm || 0;
     if (e.torque) more.push(e.torque);
   }
-  if (more.length) s.torque = (rpm) => (rpm > 16200 ? 0 : more.reduce((t, c) => t + curve(c, rpm), 0));
+  if (more.length) s.torque = (rpm) => (rpm > s.bike.limit + 200 ? 0 : more.reduce((t, c) => t + along(c, rpm), 0));
   return s;
 }
 
 export function figures(spec) {
   let ps = 0;
-  for (let rpm = 9000; rpm <= 16000; rpm += 50) ps = Math.max(ps, ((torqueAt(rpm) + spec.torque(rpm)) * rpm) / 7023.5);
+  for (let rpm = 9000; rpm <= spec.bike.limit; rpm += 50) ps = Math.max(ps, ((torqueAt(rpm, spec.bike) + spec.torque(rpm)) * rpm) / 7023.5);
   return { kg: spec.mass - RIDER, ps };
 }
 

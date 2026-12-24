@@ -185,6 +185,16 @@ export class Ghost {
     return g;
   }
 
+  dispose() {
+    this.group.removeFromParent();
+    this.group.traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry.dispose();
+      o.material.dispose();
+      o.skeleton?.dispose();
+    });
+  }
+
   // the same rider on the same seat, with bones of its own
   addRider(rider) {
     if (this.rider) return;

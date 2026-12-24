@@ -4,14 +4,9 @@
 // Signs as in ride-physics.js: lean and curves are + to the right.
 
 export const G = 9.81;
-// Centre of gravity of bike and rider: ahead of the rear axle, above the road.
-// The bike alone (196 kg) stands 50.6 % on the front wheel, as weighed by PS
-// magazine; the rider (85 kg) sits further back and higher.
-export const CG = { b: 0.642, h: 0.69, L: 1.4 };
 const MU = 1.25; // warm sports tyres on dry tarmac: a lean of about 51 degrees
 const LOCKED = 0.65; // share of the grip a locked wheel keeps: 0.7-0.9 against a peak of 1.2 in TRL's tests
 const GRASS = 0.42; // share of that on the grass
-const FRONT = CG.b / CG.L; // share of the weight on the front at rest
 const BODY = 2.2; // how hard body weight alone rolls the bike, rad/s2
 const DOWN = 1.32; // lying on its side, rad
 const { abs, atan, cos, exp, hypot, max, min, sign, sin, sqrt, tan } = Math;
@@ -50,6 +45,7 @@ export class Limits {
   // Gives { push, kappa, lean }.
   step(sim, dt, v, drive, brake, steer, kMax, aids) {
     const { road } = sim;
+    const CG = sim.bike.cg; // of the bike with its rider
     const g = G * (road.weight + sim.press * v * v);
     const fall = G * sin(road.bank); // pulls the bike down a banked road
     const lean = this.tilt - road.bank; // as the tyres have it
@@ -63,7 +59,7 @@ export class Limits {
     const { load } = this;
     load.v += (400 * (this.push - load.x) - 32 * load.v) * dt;
     load.x += load.v * dt;
-    let nf = clamp(g * FRONT - (load.x * he) / CG.L, 0, g);
+    let nf = clamp(g * (CG.b / CG.L) - (load.x * he) / CG.L, 0, g);
     if (this.pitch > 0) nf = 0;
     if (this.pitch < 0) nf = g;
     const holdF = muF * nf;

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { DEG, latheZ, sweep, rrect, shape, circlePts, extrude, rbox, cyl, place, merge, mirrorZ } from './geom.js';
 import { frontDiscs, buildFrontBrakes as frontBrakes, forkBottom, petalRing, carrierShape } from './brakes.js';
 import {
-  R_FRONT, R_REAR, FA, RA, SD, PF, OFFSET, forkAt, steerAt, FORK_Z, S_LOWER_CLAMP, S_UPPER_CLAMP, S_FORK_TOP,
+  R_FRONT, R_REAR, FA, RA, SD, PF, OFFSET, forkAt, steerAt, FORK_Z, S_LOWER_CLAMP, S_UPPER_CLAMP, S_FORK_TOP, S_OUTER, CHAIN_RR, TEETH,
 } from './layout.js';
 
 const mesh = (g, m, name) => {
@@ -21,7 +21,7 @@ export const TYRE = {
   rear: { R: R_REAR, rho: 0.104, phi: 56.8 * DEG, pitches: 13, sw: [[0.2165, 0.067], [0.227, 0.069], [0.2306, 0.0728], [0.2318, 0.0785], [0.2345, 0.084], [0.2405, 0.0878], [0.25, 0.09], [0.259, 0.0895]] },
 };
 const ARC = 26; // steps across the tread
-function tyreProfile({ R, rho, phi, sw }) {
+export function tyreProfile({ R, rho, phi, sw }) {
   const prof = sw.map(([r, z]) => [r, -z]);
   for (let i = 0; i <= ARC; i++) {
     const f = -phi + (2 * phi * i) / ARC;
@@ -141,6 +141,52 @@ export function hubGeometry(front) {
   ], 48);
 }
 
+// the rear sprocket (wheel frame, axle at 0)
+export function rearSprocket() {
+  // sprocket on the left (v19, side, naked and 3/4 photos): bright,
+  // ten rounded cut-outs between the hub ring and the teeth, the teeth cut
+  // round the chain's pitch circle so the rollers sit in their seats
+  const teeth = TEETH[1];
+  const pts = [];
+  const rp = CHAIN_RR; // pitch radius
+  const rRoot = rp - 0.0053;
+  const rTip = rp + 0.0062;
+  const pol = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+  for (let i = 0; i < teeth; i++) {
+    const a0 = (i / teeth) * Math.PI * 2;
+    const da = (Math.PI * 2) / teeth;
+    pts.push(pol(rRoot + 0.0012, a0 - da * 0.13), pol(rRoot, a0), pol(rRoot + 0.0012, a0 + da * 0.13));
+    pts.push(pol(rp + 0.0012, a0 + da * 0.3), pol(rTip, a0 + da * 0.42), pol(rTip, a0 + da * 0.58), pol(rp + 0.0012, a0 + da * 0.7));
+  }
+  // cut-out: rounded trapezoid between r 0.054 and 0.088 (clockwise, a hole)
+  const cutout = (ac) => {
+    const r1 = 0.054;
+    const r2 = 0.088;
+    const ho = 0.2;
+    const hi = 0.125;
+    const c = [pol(r2, ac + ho), pol(r1, ac + hi), pol(r1, ac - hi), pol(r2, ac - ho)];
+    const out = [];
+    for (let k = 0; k < 4; k++) {
+      const P = c[k];
+      const A = c[(k + 3) % 4];
+      const B = c[(k + 1) % 4];
+      const rc = 0.006;
+      const la = Math.hypot(A[0] - P[0], A[1] - P[1]);
+      const lb = Math.hypot(B[0] - P[0], B[1] - P[1]);
+      const pa = [P[0] + ((A[0] - P[0]) * rc) / la, P[1] + ((A[1] - P[1]) * rc) / la];
+      const pb = [P[0] + ((B[0] - P[0]) * rc) / lb, P[1] + ((B[1] - P[1]) * rc) / lb];
+      for (let j = 0; j <= 3; j++) {
+        const t = j / 3;
+        out.push([(1 - t) ** 2 * pa[0] + 2 * (1 - t) * t * P[0] + t * t * pb[0], (1 - t) ** 2 * pa[1] + 2 * (1 - t) * t * P[1] + t * t * pb[1]]);
+      }
+    }
+    return out;
+  };
+  const sHoles = [circlePts(0, 0, 0.044, 40, true)];
+  for (let k = 0; k < 10; k++) sHoles.push(cutout(((k + 0.5) / 10) * Math.PI * 2));
+  return extrude(shape(pts, sHoles), 0.006, 0.0005, 1, 4).translate(0, 0, -0.098);
+}
+
 // ---------------------------------------------------------------------------
 // Wheel assembly (tyre, rim, spokes, hub, discs, sprocket). Built at origin,
 // axle along Z.
@@ -258,49 +304,7 @@ export function buildWheel(M, front) {
     grp.add(mesh(merge(bob), M.bolt, 'RearDiscBobbins'));
     grp.add(mesh(discG, M.disc, 'RearDisc'));
     grp.add(mesh(carrier, M.aluDark, 'RearDiscCarrier'));
-    // sprocket (43T) on the left (v19, side, naked and 3/4 photos): bright,
-    // ten rounded cut-outs between the hub ring and the teeth, the teeth cut
-    // round the chain's pitch circle so the rollers sit in their seats
-    const teeth = 43;
-    const pts = [];
-    const rp = 0.1087; // pitch radius, 43T 525
-    const rRoot = rp - 0.0053;
-    const rTip = rp + 0.0062;
-    const pol = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
-    for (let i = 0; i < teeth; i++) {
-      const a0 = (i / teeth) * Math.PI * 2;
-      const da = (Math.PI * 2) / teeth;
-      pts.push(pol(rRoot + 0.0012, a0 - da * 0.13), pol(rRoot, a0), pol(rRoot + 0.0012, a0 + da * 0.13));
-      pts.push(pol(rp + 0.0012, a0 + da * 0.3), pol(rTip, a0 + da * 0.42), pol(rTip, a0 + da * 0.58), pol(rp + 0.0012, a0 + da * 0.7));
-    }
-    // cut-out: rounded trapezoid between r 0.054 and 0.088 (clockwise, a hole)
-    const cutout = (ac) => {
-      const r1 = 0.054;
-      const r2 = 0.088;
-      const ho = 0.2;
-      const hi = 0.125;
-      const c = [pol(r2, ac + ho), pol(r1, ac + hi), pol(r1, ac - hi), pol(r2, ac - ho)];
-      const out = [];
-      for (let k = 0; k < 4; k++) {
-        const P = c[k];
-        const A = c[(k + 3) % 4];
-        const B = c[(k + 1) % 4];
-        const rc = 0.006;
-        const la = Math.hypot(A[0] - P[0], A[1] - P[1]);
-        const lb = Math.hypot(B[0] - P[0], B[1] - P[1]);
-        const pa = [P[0] + ((A[0] - P[0]) * rc) / la, P[1] + ((A[1] - P[1]) * rc) / la];
-        const pb = [P[0] + ((B[0] - P[0]) * rc) / lb, P[1] + ((B[1] - P[1]) * rc) / lb];
-        for (let j = 0; j <= 3; j++) {
-          const t = j / 3;
-          out.push([(1 - t) ** 2 * pa[0] + 2 * (1 - t) * t * P[0] + t * t * pb[0], (1 - t) ** 2 * pa[1] + 2 * (1 - t) * t * P[1] + t * t * pb[1]]);
-        }
-      }
-      return out;
-    };
-    const sHoles = [circlePts(0, 0, 0.044, 40, true)];
-    for (let k = 0; k < 10; k++) sHoles.push(cutout(((k + 0.5) / 10) * Math.PI * 2));
-    const spr = extrude(shape(pts, sHoles), 0.006, 0.0005, 1, 4).translate(0, 0, -0.098);
-    grp.add(mesh(spr, M.sprocket, 'RearSprocket'));
+    grp.add(mesh(rearSprocket(), M.sprocket, 'RearSprocket'));
     // sprocket carrier / cush drive (dark cast hub) with six bright nuts
     const cush = latheZ([[0.03, -0.096], [0.06, -0.096], [0.065, -0.09], [0.065, -0.07], [0.05, -0.065], [0.03, -0.065]], 40);
     grp.add(mesh(cush, M.aluDark, 'CushDrive'));
@@ -373,7 +377,10 @@ function axleHead(z, r = 0.0185, hole = 0) {
   return g.translate(FA.x, FA.y, z - 0.002 * Math.sign(z));
 }
 
-export function buildFrontEnd(M) {
+// bottom: the axle clamp and calliper bracket of another bike's fork
+// (yoke: a bike's own upper yoke and fork caps)
+// axle: its ends, when they are neither of the two kinds here
+export function buildFrontEnd(M, { bottom = forkBottom, sunk = false, yoke = null, axle = null } = {}) {
   const grp = new THREE.Group();
   grp.name = 'FrontFork';
   const outer = [];
@@ -394,9 +401,9 @@ export function buildFrontEnd(M) {
     // outer tube with seal holder ring at its base
     const prof = [
       [0.0001, 0], [0.0275, 0], [0.0292, 0.003], [0.0292, 0.021], [0.0282, 0.022], [0.0282, 0.0235], [0.0292, 0.0245], [0.0292, 0.044], [0.0284, 0.045], [0.0284, 0.0465], [0.0288, 0.0475],
-      [0.0282, 0.06], [0.0278, S_FORK_TOP - 0.205], [0.0255, S_FORK_TOP - 0.198], [0.0001, S_FORK_TOP - 0.198],
+      [0.0282, 0.06], [0.0278, S_FORK_TOP - S_OUTER], [0.0255, S_FORK_TOP - S_OUTER + 0.007], [0.0001, S_FORK_TOP - S_OUTER + 0.007],
     ].map(([r, h]) => new THREE.Vector2(r, h));
-    outer.push(align(new THREE.LatheGeometry(prof, 32), 0.205, 0, z));
+    outer.push(align(new THREE.LatheGeometry(prof, 32), S_OUTER, 0, z));
     inner.push(align(cyl(0.0205, 0.0205, 0.2, 28).translate(0, 0.1, 0), 0.08, 0, z));
     // axle bracket (fork foot)
     const footProf = [
@@ -404,25 +411,28 @@ export function buildFrontEnd(M) {
     ].map(([r, h]) => new THREE.Vector2(r, h));
     feet.push(align(new THREE.LatheGeometry(footProf, 40), -0.02, 0, z));
     // forged axle clamp and caliper bracket
-    const fb = forkBottom();
+    const fb = bottom();
     feet.push(s > 0 ? fb.body : mirrorZ(fb.body));
     caps.push(s > 0 ? fb.bolts : mirrorZ(fb.bolts));
     // fork cap: black, with a hex and the preload and damping adjusters
+    if (yoke) continue;
     dark.push(align(new THREE.LatheGeometry([[0.0001, 0], [0.0252, 0], [0.0252, 0.0045], [0.0238, 0.006], [0.0001, 0.006]].map(([r, h]) => new THREE.Vector2(r, h)), 36), S_FORK_TOP, 0, z));
     dark.push(align(cyl(0.0148, 0.0152, 0.007, 6).translate(0, 0.0095, 0), S_FORK_TOP, 0, z));
     caps.push(align(cyl(0.0062, 0.0066, 0.005, 20).translate(0, 0.0152, 0), S_FORK_TOP, 0, z));
   }
   grp.add(mesh(merge(outer), M.forkOuter, 'ForkOuterTubes'));
   grp.add(mesh(merge(inner), M.forkInner, 'ForkStanchions'));
-  grp.add(mesh(merge(feet), M.forkOuter, 'ForkFeet'));
-  grp.add(mesh(merge(caps), M.alu, 'ForkCaps'));
-  grp.add(mesh(merge(dark), M.engineDark, 'ForkCapNuts'));
+  grp.add(mesh(merge(feet), M.forkFeet || M.forkOuter, 'ForkFeet'));
+  grp.add(mesh(merge(caps), M.alu, yoke ? 'ForkFootBolts' : 'ForkCaps'));
+  if (!yoke) grp.add(mesh(merge(dark), M.engineDark, 'ForkCapNuts'));
 
   // axle nut / head
-  grp.add(mesh(merge([
+  // (sunk: an axle that ends inside its clamp, only a thin ring to see)
+  grp.add(mesh(merge(axle ? axle() : sunk ? [axleHead(-0.127, 0.0145, 0.0112), axleHead(0.127, 0.0145, 0.0112)] : [
     axleHead(-0.1335, 0.0165, 0.0095),
     axleHead(0.1335),
   ]), M.alu, 'FrontAxleEnds'));
+  if (sunk) grp.add(mesh(merge([-1, 1].map((s) => cyl(0.0113, 0.0113, 0.002, 6).rotateX(Math.PI / 2).translate(FA.x, FA.y, s * 0.1235))), M.ventDark, 'FrontAxleBore'));
 
   // triple clamps: plates normal to the steering axis
   const clamp = (sAx, thick, mat, name) => {
@@ -442,6 +452,10 @@ export function buildFrontEnd(M) {
     return mesh(g, mat, name);
   };
   grp.add(clamp(S_LOWER_CLAMP, 0.032, M.aluDark, 'LowerTripleClamp'));
+  if (yoke) {
+    yoke(M, grp);
+    return grp;
+  }
   grp.add(clamp(S_UPPER_CLAMP, 0.018, M.yoke, 'UpperTripleClamp'));
   // steering stem nut
   const stem = steerAt(S_UPPER_CLAMP + 0.012);

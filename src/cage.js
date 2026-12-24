@@ -125,7 +125,8 @@ function step(M) {
 // Thin-plate relaxation of a subdivided mesh between its feature lines (the
 // creases and the border, which stay put): takes the ripples of a hand
 // measured cage out of the reflections.
-function relax(M, n, tension = 0) {
+// `hold`: how firmly the measured points (the first `own` of the mesh) are kept.
+function relax(M, n, tension = 0, hold = 0, own = 0) {
   const { p, f, t, c } = M;
   const nb = p.map(() => new Set());
   const cnt = new Map();
@@ -161,7 +162,7 @@ function relax(M, n, tension = 0) {
     const L = lap(P);
     for (const i of fix) L[i] = [0, 0, 0];
     const B = lap(L);
-    P = P.map((q, i) => (fix.has(i) ? q : q.map((v, k) => v - 0.3 * B[i][k] + tension * L[i][k])));
+    P = P.map((q, i) => (fix.has(i) ? q : q.map((v, k) => v - 0.3 * B[i][k] + tension * L[i][k] + (i < own ? hold * (p[i][k] - v) : 0))));
   }
   return { ...M, p: P };
 }
@@ -178,6 +179,7 @@ function relax(M, n, tension = 0) {
 //   thin:   [names] points round which the edge thickness tapers off
 //   relax:  thin-plate iterations between the feature lines (0 = none)
 //   tension: pulls the relaxed surface taut, so that it does not bulge
+//   hold:   0..1, how firmly the relaxed surface is kept on the cage points
 //   out:    a point on the outside, or a direction, to orient the faces
 export function cage(def) {
   const { pts, faces, crease = [], corner = [], levels = 3, interp = true, mirror = null, thick = 0, round = 0.0012, uv = null, free = [], split = 32, fair = 3, fairLine = 1 } = def;
@@ -226,9 +228,9 @@ export function cage(def) {
     let M = { p: P, f, s, c, m, t: new Set([...s].filter(([, v]) => v >= 1.5).map(([k]) => k)) };
     for (let i = 0; i < levels; i++) {
       M = step(M);
-      if (i === 1 && def.relax) M = relax(M, def.relax, def.tension);
+      if (i === 1 && def.relax) M = relax(M, def.relax, def.tension, def.hold, P.length);
       // once more on the finer mesh, for the ripples right beside the folds
-      if (i === 2 && def.relax && levels > 3) M = relax(M, def.relax, def.tension);
+      if (i === 2 && def.relax && levels > 3) M = relax(M, def.relax, def.tension, def.hold, P.length);
       // soft corners: straight edges up to them, then a small radius
       if (i === levels - 2 && softC.size) M.c = new Set([...M.c].filter((v) => !softC.has(v)));
     }
@@ -257,7 +259,8 @@ export function cage(def) {
       for (const j of set) for (let k = 0; k < 3; k++) o[k] += P[j][k] / set.length;
       return o;
     };
-    for (let it = 0; it < fair; it++) {
+    // (with `hold` the relaxation below does this, bound to the points)
+    for (let it = 0; it < (def.hold ? 0 : fair); it++) {
       const L = p.map((q, i) => (nb[i].size ? sub(avg(p, i, [...nb[i]]), q) : [0, 0, 0]));
       const next = p.map((q, i) => {
         if (inner[i]) {
@@ -280,7 +283,7 @@ export function cage(def) {
       });
       for (let i = 0; i < p.length; i++) p[i] = next[i];
     }
-    inner.forEach((v, i) => v && fr.add(i));
+    if (!def.hold) inner.forEach((v, i) => v && fr.add(i));
   }
   let ctrl = p.map((q) => q.slice());
   if (interp) {

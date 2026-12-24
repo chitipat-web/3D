@@ -2,7 +2,11 @@
 // the bars, feet on the pegs, and nothing through the road in a corner.
 import * as THREE from 'three';
 import { Rider } from '../src/rider.js';
-import { solvePose, BODY, BALL, BONES } from '../src/rider-pose.js';
+import { solvePose, BODY, BALL, BONES, TOUCH } from '../src/rider-pose.js';
+import { useLayout } from '../src/layout.js';
+import { isBike } from '../src/bikes.js';
+//   node tools/check-rider.mjs [bike]
+const ON = process.argv.find(isBike) || 'zx6r';
 
 let bad = 0;
 const fail = (m) => {
@@ -42,6 +46,9 @@ rider.group.traverse((o) => {
   if (s) for (let i = 0; i < s.count; i++) if (Math.abs(s.getX(i) + s.getY(i) + s.getZ(i) + s.getW(i) - 1) > 1e-4) { fail(`${o.name}: weights do not add up`); break; }
 });
 
+useLayout(ON);
+const { grip, peg } = TOUCH[ON];
+
 // lowest point of the rider above the road with the bike leaned over
 const lowest = (lean) => {
   const roll = new THREE.Matrix4().makeRotationX(lean);
@@ -78,12 +85,12 @@ for (const [name, s] of Object.entries(poses)) {
   // measured on the bike: grip centres, and the tops of the footpegs
   if (!s.steer) for (const z of [1, -1]) {
     const hand = new THREE.Vector3().setFromMatrixPosition(F[z > 0 ? 'handR' : 'handL']);
-    near(hand.distanceTo(new THREE.Vector3(0.3715, 0.8565, z * 0.257)), 0, 0.02, `${name}: hand ${z > 0 ? 'R' : 'L'} off the grip`);
+    near(hand.distanceTo(new THREE.Vector3(grip.x, grip.y, z * grip.z)), 0, 0.02, `${name}: hand ${z > 0 ? 'R' : 'L'} off the grip`);
   }
-  for (const [n, y] of [['R', 0.4], ['L', 0.38]]) {
+  for (const [n, y] of [['R', peg[1].y - 0.0085], ['L', peg[-1].y - 0.0085]]) {
     if (n === 'L' && s.foot) continue;
     const ball = BALL.clone().applyMatrix4(F['foot' + n]);
-    if (Math.abs(ball.x + 0.31) > 0.04 || ball.y - y < -0.012 || ball.y - y > 0.03) fail(`${name}: foot ${n} off the peg (${ball.toArray().map((v) => v.toFixed(3))})`);
+    if (Math.abs(ball.x - peg[1].x) > 0.042 || ball.y - y < -0.012 || ball.y - y > 0.03) fail(`${name}: foot ${n} off the peg (${ball.toArray().map((v) => v.toFixed(3))})`);
   }
   rider.pose(s);
   const [y, part] = lowest(s.lean || 0);

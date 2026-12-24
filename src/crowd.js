@@ -3,23 +3,24 @@
 // four short loops of that model at steady revs, faded into each other and run
 // faster or slower: by the revs, and by how fast the bike comes or goes.
 import { makeEngineDSP } from './engine-dsp.js';
-import { LIMIT, rpmAt } from './ride-physics.js';
+import { rpmAt } from './ride-physics.js';
+import { BIKES } from './bikes.js';
 
 const { abs, exp, log, max, min, round, sign, sqrt, PI, cos, sin } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
 
-const REVS = [[1700, 0.07], [5200, 1], [8300, 1], [13000, 1]]; // rpm, throttle
+const REVS = [[1700, 0.07], [5200, 1], [8300, 1], [13000, 1]]; // rpm, throttle; the last three with the ZX-6R's limit
 const LOUD = 0.55; // against the engine you sit on, at the same distance
 const VOICES = 3; // the nearest ones are heard
 const HEARD = 160; // m
 
 // One loop without a seam: whole turns of the engine, its end faded into its
 // beginning.
-export function loop(fs, rpm, throttle) {
+export function loop(fs, rpm, throttle, bike = BIKES.zx6r) {
   const turns = round((0.5 * rpm) / 120); // of the four-stroke cycle
   const n = round((turns * 120 * fs) / rpm);
   const real = (turns * 120 * fs) / n;
-  const engine = new (makeEngineDSP())(fs);
+  const engine = new (makeEngineDSP(bike.sound))(fs);
   engine.set({ rpm: real, throttle, spark: 1, fuel: 1, starter: 0, speed: 0, open: 0 });
   const warm = round(0.28 * fs);
   const fade = round(0.07 * fs);
@@ -34,50 +35,54 @@ export function loop(fs, rpm, throttle) {
   return { rpm: real, data: out };
 }
 
-const made = new Map(); // sample rate -> loops
-export async function loops(fs, wait = () => {}) {
-  if (!made.has(fs)) {
+const made = new Map(); // sample rate and bike -> loops
+export async function loops(fs, wait = () => {}, bike = BIKES.zx6r) {
+  const key = `${fs} ${bike.id}`;
+  if (!made.has(key)) {
     const list = [];
     for (const [rpm, thr] of REVS) {
       await wait();
-      list.push(loop(fs, rpm, thr));
+      list.push(loop(fs, thr < 1 ? rpm : (rpm * bike.limit) / 16000, thr, bike));
     }
-    made.set(fs, list);
+    made.set(key, list);
   }
-  return made.get(fs);
+  return made.get(key);
 }
 
 // The revs of a bike of which only speed and throttle are known: it changes
 // gear as the riding model does.
 export class Revs {
-  constructor() {
+  constructor(bike = BIKES.zx6r) {
+    this.bike = bike;
     this.gear = 1;
     this.pace = 0;
-    this.rpm = 1300;
+    this.rpm = bike.idle;
     this.cut = 0;
     this.since = 9;
   }
   update({ v, thr, brk, flags }, dt) {
+    const { bike } = this;
+    const { up, down, guard, idle, limit } = bike;
     this.pace += (thr - this.pace) * min(1, (thr > this.pace ? 3 : 0.12) * dt);
     this.since += dt;
     this.cut = max(0, this.cut - dt);
     if (this.since > 0.35) {
-      const now = rpmAt(v, this.gear);
-      const d = this.gear < 6 && now > 5600 + 9700 * max(thr, this.pace * 0.9) ? 1 : this.gear > 1 && now < 3000 + 4600 * this.pace + (brk > 0.1 ? 1600 : 0) && rpmAt(v, this.gear - 1) < 13500 ? -1 : 0;
+      const now = rpmAt(v, this.gear, bike);
+      const d = this.gear < 6 && now > up[0] + up[1] * max(thr, this.pace * 0.9) ? 1 : this.gear > 1 && now < down[0] + down[1] * this.pace + (brk > 0.1 ? 1600 : 0) && rpmAt(v, this.gear - 1, bike) < guard ? -1 : 0;
       if (d) {
         this.gear += d;
         this.since = 0;
         this.cut = 0.07;
       }
     }
-    const want = flags & 16 ? 1300 + thr * 9000 : max(rpmAt(v, this.gear), this.gear === 1 ? 1300 + 7500 * thr : 1300);
-    this.rpm += (min(want, LIMIT) - this.rpm) * min(1, 24 * dt);
+    const want = flags & 16 ? idle + thr * 9000 : max(rpmAt(v, this.gear, bike), this.gear === 1 ? idle + 7500 * thr : idle);
+    this.rpm += (min(want, limit) - this.rpm) * min(1, 24 * dt);
     return this.rpm;
   }
 }
 
 class Voice {
-  constructor(ctx, out, buffers, k) {
+  constructor(ctx, out, k) {
     const gain = (v = 0) => {
       const g = ctx.createGain();
       g.gain.value = v;
@@ -97,35 +102,51 @@ class Voice {
     this.tone.connect(this.r).connect(ears, 0, 1);
     ears.connect(out);
     this.ears = ears;
+    this.parts = [];
+    Object.assign(this, { ctx, k });
+  }
+  // the loops of the bike it plays now
+  take(buffers) {
+    if (this.buffers === buffers) return;
+    this.buffers = buffers;
+    this.hush();
     this.parts = buffers.map(({ rpm, buffer }) => {
-      const s = ctx.createBufferSource();
+      const s = this.ctx.createBufferSource();
       s.buffer = buffer;
       s.loop = true;
-      const g = gain();
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
       s.connect(g).connect(this.sum);
-      s.start(0, (k * 0.17) % buffer.duration);
+      s.start(0, (this.k * 0.17) % buffer.duration);
       return { rpm, s, g };
     });
   }
+  hush() {
+    for (const { s, g } of this.parts) {
+      s.stop();
+      g.disconnect();
+    }
+  }
   stop() {
-    for (const { s } of this.parts) s.stop();
+    this.hush();
     this.ears.disconnect();
   }
 }
 
 export class Crowd {
-  // aim(knob, value, seconds): turns a knob; out: where the sound goes
-  constructor(ctx, out, list, aim) {
+  // aim(knob, value, seconds): turns a knob; out: where the sound goes; kinds:
+  // the loops of each kind of bike
+  constructor(ctx, out, kinds, aim) {
     this.aim = aim;
-    const buffers = list.map(({ rpm, data }) => {
+    this.buffers = new Map([...kinds].map(([id, list]) => [id, list.map(({ rpm, data }) => {
       const buffer = ctx.createBuffer(1, data.length, ctx.sampleRate);
       buffer.copyToChannel(data, 0);
       return { rpm, buffer };
-    });
-    this.voices = Array.from({ length: VOICES }, (_, k) => new Voice(ctx, out, buffers, k));
+    })]));
+    this.voices = Array.from({ length: VOICES }, (_, k) => new Voice(ctx, out, k));
   }
 
-  // bikes: [{ id, d, pan, rpm, load, shift, cut, behind }]: metres away, side
+  // bikes: [{ id, bike: which kind, d, pan, rpm, load, shift, cut, behind }]: metres away, side
   // -1 .. 1, how much higher it sounds from coming near, whether it is
   // changing gear, and whether one hears its tail (1) or its nose (0)
   hear(bikes, helmet = false) {
@@ -140,6 +161,7 @@ export class Crowd {
       const v = this.voices.find((q) => q.id === b.id) || this.voices.find((q) => q.id === null);
       if (!v) continue;
       v.id = b.id;
+      v.take(this.buffers.get(b.bike) || this.buffers.values().next().value);
       const rpm = max(700, b.rpm);
       // between which two loops
       let i = 0;

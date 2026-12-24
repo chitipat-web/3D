@@ -1,7 +1,7 @@
 // How the rider sits: joint positions and bone frames in the bike's own
 // coordinates, solved from the contact points (grips, pegs, seat, ground).
 import * as THREE from 'three';
-import { SD, steerAt } from './layout.js';
+import { BIKE, SD, steerAt } from './layout.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const { lerp, clamp, smoothstep, degToRad: rad } = THREE.MathUtils;
@@ -13,12 +13,25 @@ export const BONES = ['pelvis', 'spine', 'chest', 'head', 'armR', 'foreR', 'hand
 const KNEE_ROOM = 0.105;
 export const BALL = v3(0.122, -0.092, 0); // sole under the ball of the foot, from the ankle
 
-// contact points measured on the model
-const GRIP = v3(0.3715, 0.8565, 0.257);
+// Contact points measured on the models: middle of the right grip, tops of the
+// pegs, height of the seat along the bike, and how much further back than on the
+// ZX-6R one sits because of the tank.
+export const TOUCH = {
+  zx6r: {
+    grip: v3(0.3715, 0.8565, 0.257), peg: { 1: v3(-0.308, 0.4085, 0.212), '-1': v3(-0.299, 0.3885, -0.212) }, back: 0,
+    seat: [[-0.52, 0.9], [-0.45, 0.87], [-0.4, 0.851], [-0.35, 0.839], [-0.3, 0.829], [-0.25, 0.826]],
+  },
+  r6: {
+    grip: v3(0.3655, 0.8595, 0.257), peg: { 1: v3(-0.322, 0.4165, 0.212), '-1': v3(-0.322, 0.4165, -0.212) }, back: 0.018,
+    seat: [[-0.52, 0.879], [-0.45, 0.855], [-0.4, 0.842], [-0.35, 0.834], [-0.3, 0.83], [-0.25, 0.826]],
+  },
+  cbr600rr: {
+    grip: v3(0.3535, 0.867, 0.257), peg: { 1: v3(-0.296, 0.389, 0.212), '-1': v3(-0.296, 0.389, -0.212) }, back: 0.014,
+    seat: [[-0.52, 0.872], [-0.45, 0.855], [-0.4, 0.842], [-0.35, 0.833], [-0.3, 0.827], [-0.25, 0.825]],
+  },
+};
 const GRIP_AXIS = v3(-0.305, -0.303, 0.903).normalize();
-const PEG = { 1: v3(-0.308, 0.4085, 0.212), '-1': v3(-0.299, 0.3885, -0.212) };
-const SEAT = [[-0.52, 0.9], [-0.45, 0.87], [-0.4, 0.851], [-0.35, 0.839], [-0.3, 0.829], [-0.25, 0.826]];
-function seatHeight(x) {
+function seatHeight(SEAT, x) {
   for (let i = 1; i < SEAT.length; i++) if (x <= SEAT[i][0]) {
     const [a, b] = [SEAT[i - 1], SEAT[i]];
     return lerp(a[1], b[1], clamp((x - a[0]) / (b[0] - a[0]), 0, 1));
@@ -45,16 +58,17 @@ function bend(a, b, l1, l2, pole) {
 }
 
 // s: { tuck 0..1, hang -1..1 (+ to the right), brake 0..1, foot 0..1 (left
-// foot on the ground), steer, headYaw, headRoll, headPitch }
-export function solvePose(s) {
+// foot on the ground), steer, headYaw, headRoll, headPitch }; on: which bike
+export function solvePose(s, on = BIKE) {
   const { tuck = 0.4, hang = 0, brake = 0, foot = 0, steer = 0, headYaw = 0, headRoll = 0, headPitch = 0, breathe = 0, lean = 0 } = s;
   const aside = Math.abs(hang);
   const J = {};
   const F = {};
+  const { grip, peg, seat, back: further } = TOUCH[on];
 
   // --- pelvis and spine
-  const px = lerp(-0.35, -0.42, tuck) + 0.02 * brake - 0.015 * aside;
-  const P = (J.pelvis = v3(px, seatHeight(px) + 0.088 - 0.022 * aside, 0.165 * hang - 0.045 * foot));
+  const px = lerp(-0.35, -0.42, tuck) + 0.02 * brake - 0.015 * aside - further;
+  const P = (J.pelvis = v3(px, seatHeight(seat, px) + 0.088 - 0.022 * aside, 0.165 * hang - 0.045 * foot));
   const zp = v3(-0.26 * hang, -0.16 * hang + 0.07 * foot, 1).normalize();
   const zc = v3(-0.12 * hang, -0.2 * hang, 1).normalize();
   const pitch = rad(lerp(41, 18.5, tuck) + 7 * brake * (1 - 0.5 * tuck) - 3 * aside);
@@ -67,7 +81,7 @@ export function solvePose(s) {
   const head0 = steerAt(0);
   const hands = {};
   for (const side of [1, -1]) {
-    const g = v3(GRIP.x, GRIP.y, GRIP.z * side).sub(head0).applyQuaternion(turn).add(head0);
+    const g = v3(grip.x, grip.y, grip.z * side).sub(head0).applyQuaternion(turn).add(head0);
     const ax = v3(GRIP_AXIS.x, GRIP_AXIS.y, GRIP_AXIS.z * side).applyQuaternion(turn); // outwards
     hands[side] = { g, ax };
   }
@@ -131,7 +145,7 @@ export function solvePose(s) {
     const toe = v3(Math.cos(tip) * Math.cos(yaw), Math.sin(tip), -Math.sin(yaw) * Math.cos(tip));
     const fz = v3(Math.sin(yaw), 0, Math.cos(yaw)).addScaledVector(v3(0, 1, 0), -side * 0.16 * inner);
     const k = down * down * (3 - 2 * down);
-    const ball = PEG[side].clone().lerp(v3(-0.205, 0.012, side * 0.335), k);
+    const ball = peg[side].clone().lerp(v3(-0.205, 0.012, side * 0.335), k);
     ball.z += side * 0.07 * Math.sin(Math.PI * k);
     ball.y += 0.03 * Math.sin(Math.PI * k);
     const R = frame(ball, toe, fz);

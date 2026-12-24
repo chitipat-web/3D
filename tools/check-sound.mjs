@@ -1,12 +1,15 @@
 // Checks the engine sound without a browser: loudness and pitch over the rev
 // range, stock and aftermarket exhaust, other sample rates, start and stop,
 // rev limiter, computing time.
-//   node tools/check-sound.mjs [out.wav]   also writes a listening sample
+//   node tools/check-sound.mjs [bike] [out.wav]   also writes a listening sample
 import fs from 'node:fs';
 import { makeEngineDSP } from '../src/engine-dsp.js';
-import { RevModel, IDLE_RPM, REDLINE_RPM } from '../src/engine-rev.js';
+import { RevModel } from '../src/engine-rev.js';
+import { bikeOf, isBike } from '../src/bikes.js';
 
-const EngineDSP = makeEngineDSP();
+const BIKE = bikeOf(process.argv.find(isBike));
+const { idle: IDLE_RPM, limit: REDLINE_RPM } = BIKE;
+const EngineDSP = makeEngineDSP(BIKE.sound);
 let bad = 0;
 const ok = (good, m) => {
   if (!good) bad++;
@@ -43,7 +46,7 @@ function steady(rpm, throttle, open, fs = 48000) {
 }
 
 // four cylinders in turn: two bangs a revolution must lead over uneven ones
-const WORK = [[1300, 0], [4000, 0.2], [6750, 1], [9300, 1], [11500, 1], [13500, 1], [15500, 1]];
+const WORK = [[1300, 0], [4000, 0.2], [6750, 1], [9300, 1], [11500, 1], [13500, 1], [REDLINE_RPM - 500, 1]];
 const level = [[], []];
 let load = 0;
 for (const open of [0, 1]) {
@@ -69,7 +72,7 @@ const HAND = [[4.6, 4.8, 0.7], [5.9, 6.1, 0.7], [7.1, 7.45, 0.7], [9, 10.9, 1]];
 function garage(open) {
   const FR = 800;
   const e = new EngineDSP(48000);
-  const revs = new RevModel();
+  const revs = new RevModel(BIKE);
   const log = [];
   const mix = new Float32Array(17 * 48000);
   let good = true;
@@ -91,12 +94,13 @@ const runs = [garage(0), garage(1)];
 const g = runs[0];
 ok(runs.every((r) => r.good), 'start, blips, limiter and stop without a glitch');
 ok(Math.abs(g.at(4.4) - IDLE_RPM) < 90, `settles at ${g.at(4.4).toFixed(0)} rpm after the start`);
-ok(Math.max(...g.log) > 15500 && Math.max(...g.log) < REDLINE_RPM + 100, `limiter holds ${Math.max(...g.log).toFixed(0)} rpm`);
+ok(Math.max(...g.log) > REDLINE_RPM - 500 && Math.max(...g.log) < REDLINE_RPM + 100, `limiter holds ${Math.max(...g.log).toFixed(0)} rpm`);
 ok(g.log.findIndex((v) => v > 15000) / 60 - 9 < 0.9, `free revs to 15000 in ${(g.log.findIndex((v) => v > 15000) / 60 - 9).toFixed(2)} s`);
 ok(Math.abs(g.at(14.5) - IDLE_RPM) < 90, 'back to idle after the limiter');
 ok(g.at(16.9) === 0 && rms(g.mix.slice(-4800)) < 1e-3, 'silent after switching off');
 
-if (process.argv[2]) {
+const WAV = process.argv.find((a) => a.endsWith('.wav'));
+if (WAV) {
   const n = runs.reduce((a, r) => a + r.mix.length, 0);
   const b = Buffer.alloc(44 + n * 2);
   b.write('RIFF', 0);
@@ -113,7 +117,7 @@ if (process.argv[2]) {
   b.writeUInt32LE(n * 2, 40);
   let i = 44;
   for (const r of runs) for (const v of r.mix) i = b.writeInt16LE(Math.round(v * 32767), i);
-  fs.writeFileSync(process.argv[2], b);
+  fs.writeFileSync(WAV, b);
 }
 console.log(bad ? `${bad} problem(s)` : 'sound OK');
 process.exit(bad ? 1 : 0);

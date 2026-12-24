@@ -1,10 +1,12 @@
-// Sanity-check every mesh of the model: NaN/Inf positions or normals,
-// zero-length normals and degenerate triangles.  node tools/check-geometry.mjs
-import { buildZX6R } from '../src/zx6r.js';
+// Sanity-check every mesh of the bikes: NaN/Inf positions or normals and
+// zero-length normals. The light on one of those is no number, and the glow
+// spreads that over the whole picture.  node tools/check-geometry.mjs [bike]
+import { BIKES } from '../src/bikes.js';
+import { useLayout } from '../src/layout.js';
+import { buildBike } from '../src/models.js';
 
-const bike = buildZX6R({ livery: 'krt' });
 let bad = 0;
-bike.traverse((o) => {
+const check = (id) => (o) => {
   if (!o.isMesh) return;
   const g = o.geometry;
   const p = g.attributes.position;
@@ -24,7 +26,12 @@ bike.traverse((o) => {
   }
   if (nanP || nanN || zeroN) {
     bad++;
-    console.log(`${o.name.padEnd(22)} verts ${p.count}  NaN pos ${nanP}  NaN normal ${nanN}  zero normal ${zeroN}`);
+    console.log(`${id} ${o.name.padEnd(22)} verts ${p.count}  NaN pos ${nanP}  NaN normal ${nanN}  zero normal ${zeroN}`);
   }
-});
+};
+for (const id of process.argv[2] ? [process.argv[2]] : Object.keys(BIKES)) {
+  useLayout(id);
+  buildBike(id).traverse(check(id));
+}
 console.log(bad ? `${bad} meshes with problems` : 'all meshes OK');
+process.exit(bad ? 1 : 0);

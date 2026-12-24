@@ -13,6 +13,8 @@
 import * as THREE from 'three';
 
 const amount = { value: 0 }; // 1: all of it shows, 0: none
+const MOST = 100; // the brightest a glint may be: brighter ones flood the picture with their glow
+const most = { value: MOST };
 const known = new WeakMap(); // materials that show it -> do they have nothing else of their own?
 const WIDE = 1024; // corners in one row of the picture
 
@@ -26,8 +28,9 @@ export function nookish(m) {
   m.onBeforeCompile = function (sh, renderer) {
     before.call(this, sh, renderer);
     sh.uniforms.uNook = amount;
+    sh.uniforms.uMost = most;
     sh.vertexShader = `attribute vec4 nook;\nvarying vec4 vNook;\n${sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvNook = vec4( normalMatrix * nook.xyz, nook.w ) * 2.0;')}`;
-    sh.fragmentShader = `uniform float uNook;\nvarying vec4 vNook;\nvec3 nookBounce( float open, vec3 c ) { return max( vec3( open ), ( ( open * ( 2.0404 * c - 0.3324 ) + ( 0.6417 - 4.7951 * c ) ) * open + ( 2.7552 * c + 0.6903 ) ) * open ); }\n${sh.fragmentShader.replace('#include <aomap_fragment>', `
+    sh.fragmentShader = `uniform float uNook, uMost;\nvarying vec4 vNook;\nvec3 nookBounce( float open, vec3 c ) { return max( vec3( open ), ( ( open * ( 2.0404 * c - 0.3324 ) + ( 0.6417 - 4.7951 * c ) ) * open + ( 2.7552 * c + 0.6903 ) ) * open ); }\n${sh.fragmentShader.replace('#include <aomap_fragment>', `
       {
         vec3 away = reflect( - normalize( vViewPosition ), normal );
         float dim = 0.86 * uNook * clamp( vNook.w + 0.667 * dot( vNook.xyz, normal ), 0.0, 1.0 );
@@ -41,7 +44,7 @@ export function nookish(m) {
         clearcoatSpecularIndirect *= 1.0 - lost;
         #endif
       }
-      #include <aomap_fragment>`)}`;
+      #include <aomap_fragment>`).replace('#include <opaque_fragment>', 'outgoingLight = min( outgoingLight, vec3( uMost ) );\n#include <opaque_fragment>')}`;
   };
   m.customProgramCacheKey = () => `nook ${key}`;
   return m;
@@ -50,6 +53,7 @@ export const isNookish = (m) => known.has(m);
 // has a material no program of its own besides the shade?
 export const onlyNookish = (m) => known.get(m) === true;
 export const showNooks = (v) => { amount.value = v; };
+export const limitGlints = (v = MOST) => { most.value = v; };
 
 const seen = (o, root) => {
   for (let q = o; q; q = q.parent) {

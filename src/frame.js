@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { buildCastings } from './castings.js';
 import { DEG, kf, sweep, rrect, shape, extrude, rbox, cyl, rod, tube, place, merge, loft, mirrorZ, flipGeometry } from './geom.js';
-import { RA, PIVOT, SPROCKET_F, CHAIN_Z, steerAt, S_LOWER_CLAMP, S_UPPER_CLAMP } from './layout.js';
+import { RA, PIVOT, SPROCKET_F, CHAIN_Z, CHAIN_RF, CHAIN_RR, TEETH, steerAt, S_LOWER_CLAMP, S_UPPER_CLAMP } from './layout.js';
 import { mesh } from './chassis.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -334,9 +334,6 @@ function tangentRuns(c1, r1, c2, r2) {
   return { upper: [p(c1, r1, up), p(c2, r2, up)], lower: [p(c1, r1, dn), p(c2, r2, dn)], up, dn };
 }
 
-// pitch radii, 525 chain: 15T and 43T
-const CHAIN_RF = 0.0382;
-export const CHAIN_RR = 0.1087;
 
 // Links of the chain, moved `shift` links along its path (the upper run goes
 // forward). Inner and outer links alternate, so the pattern repeats every two.
@@ -453,8 +450,8 @@ export function buildChain(M) {
   const { plates, rollers } = chainLinks(0, true);
   grp.add(mesh(plates, M.chain, 'ChainPlates'));
   grp.add(mesh(rollers, M.chainPin, 'ChainRollers'));
-  // front sprocket (15T)
-  const teeth = 15;
+  // front sprocket
+  const teeth = TEETH[0];
   const sp = [];
   for (let i = 0; i < teeth; i++) {
     const a0 = (i / teeth) * Math.PI * 2;
@@ -606,4 +603,4 @@ export function buildFootControls(M) {
   return grp;
 }
 
-export { beam, plate };
+export { beam, plate, sectionArm };

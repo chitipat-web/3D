@@ -275,7 +275,7 @@ export function createMaterials() {
     chain: std({ color: '#7f7b77', roughness: 0.42, metalness: 0.9 }),
     chainPin: std({ color: '#45474b', roughness: 0.5, metalness: 0.8 }),
     sprocket: std({ color: '#a29e9a', roughness: 0.36, metalness: 1 }),
-    exhaust: phys({ color: '#181513', roughness: 0.28, metalness: 0.65, clearcoat: 0.6 }),
+    exhaust: phys({ color: '#181513', roughness: 0.28, metalness: 0.65, clearcoat: 0.6, clearcoatRoughness: 0.08 }),
     exhaustTip: std({ color: '#d3cfcb', roughness: 0.14, metalness: 1, side: THREE.DoubleSide }),
     // (v19: warmer, so the canister reads neutral light grey like the side
     // photo instead of picking up the studio's blue)
@@ -311,7 +311,7 @@ export function createMaterials() {
     controlBlack: std({ color: '#2f2c2b', roughness: 0.46, metalness: 0.25 }),
     yoke: std({ color: '#3a3736', roughness: 0.42, metalness: 0.6 }),
     lampFacets: std({ color: '#e9edf2', roughness: 0.08, metalness: 1, emissive: '#dfe9ff', emissiveIntensity: 0.08, side: THREE.DoubleSide }),
-    lampBezel: phys({ color: '#121112', roughness: 0.4, metalness: 0, clearcoat: 0.5, side: THREE.DoubleSide }),
+    lampBezel: phys({ color: '#121112', roughness: 0.4, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.04, side: THREE.DoubleSide }),
     screenEdge: std({ color: '#6f8088', roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.7 }),
     led: std({ color: '#ffffff', emissive: '#e9f3ff', emissiveIntensity: 2.4, roughness: 0.3 }),
     ledRed: std({ color: '#ff2a2a', emissive: '#ff1010', emissiveIntensity: 1.6, roughness: 0.4 }),
@@ -361,7 +361,7 @@ function turned(m) {
 // The directional key light only shades and casts shadows: the paint mirrors
 // the soft boxes of the studio, not a bare lamp. Faces that lean down see the
 // bike's own dark underside as much as the white floor.
-function paintShader(m) {
+export function paintShader(m) {
   const back = typeof globalThis !== 'undefined' && globalThis.__backDebug ? 'vec3( 1.0, 0.0, 1.0 )' : 'vec3( 0.012 )';
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader

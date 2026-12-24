@@ -1,28 +1,25 @@
-// Checks the accessories: clean geometry, the stock bike comes back exactly
-// when they are taken off, they touch the bike, and nothing scrapes the road
-// in a corner.  node tools/check-accessories.mjs
+// Checks the accessories of each bike: clean geometry, the stock bike comes
+// back exactly when they are taken off, they touch the bike, and nothing
+// scrapes the road in a corner.  node tools/check-accessories.mjs [bike]
 import * as THREE from 'three';
-import { buildZX6R } from '../src/zx6r.js';
-import { Kit, ITEMS, SETS } from '../src/accessories.js';
+import { buildBike, paintFor } from '../src/models.js';
+import { useLayout } from '../src/layout.js';
+import { BIKE_IDS, isBike } from '../src/bikes.js';
+import { Kit, SETS, itemsFor } from '../src/accessories.js';
 
 let bad = 0;
 const fail = (m) => {
   bad++;
   console.log('FAIL', m);
 };
-const bike = buildZX6R({ livery: 'krt' });
-bike.updateMatrixWorld(true);
-const state = () => {
+const state = (bike) => {
   const out = [];
   bike.traverse((o) => {
     if (o.isMesh && !o.userData.kit) out.push([o.name, o.visible, o.material.color?.getHexString(), o.material.metalness, o.material.roughness].join());
   });
   return out.join('\n');
 };
-const stock = state();
 
-const added = [];
-const kit = new Kit(bike, { onAdd: (m) => { m.userData.kit = true; added.push(m); } });
 const [a, b, c, n, q] = Array.from({ length: 5 }, () => new THREE.Vector3());
 let triangles = 0;
 // Pieces of a mesh that show their back: bolts and caps turned inside out look
@@ -61,73 +58,91 @@ function insideOut(g, p, ix) {
 }
 // parts that ride mode or the page adds: they need a wheel cut in two, or a canvas
 const PAGE_ONLY = new Set(['Spokes', 'RimTapeText', 'NissinLogo']);
+// what only puts on other colours
+const COLOURED = new Set(['chain']);
 const points = (m) => {
   const p = m.geometry.attributes.position;
   return Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
 };
-for (const item of ITEMS) {
-  added.length = 0;
-  const t0 = performance.now();
-  kit.set([item.id]);
-  const ms = performance.now() - t0;
+for (const kind of BIKE_IDS.filter((id) => !isBike(process.argv[2]) || id === process.argv[2])) {
+  useLayout(kind);
+  const ITEMS = itemsFor(kind);
+  console.log(`--- ${kind}`);
+  triangles = 0;
+  const bike = buildBike(kind, paintFor(kind));
   bike.updateMatrixWorld(true);
-  if (ms > 700) fail(`${item.id}: takes ${ms.toFixed(0)} ms to build`);
-  for (const h of item.hide) {
-    const m = bike.getObjectByName(h);
-    if (!m && !PAGE_ONLY.has(h)) fail(`${item.id}: no stock part ${h}`);
-    if (m && m.visible && h !== 'Rim') fail(`${item.id}: stock part ${h} still shows`);
-  }
-  let low = 90;
-  for (const m of added) {
-    const g = m.geometry;
-    const p = g.attributes.position;
-    const ix = g.index?.array || Uint32Array.from({ length: p.count }, (_, i) => i);
-    triangles += ix.length / 3;
-    if (!ix.length) fail(`${m.name}: empty`);
-    for (const [k, at] of Object.entries(g.attributes)) if (!at.array.every(Number.isFinite)) fail(`${m.name}: bad number in ${k}`);
-    let wrong = 0;
-    for (let i = 0; i < ix.length; i += 3) {
-      a.fromBufferAttribute(p, ix[i]);
-      b.fromBufferAttribute(p, ix[i + 1]).sub(a);
-      c.fromBufferAttribute(p, ix[i + 2]).sub(a);
-      b.cross(c);
-      if (b.lengthSq() < 1e-18) continue;
-      n.set(0, 0, 0);
-      for (let k = 0; k < 3; k++) n.add(q.fromBufferAttribute(g.attributes.normal, ix[i + k]));
-      if (b.normalize().dot(n.normalize()) < -0.3) wrong++;
+  const stock = state(bike);
+  const added = [];
+  const kit = new Kit(bike, { onAdd: (m) => { m.userData.kit = true; added.push(m); } });
+  for (const item of ITEMS) {
+    added.length = 0;
+    const t0 = performance.now();
+    kit.set([item.id]);
+    const ms = performance.now() - t0;
+    bike.updateMatrixWorld(true);
+    if (ms > 700) fail(`${item.id}: takes ${ms.toFixed(0)} ms to build`);
+    for (const h of item.hide) {
+      const m = bike.getObjectByName(h);
+      if (!m && !PAGE_ONLY.has(h)) fail(`${item.id}: no stock part ${h}`);
+      if (m && m.visible && h !== 'Rim') fail(`${item.id}: stock part ${h} still shows`);
     }
-    if (wrong > (ix.length / 3) * 0.03) fail(`${m.name}: ${wrong} of ${ix.length / 3} triangles face inwards`);
-    // (the lining of an exhaust's end does face inwards)
-    const inside = m.material.side === THREE.DoubleSide ? 0 : insideOut(g, p, ix) - /^(SlipOn|RaceCan)Steel$/.test(m.name);
-    if (inside > 0) fail(`${m.name}: ${inside} pieces are inside out`);
-    // the lean at which a point would touch the road, turning about the edge of the tyres
-    for (const v of points(m)) {
-      if (v.y < -0.001) fail(`${m.name}: below the road`);
-      const z = Math.abs(v.z) - 0.03;
-      if (z > 0 && !m.userData.park) low = Math.min(low, THREE.MathUtils.radToDeg(Math.atan2(v.y, z)));
+    // all that is made has to find its place on the bike
+    const made = item.make(bike.userData.materials, kit.A, (name) => bike.getObjectByName(name));
+    if (made.some(([, , g]) => !g) || made.length !== added.length) fail(`${item.id}: a piece is missing`);
+    if (!made.length && !item.hide.length && !item.wear && !COLOURED.has(item.id)) fail(`${item.id}: nothing changes`);
+    let low = 90;
+    for (const m of added) {
+      const g = m.geometry;
+      const p = g.attributes.position;
+      const ix = g.index?.array || Uint32Array.from({ length: p.count }, (_, i) => i);
+      triangles += ix.length / 3;
+      if (!ix.length) fail(`${m.name}: empty`);
+      for (const [k, at] of Object.entries(g.attributes)) if (!at.array.every(Number.isFinite)) fail(`${m.name}: bad number in ${k}`);
+      let wrong = 0;
+      for (let i = 0; i < ix.length; i += 3) {
+        a.fromBufferAttribute(p, ix[i]);
+        b.fromBufferAttribute(p, ix[i + 1]).sub(a);
+        c.fromBufferAttribute(p, ix[i + 2]).sub(a);
+        b.cross(c);
+        if (b.lengthSq() < 1e-18) continue;
+        n.set(0, 0, 0);
+        for (let k = 0; k < 3; k++) n.add(q.fromBufferAttribute(g.attributes.normal, ix[i + k]));
+        if (b.normalize().dot(n.normalize()) < -0.3) wrong++;
+      }
+      if (wrong > (ix.length / 3) * 0.03) fail(`${m.name}: ${wrong} of ${ix.length / 3} triangles face inwards`);
+      // (the lining of an exhaust's end does face inwards)
+      const inside = m.material.side === THREE.DoubleSide ? 0 : insideOut(g, p, ix) - /^(SlipOn|RaceCan)Steel$/.test(m.name);
+      if (inside > 0) fail(`${m.name}: ${inside} pieces are inside out`);
+      // the lean at which a point would touch the road, turning about the edge of the tyres
+      for (const v of points(m)) {
+        if (v.y < -0.001) fail(`${m.name}: below the road`);
+        const z = Math.abs(v.z) - 0.03;
+        if (z > 0 && !m.userData.park) low = Math.min(low, THREE.MathUtils.radToDeg(Math.atan2(v.y, z)));
+      }
     }
+    // what stays in the garage comes off for a ride, and goes back on
+    const parked = added.filter((m) => m.userData.park);
+    kit.park(false);
+    if (parked.some((m) => m.visible)) fail(`${item.id}: still there in ride mode`);
+    kit.park(true);
+    if (parked.some((m) => !m.visible) || (item.park && !parked.length)) fail(`${item.id}: not there in the garage`);
+    if (low < 52) fail(`${item.id}: touches the road at ${low.toFixed(1)} degrees of lean`);
+    console.log(`${item.id.padEnd(9)} ${String(added.length).padStart(2)} meshes  ${ms.toFixed(0).padStart(4)} ms  clears a lean of ${low.toFixed(0)}`);
+    kit.set([]);
+    if (state(bike) !== stock) fail(`${item.id}: the stock bike is not the same afterwards`);
   }
-  // what stays in the garage comes off for a ride, and goes back on
-  const parked = added.filter((m) => m.userData.park);
-  kit.park(false);
-  if (parked.some((m) => m.visible)) fail(`${item.id}: still there in ride mode`);
-  kit.park(true);
-  if (parked.some((m) => !m.visible) || (item.park && !parked.length)) fail(`${item.id}: not there in the garage`);
-  if (low < 52) fail(`${item.id}: touches the road at ${low.toFixed(1)} degrees of lean`);
-  console.log(`${item.id.padEnd(9)} ${String(added.length).padStart(2)} meshes  ${ms.toFixed(0).padStart(4)} ms  clears a lean of ${low.toFixed(0)}`);
-  kit.set([]);
-  if (state() !== stock) fail(`${item.id}: the stock bike is not the same afterwards`);
+  for (const [id, s] of Object.entries(SETS)) {
+    kit.set(s.on, { color: s.color, wheel: s.wheel });
+    const has = s.on.filter((q) => ITEMS.some((o) => o.id === q)).length;
+    if (kit.on.size !== has || (kind === 'zx6r' && has < s.on.length)) fail(`set ${id}: ${kit.on.size} parts of ${s.on.length}`);
+    kit.steer(0.4);
+    kit.steer(0);
+  }
+  kit.set([], { wheel: 'stock' });
+  if (state(bike) !== stock) fail('the stock bike is not the same after the sets');
+  kit.set(['no-such-part', 'tail'], { color: 'no-such-colour' });
+  if (kit.on.has('no-such-part')) fail('an unknown part is accepted');
+  console.log(`${ITEMS.length} accessories, ${triangles.toFixed(0)} triangles`);
 }
-for (const [id, s] of Object.entries(SETS)) {
-  kit.set(s.on, { color: s.color, wheel: s.wheel });
-  if (kit.on.size !== s.on.length) fail(`set ${id}: ${kit.on.size} parts of ${s.on.length}`);
-  kit.steer(0.4);
-  kit.steer(0);
-}
-kit.set([], { wheel: 'stock' });
-if (state() !== stock) fail('the stock bike is not the same after the sets');
-kit.set(['no-such-part', 'tail'], { color: 'no-such-colour' });
-if (kit.on.has('no-such-part')) fail('an unknown part is accepted');
-console.log(`${ITEMS.length} accessories, ${triangles.toFixed(0)} triangles`);
 console.log(bad ? `${bad} problems` : 'accessories OK');
 process.exit(bad ? 1 : 0);

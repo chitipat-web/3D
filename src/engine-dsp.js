@@ -1,11 +1,15 @@
-// Physical model of the ZX-6R engine as a sound source, computed sample by
+// Physical model of a four-cylinder engine as a sound source, computed sample by
 // sample: gas pressure in the four cylinders over the crank angle, flow past
 // the valves, pressure waves running back and forth in the exhaust and intake,
 // and the noise of the moving parts. No recordings.
 //
 // Everything lives inside one function without outside references, because its
 // source text is also what the audio thread runs (see engine-sound.js).
-export function makeEngineDSP() {
+//
+// k: what is different from the ZX-6R's, see `sound` in bikes.js: stroke in
+// metres, compression, and the lengths of the intake trumpets, the pipe to the
+// silencer, the silencer's first chamber and its end.
+export function makeEngineDSP(k = {}) {
   const RAD = Math.PI / 180;
   const GAMMA = 1.35;
   const RGAS = 287;
@@ -14,12 +18,14 @@ export function makeEngineDSP() {
   const RHO0 = PA / (RGAS * T0);
   const C0 = 350;
 
-  // 636 cc: bore 67 mm, stroke 45.1 mm, compression 12.9
+  // 636 cc: bore 67 mm, stroke 45.1 mm, compression 12.9; the 599 cc engines
+  // have the same bore
   const BORE = 0.067;
-  const CRANK = 0.0451 / 2;
+  const CRANK = (k.stroke || 0.0451) / 2;
   const ROD = 0.0905;
   const PISTON = (Math.PI * BORE * BORE) / 4;
-  const VC = (PISTON * CRANK * 2) / 11.9;
+  const VC = (PISTON * CRANK * 2) / (k.squeeze ? k.squeeze - 1 : 11.9);
+  const { horn: HORN = 0.105, link: LINK = 0.66, can: CAN = 0.105, tail: TAIL = 0.09 } = k;
   // firing order 1-2-4-3: crank angle by which each cylinder runs behind no. 1
   const OFFSET = [0, 180, 540, 360];
 
@@ -164,11 +170,11 @@ export function makeEngineDSP() {
       this.head = [0.333, 0.322, 0.327, 0.338].map((l) => pipe(l, 0.0355, 0.97, 9000));
       this.pair = [0.296, 0.305].map((l) => pipe(l, 0.042, 0.97, 9000));
       this.box = pipe(0.13, 0.1, 0.92, 2600);
-      this.link = pipe(0.66, 0.05, 0.97, 8000);
-      this.can1 = pipe(0.105, 0.1, 0.9, 1500);
+      this.link = pipe(LINK, 0.05, 0.97, 8000);
+      this.can1 = pipe(CAN, 0.1, 0.9, 1500);
       this.neck = pipe(0.045, 0.045, 0.96, 3000);
-      this.can2 = pipe(0.08, 0.1, 0.9, 1700);
-      this.tail = pipe(0.09, 0.042, 0.97, 5000);
+      this.can2 = pipe(k.can ? CAN * 0.76 : 0.08, 0.1, 0.9, 1700);
+      this.tail = pipe(TAIL, 0.042, 0.97, 5000);
       this.core = pipe(0.36, 0.052, 0.86, 2600); // slip-on: straight through, packed with wool
       const front = this.head.concat(this.pair, [this.box, this.link]);
       this.stock = front.concat([this.can1, this.neck, this.can2, this.tail]);
@@ -176,7 +182,7 @@ export function makeEngineDSP() {
       this.endS = { lp: 0, u: 0 };
       this.endO = { lp: 0, u: 0 };
       // intake: a trumpet per cylinder, airbox, ram duct
-      this.horn = [0.105, 0.105, 0.105, 0.105].map((l) => pipe(l, 0.041, 0.985, 9000));
+      this.horn = [HORN, HORN, HORN, HORN].map((l) => pipe(l, 0.041, 0.985, 9000));
       this.duct = pipe(0.42, 0.068, 0.97, 5000);
       for (const q of this.horn.concat([this.duct])) q.gas(T0);
       this.airbox = 0;

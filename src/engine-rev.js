@@ -1,11 +1,11 @@
 // How the engine speeds up and slows down when nobody is riding: starter,
 // first fire, idle, blips, rev limiter, switching off. No page or audio here.
-export const IDLE_RPM = 1300;
-export const REDLINE_RPM = 16000;
+import { BIKES } from './bikes.js';
 
-const CUT = 15850; // ignition off here ...
-const BACK = 15450; // ... and on again here
-const INERTIA = 0.0185; // crankshaft, clutch and gears in neutral, kg m2
+const CUT = 150; // ignition off so far below the limit ...
+const BACK = 550; // ... and on again here
+const INERTIA = 0.0185; // the ZX-6R's crankshaft, clutch and gears in neutral, kg m2
+// its torque; the others' engines are taken to pull in the same way, up to their own peak and limit
 const TORQUE = [[0, 30], [1500, 42], [3000, 48], [6000, 58], [9000, 65], [11000, 70.8], [13500, 66], [16000, 52]];
 
 function torque(rpm) {
@@ -17,7 +17,11 @@ function torque(rpm) {
 }
 
 export class RevModel {
-  constructor() {
+  constructor(bike = BIKES.zx6r) {
+    this.bike = bike;
+    this.high = 16000 / bike.limit;
+    this.pull = Math.max(...bike.torque.map(([, nm]) => nm)) / 70.8;
+    this.inertia = (INERTIA * bike.cc) / 636;
     this.rpm = 0;
     this.throttle = 0; // where the hand is, 0..1
     this.state = 'off'; // off, crank, run
@@ -66,16 +70,17 @@ export class RevModel {
     const step = dt * (hand > this.throttle ? 9 : 12);
     this.throttle += Math.max(-step, Math.min(step, (run ? hand : 0) - this.throttle));
     const w = this.rpm;
+    const { idle: slow, limit } = this.bike;
     let T = -(2.2 + 0.00095 * w + (w > 700 ? 3.2 * (1 - this.throttle) : 0));
     if (run) {
-      if (w > CUT) this.limit = true;
-      else if (w < BACK) this.limit = false;
-      if (!this.limit) T += torque(w) * this.throttle ** 0.75;
+      if (w > limit - CUT) this.limit = true;
+      else if (w < limit - BACK) this.limit = false;
+      if (!this.limit) T += torque(w * this.high) * this.pull * this.throttle ** 0.75;
       // idle control, with a flare after the first fire
-      const idle = IDLE_RPM + 700 * Math.exp(-this.time / 0.9);
+      const idle = slow + 700 * Math.exp(-this.time / 0.9);
       if (this.throttle < 0.05 && w < idle + 150) T += Math.max(-2, Math.min(11, 5.6 + (idle - w) * 0.022));
     }
-    this.rpm = Math.max(0, w + ((T / INERTIA) * dt * 60) / (2 * Math.PI));
+    this.rpm = Math.max(0, w + ((T / this.inertia) * dt * 60) / (2 * Math.PI));
     if (!run && this.rpm < 90) this.rpm = 0;
   }
 }

@@ -42,12 +42,12 @@ function finTexture() {
 // highlights in the studio photos; a flat face lit evenly read as a grey
 // disc). coverFace(rho, boss) is the face height (fraction of depth) at
 // rho = distance from the centre / r.
-const coverFace = (rho, boss) => {
+export const coverFace = (rho, boss) => {
   if (rho >= 0.9) return 0.66 - 0.8 * (rho - 0.9);
   const t = clamp((0.9 - rho) / (0.9 - boss - 0.04), 0, 1);
   return 0.66 + 0.26 * Math.sin((t * Math.PI) / 2) + (rho < boss ? 0.06 : 0);
 };
-function sideCover(cx, cy, z0, r, depth, s, boss = 0.38) {
+export function sideCover(cx, cy, z0, r, depth, s, boss = 0.38) {
   const prof = [[r, 0], [r, depth * 0.42], [r * 0.985, depth * 0.53], [r * 0.95, depth * 0.61], [r * 0.9, depth * 0.66]];
   for (let i = 1; i <= 10; i++) {
     const rho = 0.9 - (0.9 - boss - 0.04) * (i / 10);
@@ -227,6 +227,11 @@ export function buildEngine(M) {
   grp.add(mesh(merge(engineHoses), M.hose, 'EngineHoses'));
   grp.add(buildEngineLeft(M, mesh));
 
+  grp.add(buildRadiator(M));
+  return grp;
+}
+
+export function buildRadiator(M) {
   // ---- radiator (v16: traced from the naked-chassis photo: it leans
   // forward at the top by 12 deg and its core bows forward in the middle,
   // so from the side it spans from the end tank at x 0.31-0.35 to the
@@ -286,8 +291,7 @@ export function buildEngine(M) {
     tube([bot, v3(0.29, 0.36, -0.165), v3(0.22, 0.31, -0.17)], 0.014, 16, 10),
   ];
   rad.add(mesh(merge(hoses), M.hose, 'CoolantHoses'));
-  grp.add(rad);
-  return grp;
+  return rad;
 }
 
 export function buildExhaust(M) {

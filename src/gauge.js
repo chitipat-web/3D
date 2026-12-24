@@ -34,19 +34,19 @@ const angleAt = (k) => {
 };
 const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', '-': 'g', N: 'efabc' };
 
-export function createGauge() {
-  if (typeof document === 'undefined') return null;
+// Drawing tools for a dash picture, in the dash's own coordinates (the ZX-6R's
+// here, those of the other bikes in sport-gauge.js).
+export function gaugeKit(box, width, height) {
   const c = document.createElement('canvas');
-  c.width = 2048;
-  c.height = 1351;
+  c.width = width;
+  c.height = height;
   const g = c.getContext('2d');
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  const state = { rpm: 0, gear: 'N', on: true, speed: 0 };
-  let K = c.width / (GAUGE_BOX.x1 - GAUGE_BOX.x0);
-  const X = (x) => (x - GAUGE_BOX.x0) * K;
-  const Y = (y) => (GAUGE_BOX.y1 - y) * K;
+  let K = c.width / (box.x1 - box.x0);
+  const X = (x) => (x - box.x0) * K;
+  const Y = (y) => (box.y1 - y) * K;
   const path = (pts, close = true) => {
     g.beginPath();
     pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))));
@@ -109,6 +109,52 @@ export function createGauge() {
   const number = (s, xr, y, w, h, t, col) => {
     [...String(s)].reverse().forEach((ch, i) => digit(ch, xr - w - i * w * 1.5, y, w, h, t, col));
   };
+  const resize = (w) => {
+    c.width = w;
+    c.height = Math.round((w * height) / width);
+    K = w / (box.x1 - box.x0);
+    tex.dispose(); // its size on the graphics card is fixed
+  };
+  return { c, g, tex, X, Y, unit: () => K, path, fill, disc, line, text, numeral, digit, number, resize };
+}
+
+// What the garage and the ride use to run a dash: set() redraws when something
+// other than the needle has changed, turn() moves the needle alone.
+export function gaugeDriver({ kit, state, draw, lamps, needle, turn }) {
+  draw();
+  turn(0);
+  return {
+    texture: kit.tex,
+    needle, // in cluster coordinates, to be scaled
+    draw,
+    set(next) {
+      const lit = lamps();
+      let changed = false;
+      for (const k of Object.keys(next)) {
+        if (state[k] === next[k]) continue;
+        state[k] = next[k];
+        if (k !== 'rpm') changed = true;
+      }
+      turn(state.rpm);
+      if (changed || lamps() !== lit) draw();
+    },
+    // Redrawn many times a second while riding, a picture this large would
+    // hold up the frames: a smaller one is sharp enough from the saddle.
+    size(width = 2048) {
+      if (kit.c.width === width) return;
+      kit.resize(width);
+      draw();
+    },
+    turn,
+    state,
+  };
+}
+
+export function createGauge() {
+  if (typeof document === 'undefined') return null;
+  const state = { rpm: 0, gear: 'N', on: true, speed: 0 };
+  const kit = gaugeKit(GAUGE_BOX, 2048, 1351);
+  const { c, g, tex, X, Y, fill, disc, line, text, numeral, digit, number } = kit;
 
   function draw() {
     const on = state.on;
@@ -146,7 +192,7 @@ export function createGauge() {
     // ---- tachometer
     disc(0, 0, 1.12, '#141312');
     disc(0, 0, 1.03, '#8b8886');
-    const face = g.createRadialGradient(X(-0.2), Y(0.3), 0.1 * K, X(0), Y(0), K);
+    const face = g.createRadialGradient(X(-0.2), Y(0.3), 0.1 * kit.unit(), X(0), Y(0), kit.unit());
     face.addColorStop(0, on ? '#a5a9aa' : '#8f9394');
     face.addColorStop(1, on ? '#83888a' : '#6d7173');
     disc(0, 0, 0.98, face);
@@ -210,43 +256,14 @@ export function createGauge() {
     fill([[0.76, -0.94], [0.8, -0.76], [1.08, -0.76], [1.04, -0.94]], shift ? '#ffb347' : '#c8642c');
     tex.needsUpdate = true;
   }
-  draw();
   const lamps = () => `${state.rpm < 100} ${state.rpm > SHIFT}`;
   const needle = new THREE.Mesh(
     new THREE.ShapeGeometry(new THREE.Shape([[0.14, 0.037], [0.88, 0.008], [0.88, -0.008], [0.14, -0.037]].map(([x, y]) => new THREE.Vector2(x, y)))),
     new THREE.MeshStandardMaterial({ name: 'needle', color: '#f7f6f5', roughness: 0.5, emissive: '#ffffff', emissiveIntensity: 0.32 })
   );
   needle.name = 'GaugeNeedle';
-  needle.rotation.z = angleAt(0);
-  return {
-    texture: tex,
-    needle, // in cluster coordinates, to be scaled
-    draw,
-    set(next) {
-      const lit = lamps();
-      let changed = false;
-      for (const k of Object.keys(next)) {
-        if (state[k] === next[k]) continue;
-        state[k] = next[k];
-        if (k !== 'rpm') changed = true;
-      }
-      needle.rotation.z = angleAt(state.rpm / 1000);
-      if (changed || lamps() !== lit) draw();
-    },
-    // Redrawn many times a second while riding, a picture this large would
-    // hold up the frames: a smaller one is sharp enough from the saddle.
-    size(width = 2048) {
-      if (c.width === width) return;
-      c.width = width;
-      c.height = Math.round((width * 1351) / 2048);
-      K = width / (GAUGE_BOX.x1 - GAUGE_BOX.x0);
-      tex.dispose(); // its size on the graphics card is fixed
-      draw();
-    },
-    // the needle alone
-    turn(rpm) {
-      needle.rotation.z = angleAt(rpm / 1000);
-    },
-    state,
+  const turn = (rpm) => {
+    needle.rotation.z = angleAt(rpm / 1000);
   };
+  return gaugeDriver({ kit, state, draw, lamps, needle, turn });
 }

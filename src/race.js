@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { GONE, EVERY, Follow, Mileage, draft, pack, smoothS, standing, stateOf, unpack } from './net-move.js';
 import { Rival, Shadows, apart, drop, modelOf } from './rival.js';
+import { BIKE_IDS, bikeOfLook } from './bikes.js';
+import { Loan } from './loan.js';
 import { Bots } from './bots.js';
 import { box } from './grid.js';
 import { Revs, heardFrom } from './crowd.js';
@@ -71,11 +73,13 @@ export class Race {
   }
 
   // ---------------------------------------------------------------- set-up
-  // The friends' bikes, made from this one: it puts on each one's paint and
-  // accessories for a moment. On the way into the ride, at rest in its rig.
+  // The friends' bikes. Those of the same kind are made from this one: it puts
+  // on each one's paint and accessories for a moment. For another kind such a
+  // bike is built, and thrown away again. On the way into the ride, at rest in
+  // its rig.
   async build(ride, wait) {
     this.ride = ride;
-    const { track, hooks, parts, rider, light, bike, M, scene, renderer } = ride;
+    const { track, hooks, parts, rider, light, bike, kind, scene, renderer } = ride;
     const others = this.room.riders.filter((r) => r.in && r.id !== this.you);
     const models = (ride.models ??= new Map()); // kept from one race to the next
     const own = hooks.look();
@@ -86,16 +90,27 @@ export class Race {
       models.delete(k);
     }
     const spins = wheels.map((w) => w.rotation.z);
+    const put = (k, m) => {
+      m.users++; // the map's own
+      models.set(k, m);
+    };
     try {
-      for (const [k, look] of need) {
-        if (models.has(k)) continue;
-        await wait();
-        hooks.dress(look);
-        for (const w of wheels) w.rotation.z = 0;
-        for (const o of ride.stillChain) o.visible = true;
-        const m = modelOf({ bike, rider, light, M, wheels });
-        m.users++; // the map's own
-        models.set(k, m);
+      for (const id of BIKE_IDS) {
+        const some = [...need].filter(([k, look]) => !models.has(k) && bikeOfLook(look).id === id);
+        if (!some.length) continue;
+        const loan = id === kind.id ? null : new Loan(id, rider);
+        for (const [k, look] of some) {
+          await wait();
+          if (loan) {
+            put(k, loan.with(look, (other) => modelOf({ bike: other, rider, light })));
+            continue;
+          }
+          hooks.dress(look);
+          for (const w of wheels) w.rotation.z = 0;
+          for (const o of ride.stillChain) o.visible = true;
+          put(k, modelOf({ bike, rider, light }));
+        }
+        loan?.end();
       }
     } finally {
       for (const o of ride.stillChain) o.visible = false;
@@ -105,7 +120,7 @@ export class Race {
     this.rivals = others.map((r) => {
       const bike = new Rival(track, models.get(JSON.stringify(r.look)), { id: r.id, name: r.name, color: COLORS[r.id] });
       scene.add(bike.group);
-      return { id: r.id, bot: !!r.bot, bike, revs: new Revs(), d: null, follow: new Follow(track), s: -1e9, box: box(r.grid) };
+      return { id: r.id, bot: !!r.bot, bike, kind: bikeOfLook(r.look), revs: new Revs(bikeOfLook(r.look)), d: null, follow: new Follow(track), s: -1e9, box: box(r.grid) };
     });
     this.shadows = new Shadows(renderer, this.rivals.length);
     scene.add(this.shadows.group);
@@ -123,7 +138,7 @@ export class Race {
     };
     this.#lamps();
     this.#panel();
-    if (others.length) await ride.engine.company(wait).catch(() => {}); // without sound it is a race too
+    if (others.length) await ride.engine.company(wait, this.rivals.map((r) => r.kind.id)).catch(() => {}); // without sound it is a race too
   }
 
   // the lights over the line
@@ -319,7 +334,7 @@ export class Race {
       const yaw = bike.group.rotation.y;
       // its tail points at the camera when it goes away from there
       const tail = (Math.cos(yaw) * to[0] - Math.sin(yaw) * to[2]) / Math.max(0.5, h.d);
-      list.push({ id: r.id, d: h.d, pan: h.pan, shift: r.shift * pace, rpm: r.revs.rpm, load: Math.max(0.15, q.thr), cut: r.revs.cut > 0, behind: 0.5 + 0.5 * tail });
+      list.push({ id: r.id, bike: r.kind.id, d: h.d, pan: h.pan, shift: r.shift * pace, rpm: r.revs.rpm, load: Math.max(0.15, q.thr), cut: r.revs.cut > 0, behind: 0.5 + 0.5 * tail });
     }
     engine.others(pace ? list : []);
   }
@@ -425,16 +440,16 @@ export class Race {
     const list = el.querySelector('ol');
     const rows = order.map((r, i) => {
       const how = r.ms ? (i && first.ms ? `+${((r.ms - first.ms) / 1000).toFixed(2)}` : time(r.ms)) : r.out ? 'ออกจากการแข่ง' : r.away ? 'หลุดจากห้อง' : room.phase === 'end' ? 'ไม่จบ' : `รอบ ${Math.min(r.lap + 1, this.laps)}/${this.laps}`;
-      return [r.id, r.name, how, r.best ? time(r.best) : '', r.id === this.you];
+      return [r.id, r.name, how, r.best ? time(r.best) : '', r.id === this.you, bikeOfLook(r.look).name];
     });
     const key = JSON.stringify(rows);
     if (key !== this.listed) {
       this.listed = key;
-      list.replaceChildren(...rows.map(([id, name, how, best, mine]) => {
+      list.replaceChildren(...rows.map(([id, name, how, best, mine, kind]) => {
         const li = document.createElement('li');
         li.style.setProperty('--c', COLORS[id]);
         li.className = mine ? 'you' : id >= 6 ? 'bot' : '';
-        for (const [tag, v] of [['b', name], ['span', how], ['small', best && `ดีสุด ${best}`]]) li.append(Object.assign(document.createElement(tag), { textContent: v }));
+        for (const [tag, v] of [['b', name], ['em', kind], ['span', how], ['small', best && `ดีสุด ${best}`]]) li.append(Object.assign(document.createElement(tag), { textContent: v }));
         return li;
       }));
     }

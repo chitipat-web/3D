@@ -65,7 +65,8 @@ function lever(pts, up) {
   return [blade, ball];
 }
 
-export function buildControls(M) {
+// lobes: a lobed cap on the fluid cup; cup false: the bike brings its own
+export function buildControls(M, { lobes = 0, lock = [0.05, 0], cup: ownCup = true } = {}) {
   const grp = new THREE.Group();
   grp.name = 'Controls';
   const both = (g) => [g, mirrorZ(g)];
@@ -168,22 +169,27 @@ export function buildControls(M) {
   const bj = mc1.clone().lerp(mc0, -0.12);
   bright.push(rod(bj, bj.clone().lerp(mc0, -0.09), 0.0068, 6));
   hoses.push(tube([bj, bj.clone().add(V(0.028, 0.002, -0.012)), V(0.56, 0.875, 0.09), V(0.575, 0.8, 0.078), V(0.585, 0.71, 0.07)], 0.0046, 44, 10));
-  // fluid cup on its stay, tipped a little towards the rider
-  const cb = V(0.5005, 0.9545, 0.1135);
-  const cn = V(0, 1, -0.06).normalize();
-  // translucent cup, the brake fluid showing amber through its lower half
-  const cupPart = (prof) => stand(new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 40), cb, cn);
-  const cup = [cupPart([[0.0197, 0.0162], [0.0232, 0.034], [0.0234, 0.0365], [0.0001, 0.0365]])];
-  const fluid = [cupPart([[0.0001, 0], [0.0095, 0], [0.0148, 0.002], [0.0178, 0.0065], [0.0197, 0.0162]])];
-  const knurl = [];
-  for (let i = 0; i < 96; i++) knurl.push([(i % 2 ? 0.0277 : 0.0283) * Math.cos((i / 96) * 2 * Math.PI), (i % 2 ? 0.0277 : 0.0283) * Math.sin((i / 96) * 2 * Math.PI)]);
-  black.push(stand(extrude(shape(knurl), 0.0165, 0.0014, 3, 2).rotateX(-Math.PI / 2).translate(0, 0.0435, 0), cb, cn));
-  black.push(stand(cyl(0.0195, 0.0205, 0.0022, 40).translate(0, 0.0525, 0), cb, cn));
-  // keeper over the cap's edge, with its little screw
-  const stay = (w) => rrect(w, 0.0024, 0.0008, 2);
-  cast.push(sweep([V(0.507, 1.0125, 0.0865), V(0.5075, 1.0085, 0.0815), V(0.507, 0.985, 0.0835), V(0.504, 0.955, 0.0905), V(0.498, 0.925, 0.104)], () => stay(0.0125), { steps: 30, up: V(1, 0, 0) }));
-  bright.push(rod(V(0.507, 0.984, 0.083), V(0.507, 0.984, 0.0798), 0.0036, 14));
-  hoses.push(tube([cb.clone().add(V(0.002, 0.003, 0)), cb.clone().add(V(0.004, -0.012, 0.004)), V(0.503, 0.933, 0.142), V(0.503, 0.913, 0.152)], 0.0056, 20, 12));
+  let cup = null;
+  let fluid = null;
+  if (ownCup) {
+    // fluid cup on its stay, tipped a little towards the rider
+    const cb = V(0.5005, 0.9545, 0.1135);
+    const cn = V(0, 1, -0.06).normalize();
+    // translucent cup, the brake fluid showing amber through its lower half
+    const cupPart = (prof) => stand(new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 40), cb, cn);
+    cup = [cupPart([[0.0197, 0.0162], [0.0232, 0.034], [0.0234, 0.0365], [0.0001, 0.0365]])];
+    fluid = [cupPart([[0.0001, 0], [0.0095, 0], [0.0148, 0.002], [0.0178, 0.0065], [0.0197, 0.0162]])];
+    const knurl = [];
+    if (lobes) for (let i = 0; i < 168; i++) knurl.push([0, Math.PI / 2].map((q) => (0.0292 + 0.0011 * Math.min(0.4, Math.cos((i / 168) * 2 * Math.PI * lobes))) * Math.cos((i / 168) * 2 * Math.PI - q)));
+    else for (let i = 0; i < 96; i++) knurl.push([(i % 2 ? 0.0277 : 0.0283) * Math.cos((i / 96) * 2 * Math.PI), (i % 2 ? 0.0277 : 0.0283) * Math.sin((i / 96) * 2 * Math.PI)]);
+    black.push(stand(extrude(shape(knurl), 0.0165, 0.0014, 3, 2).rotateX(-Math.PI / 2).translate(0, 0.0435, 0), cb, cn));
+    black.push(stand(cyl(0.0195, 0.0205, 0.0022, 40).translate(0, 0.0525, 0), cb, cn));
+    // keeper over the cap's edge, with its little screw
+    const stay = (w) => rrect(w, 0.0024, 0.0008, 2);
+    cast.push(sweep([V(0.507, 1.0125, 0.0865), V(0.5075, 1.0085, 0.0815), V(0.507, 0.985, 0.0835), V(0.504, 0.955, 0.0905), V(0.498, 0.925, 0.104)], () => stay(0.0125), { steps: 30, up: V(1, 0, 0) }));
+    bright.push(rod(V(0.507, 0.984, 0.083), V(0.507, 0.984, 0.0798), 0.0036, 14));
+    hoses.push(tube([cb.clone().add(V(0.002, 0.003, 0)), cb.clone().add(V(0.004, -0.012, 0.004)), V(0.503, 0.933, 0.142), V(0.503, 0.913, 0.152)], 0.0056, 20, 12));
+  }
 
   // --- clutch lever, perch and cable (left; modelled on the right)
   const pl = V(0.491, 0.898, 0.211);
@@ -227,9 +233,9 @@ export function buildControls(M) {
 
   // --- ignition lock ahead of the steering stem, in its shroud
   {
-    const c = steerAt(S_UPPER_CLAMP - 0.02).addScaledVector(PF, 0.05);
-    const lock = new THREE.LatheGeometry([[0.0001, 0], [0.031, 0], [0.029, 0.03], [0.0262, 0.046], [0.0238, 0.0482], [0.0205, 0.0482], [0.0195, 0.0455], [0.0001, 0.0455]].map(([r, h]) => new THREE.Vector2(r, h)), 40);
-    black.push(stand(lock, c, SD));
+    const c = steerAt(S_UPPER_CLAMP - 0.02).addScaledVector(PF, lock[0]).setZ(lock[1]);
+    const barrel = new THREE.LatheGeometry([[0.0001, 0], [0.031, 0], [0.029, 0.03], [0.0262, 0.046], [0.0238, 0.0482], [0.0205, 0.0482], [0.0195, 0.0455], [0.0001, 0.0455]].map(([r, h]) => new THREE.Vector2(r, h)), 40);
+    black.push(stand(barrel, c, SD));
     dark.push(stand(rbox(0.009, 0.016, 0.026, 0.003).translate(0, 0.053, 0), c, SD));
     bright.push(stand(new THREE.TorusGeometry(0.0198, 0.0011, 8, 36).rotateX(Math.PI / 2).translate(0, 0.0474, 0), c, SD));
   }
@@ -243,7 +249,6 @@ export function buildControls(M) {
   grp.add(mesh(merge(dark), M.engineBlack, 'BarEnds'));
   grp.add(mesh(merge(bright), M.bolt, 'ControlBolts'));
   grp.add(mesh(merge(hoses), M.rubber, 'ControlCables'));
-  grp.add(mesh(merge(cup), M.fluidCup, 'ReservoirCup'));
-  grp.add(mesh(merge(fluid), M.brakeFluid, 'BrakeFluid'));
+  if (cup) grp.add(mesh(merge(cup), M.fluidCup, 'ReservoirCup'), mesh(merge(fluid), M.brakeFluid, 'BrakeFluid'));
   return grp;
 }

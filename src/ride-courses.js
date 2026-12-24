@@ -14,7 +14,7 @@
 //            left of the road (metres from the start): length, rows
 //   post     one more marshal post, on the right; bridge: a footbridge
 //   runup    metres before the line where the stock bike sets off for a flying lap
-//   target   flying laps of the stock bike by itself, s (tools/check-ghost.mjs)
+//   target   flying laps of each stock bike by itself, s (tools/check-ghost.mjs)
 export const COURSES = {
   // a rise before the first corner and a plunge into the valley, a long climb to
   // the far side, a steep way down behind the hill, and a last rise back
@@ -38,7 +38,7 @@ export const COURSES = {
     post: 1400,
     bridge: 1462,
     runup: 400,
-    target: { real: 91.32, easy: 85.86 },
+    target: { zx6r: { real: 91.32, easy: 85.86 }, r6: { real: 91.69, easy: 86.6 }, cbr600rr: { real: 91.9, easy: 86.93 } },
   },
   // 1.2 km flat out past the stands and downhill, a hard stop at the end of it,
   // long quick bends round the infield, a hairpin on top of the hill, and a
@@ -66,6 +66,6 @@ export const COURSES = {
     post: 420,
     bridge: 2080,
     runup: 1200,
-    target: { real: 117.52, easy: 112.82 },
+    target: { zx6r: { real: 117.52, easy: 112.82 }, r6: { real: 118.56, easy: 113.42 }, cbr600rr: { real: 119.06, easy: 114 } },
   },
 };

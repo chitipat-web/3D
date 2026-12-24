@@ -1,9 +1,10 @@
-// Riding model for the ZX-6R: engine, gearbox, drag, brakes, lean and
-// suspension on a closed track. No rendering in here, so it runs in node too
+// Riding model: engine, gearbox, drag, brakes, lean and suspension of one of the
+// bikes (bikes.js) on a closed track. No rendering in here, so it runs in node too
 // (tools/check-ride.mjs). Same axes as the model: +X forward at yaw 0, +Y up,
 // +Z right. Metres, seconds, radians.
 import * as THREE from 'three';
-import { CG, G, Limits, fallStep, startFall } from './ride-real.js';
+import { BIKES, bikeOf } from './bikes.js';
+import { G, Limits, fallStep, startFall } from './ride-real.js';
 import { COURSES } from './ride-courses.js';
 import { footing, heightAt, layGround, layVerges, surface, wallAt } from './ride-ground.js';
 
@@ -11,42 +12,38 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
-// 2019 ZX636G gearing: primary 76/40, final 43/15
-const PRIMARY = 76 / 40;
-const FINAL = 43 / 15;
-const GEARS = [37 / 13, 33 / 15, 37 / 20, 32 / 20, 27 / 19, 26 / 20];
-const TYRE_R = 0.312; // rolling radius of the rear tyre
-const IDLE = 1300;
-export const LIMIT = 16000;
-const WHEELBASE = CG.L;
+const TYRE_R = 0.312; // rolling radius of the rear tyre, 180/55 ZR17 on all of them
 export const RIDER = 85; // 75 kg in leathers, boots and helmet
 const EFFICIENCY = 0.88; // crank to road: 118 PS measured at the wheel
 const WHEELS = 11.5; // kg, what both wheels' turning feels like when speeding up
 const CRANK = 0.013; // kg m2 of crankshaft, clutch and gears
-const LIFT = (G * CG.b) / CG.h; // push that lifts the front wheel, m/s2
 export const STOP = 8.8; // what a rider gets out of the brakes on a dry road, m/s2
-// The bike as it leaves the factory; tuning.js makes others out of it.
-export const STOCK = {
-  mass: 196 + RIDER, // ready to ride, kg
-  spin: 0, // kg more or less than stock in the turning parts
-  cda: 0.335, // drag area, m2
-  down: 0, // downforce area, m2
-  torque: () => 0, // Nm on top of the curve below
-  turn: 1, // how quickly it answers the bars
-  bite: 1, // how quickly the brakes build up
-  damping: 0.05, // of the steering
-  grip: 1, // of the tyres, 1 as from the factory
-  warm: 0, // C more in the tyres on the grid than after a lap out
+// A bike as it leaves the factory; tuning.js makes others out of it.
+export const stockOf = (id) => {
+  const bike = bikeOf(id);
+  return {
+    bike,
+    mass: bike.kg + RIDER, // ready to ride, kg
+    spin: 0, // kg more or less than stock in the turning parts
+    cda: bike.cda, // drag area, m2
+    down: 0, // downforce area, m2
+    torque: () => 0, // Nm on top of the bike's curve
+    turn: 1, // how quickly it answers the bars
+    bite: 1, // how quickly the brakes build up
+    damping: 0.05, // of the steering
+    grip: 1, // of the tyres, 1 as from the factory
+    warm: 0, // C more in the tyres on the grid than after a lap out
+  };
 };
-const MAX_LEAN_G = Math.tan((52 * Math.PI) / 180) * G;
+export const STOCK = stockOf('zx6r');
+const MAX_LEAN_G = Math.tan((52 * Math.PI) / 180) * G; // the steepest any of them leans
 
-// Torque at the crank, Nm: 70.8 at 11,000 rpm, 130 PS at 13,500. Below that it
-// is fitted to roll-on times measured in top gear.
-const TORQUE = [[0, 0], [1300, 30], [3000, 44], [5000, 54], [7000, 57], [9000, 65], [11000, 70.8], [12500, 69.6], [13500, 67.6], [15000, 59], [16000, 48], [16400, 0]];
-export function torqueAt(rpm) {
-  for (let i = 1; i < TORQUE.length; i++) {
-    const [r1, t1] = TORQUE[i];
-    const [r0, t0] = TORQUE[i - 1];
+// torque at the crank, Nm
+export function torqueAt(rpm, bike = BIKES.zx6r) {
+  const { torque } = bike;
+  for (let i = 1; i < torque.length; i++) {
+    const [r1, t1] = torque[i];
+    const [r0, t0] = torque[i - 1];
     if (rpm <= r1) return lerp(t0, t1, (rpm - r0) / (r1 - r0));
   }
   return 0;
@@ -227,7 +224,7 @@ export function keySteer(now, dir, dt) {
 }
 
 // the engine's speed at v in a gear, with the clutch in
-export const rpmAt = (v, gear) => (v / TYRE_R / (2 * Math.PI)) * 60 * PRIMARY * FINAL * GEARS[gear - 1];
+export const rpmAt = (v, gear, bike = BIKES.zx6r) => (v / TYRE_R / (2 * Math.PI)) * 60 * bike.ratio[gear - 1];
 
 // ---------------------------------------------------------------- motorcycle
 const spring = (s, target, w, z, dt) => {
@@ -274,6 +271,8 @@ export class RideSim {
 
   setSpec(spec) {
     this.spec = spec;
+    this.bike = spec.bike;
+    this.lift = (G * spec.bike.cg.b) / spec.bike.cg.h; // push that lifts the front wheel, m/s2
     this.press = (0.5 * 1.2 * spec.down) / (spec.mass * G);
     this.lineV = this.press || this.real || spec.grip !== 1 ? this.track.speeds(this.press, this.real, spec.grip) : this.track.lineV;
   }
@@ -288,12 +287,11 @@ export class RideSim {
   // full power in the best gear, with the front wheel just on the ground
   pull(v) {
     let best = 0;
-    for (const g of GEARS) {
-      const r = PRIMARY * FINAL * g;
+    for (const r of this.bike.ratio) {
       const rpm = (v / TYRE_R / (2 * Math.PI)) * 60 * r;
-      if (rpm < LIMIT) best = Math.max(best, this.drive((torqueAt(rpm) + this.spec.torque(rpm)) * ram(v), r));
+      if (rpm < this.bike.limit) best = Math.max(best, this.drive((torqueAt(rpm, this.bike) + this.spec.torque(rpm)) * ram(v), r));
     }
-    return Math.min(best, LIFT);
+    return Math.min(best, this.lift);
   }
 
   drag(v) {
@@ -338,7 +336,7 @@ export class RideSim {
     this.v = 0;
     this.gear = 1;
     this.neutral = true;
-    this.rpm = IDLE;
+    this.rpm = this.bike.idle;
     this.thr = 0;
     this.brk = 0;
     this.steer = { x: 0, v: 0 };
@@ -441,7 +439,7 @@ export class RideSim {
   }
 
   #tick(dt) {
-    const { track, spec } = this;
+    const { track, spec, bike } = this;
     this.time += dt;
     if (this.fall) {
       if (this.auto) this.helped = true;
@@ -462,7 +460,7 @@ export class RideSim {
     const v = this.v;
 
     // --- gearbox: automatic, with the quick-shifter's short ignition cut
-    const ratio = (g) => PRIMARY * FINAL * GEARS[g - 1];
+    const ratio = (g) => bike.ratio[g - 1];
     const wheelRpm = (v / TYRE_R / (2 * Math.PI)) * 60;
     this.sinceShift += dt;
     this.shiftT = Math.max(0, this.shiftT - dt);
@@ -470,25 +468,25 @@ export class RideSim {
     const rpmNow = wheelRpm * ratio(this.gear);
     // how hard the bike is being ridden decides which revs it holds
     this.pace += (this.thr - this.pace) * Math.min(1, (this.thr > this.pace ? 3 : 0.12) * dt);
-    const upAt = 5600 + 9700 * Math.max(this.thr, this.pace * 0.9);
-    const downAt = 3000 + 4600 * this.pace + (this.brk > 0.1 ? 1600 : 0);
+    const upAt = bike.up[0] + bike.up[1] * Math.max(this.thr, this.pace * 0.9);
+    const downAt = bike.down[0] + bike.down[1] * this.pace + (this.brk > 0.1 ? 1600 : 0);
     if (this.sinceShift > 0.35) {
       if (this.gear < 6 && rpmNow > upAt && this.thr > 0.05 && this.brk < 0.05) this.#shift(1);
-      else if (this.gear > 1 && rpmNow < downAt && wheelRpm * ratio(this.gear - 1) < 13500) this.#shift(-1);
+      else if (this.gear > 1 && rpmNow < downAt && wheelRpm * ratio(this.gear - 1) < bike.guard) this.#shift(-1);
     }
     const r = ratio(this.gear);
     // clutch slips until the wheel catches up with the engine
-    const launch = this.gear === 1 ? lerp(IDLE, 8800, this.thr) : IDLE;
-    const target = this.neutral ? IDLE + this.thr * 9000 : Math.max(wheelRpm * r, launch);
+    const launch = this.gear === 1 ? lerp(bike.idle, bike.launch, this.thr) : bike.idle;
+    const target = this.neutral ? bike.idle + this.thr * 9000 : Math.max(wheelRpm * r, launch);
     this.rpm += (target - this.rpm) * Math.min(1, (this.sinceShift < 0.2 ? 22 : 30) * dt);
-    const rpm = Math.min(this.rpm, LIMIT + 200);
+    const rpm = Math.min(this.rpm, bike.limit + 200);
 
     // --- forces along the road
     const cut = this.shiftT > 0 ? 0 : 1;
     let drive = 0;
     if (!this.neutral) {
-      const closed = v > 1.5 ? (5 + 11 * (rpm / LIMIT)) * (1 - this.thr) : 0;
-      drive = this.drive((torqueAt(rpm) + spec.torque(rpm)) * ram(v) * this.thr * cut - closed, r);
+      const closed = v > 1.5 ? (5 + 11 * (rpm / bike.limit)) * (1 - this.thr) : 0;
+      drive = this.drive((torqueAt(rpm, bike) + spec.torque(rpm)) * ram(v) * this.thr * cut - closed, r);
     }
     // grip shared between leaning and driving or braking
     if (this.real) {
@@ -499,7 +497,7 @@ export class RideSim {
     const lat = Math.abs(v * v * this.kappa - G * road.bank);
     const grip = (this.off ? 0.42 : 1) * (road.weight + this.press * v * v);
     const long = 9.7 * grip * Math.sqrt(Math.max(0.06, 1 - (lat / (13.2 * grip)) ** 2));
-    drive = clamp(drive, -4, Math.min(long, LIFT * road.weight));
+    drive = clamp(drive, -4, Math.min(long, this.lift * road.weight));
     // the brakes and the engine share what the tyres can hold
     const brake = Math.max(0, Math.min(this.brk * STOP, Math.min(long, STOP * road.weight) + Math.min(0, drive)));
     const drag = this.drag(v) + this.soft(v);
@@ -672,7 +670,7 @@ export class RideSim {
     const load = this.fall ? 0 : weight / Math.cos(this.lean - bank) - 1;
     const rough = nv < 0.5 ? 0 : Math.min(1, nv / 30) * (this.off ? 0.011 : this.ground === 'kerb' ? 0.0045 : 0.0011);
     const bump = (d) => rough * (Math.sin(d * 1.9) + Math.sin(d * 4.7 + 1) * 0.6 + Math.sin(d * 9.1 + 2) * 0.3);
-    spring(this.front, clamp(-this.accel * 0.0046 + load * 0.035 + bump(this.dist + WHEELBASE), -0.03, 0.05), 15, 0.55, dt);
+    spring(this.front, clamp(-this.accel * 0.0046 + load * 0.035 + bump(this.dist + this.bike.cg.L), -0.03, 0.05), 15, 0.55, dt);
     spring(this.rear, clamp(this.accel * 0.0026 + load * 0.028 + bump(this.dist), -0.03, 0.042), 14, 0.55, dt);
     // Bars: on hard drive the front wheel is light and every bump makes it
     // twitch about the steering axis, until friction or a damper stops it.
@@ -698,8 +696,8 @@ export class RideSim {
   get steerAngle() {
     if (this.fall) return clamp(this.fall.side * this.fall.t * 1.2, -0.4, 0.4);
     // the line itself holds the countersteering, and a slide is caught with it
-    if (this.real && this.v > 5) return clamp(Math.atan(WHEELBASE * this.kappa * Math.cos(this.lean - this.road.bank)) * 1.1 - this.limits.slide, -0.47, 0.47);
+    if (this.real && this.v > 5) return clamp(Math.atan(this.bike.cg.L * this.kappa * Math.cos(this.lean - this.road.bank)) * 1.1 - this.limits.slide, -0.47, 0.47);
     const c = clamp(this.v / 12, 0, 1);
-    return clamp(Math.atan(WHEELBASE * this.kappa * Math.cos(this.lean - this.road.bank)) * 1.1 - this.leanRate * 0.018 * c, -0.47, 0.47);
+    return clamp(Math.atan(this.bike.cg.L * this.kappa * Math.cos(this.lean - this.road.bank)) * 1.1 - this.leanRate * 0.018 * c, -0.47, 0.47);
   }
 }

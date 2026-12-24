@@ -154,14 +154,15 @@ export function armGuards(arm) {
 }
 
 // Race numbers: a plate laid on each side panel. cowls: [right, left]
-export function numberPlates(cowls) {
+// at: the middle of the plate on the panel, its size, and how much it climbs
+export function numberPlates(cowls, { x = 0.355, y = 0.497, w = 0.15, h = 0.12, climb = -0.1 } = {}) {
   return [1, -1].map((s, k) => drape([cowls[k]], (u, v) => {
-    const [a, b] = [(u - 0.5) * 0.15, (v - 0.5) * 0.12];
+    const [a, b] = [(u - 0.5) * w, (v - 0.5) * h];
     const r = 0.018; // rounded corners
-    const e = Math.max(0, Math.abs(a) - 0.075 + r);
+    const e = Math.max(0, Math.abs(a) - w / 2 + r);
     const cut = e > 0 ? r - Math.sqrt(Math.max(0, r * r - e * e)) : 0;
-    const bb = b * (1 - cut / 0.06);
-    return { from: V(0.355 + a + 0.24 * bb, 0.497 + bb - 0.1 * a, s * 0.5), dir: V(0, 0, -s), uv: [s > 0 ? u : 1 - u, bb / 0.12 + 0.5] };
+    const bb = b * (1 - cut / (h / 2));
+    return { from: V(x + a + 0.24 * bb, y + bb + climb * a, s * 0.5), dir: V(0, 0, -s), uv: [s > 0 ? u : 1 - u, bb / h + 0.5] };
   }, 30, 24, s > 0 ? [[0.1, 0.3, 0.05], [0.6, 0.7, 0.3]] : [[0.1, 0.3, -0.3], [0.6, 0.7, -0.05]], 0.0012));
 }
 
@@ -234,16 +235,19 @@ export function barMirrors() {
 }
 
 // Plates over the holes the stock mirrors leave in the nose.
-export function blockOffs(nose) {
+// at: the middle of the mirror's foot, the way out of the cowl there and the
+// way along it, on the right-hand side; wide: times the usual width
+export function blockOffs(nose, { at = [0.709, 0.915, 0.139], out = [0.35, 0.72, 0.6], along = [-0.86, 0.5, 0], wide = 1 } = {}) {
   const one = (s) => {
-    const n = V(0.35, 0.72, s * 0.6).normalize();
-    const e1 = V(-0.86, 0.5, 0).addScaledVector(n, 0).cross(n).cross(n).normalize(); // along the cowl
+    const side = ([x, y, z]) => V(x, y, s * z);
+    const n = side(out).normalize();
+    const e1 = side(along).cross(n).cross(n).normalize(); // along the cowl
     const e2 = n.clone().cross(e1);
-    const c = V(0.709, 0.915, s * 0.139);
+    const c = side(at);
     const half = kf([[0, 0.0085], [0.12, 0.0135], [0.5, 0.0165], [0.88, 0.0135], [1, 0.0085]]);
     const plate = drape([nose], (u, v) => {
       const a = (u - 0.5) * 0.084;
-      const b = (v * 2 - 1) * half(u);
+      const b = (v * 2 - 1) * half(u) * wide;
       return { from: c.clone().addScaledVector(e1, a).addScaledVector(e2, b).addScaledVector(n, 0.05), dir: n.clone().negate(), uv: [a / 0.026, b / 0.026] };
     }, 26, 14, s > 0 ? [[0.55, 0.8, 0], [0.85, 1.02, 0.25]] : [[0.55, 0.8, -0.25], [0.85, 1.02, 0]], 0.0028);
     const bolts = [];

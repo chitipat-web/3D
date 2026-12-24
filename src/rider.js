@@ -3,6 +3,7 @@
 // helmet, hands, feet and armour are solid pieces that follow their bone.
 import * as THREE from 'three';
 import { solvePose, BODY, BONES, BALL } from './rider-pose.js';
+import { bikeOfPaint } from './bikes.js';
 import { limb, limbDistance, union, smin, smax, surface } from './sdf.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -21,7 +22,15 @@ const PALETTE = {
   blue27: { base: '#17191b', dark: '#0e0f10', main: '#a81d25', light: '#dfe2e6', grey: '#3f4d69', text: '#f2f4f0' },
   black27: { base: '#17191b', dark: '#0e0f10', main: '#55585c', light: '#b9bcc0', grey: '#2e3033', text: '#d5d8da' },
   gray26: { base: '#17191b', dark: '#0e0f10', main: '#57c21a', light: '#c3c6c9', grey: '#6a6d70', text: '#f2f4f0' },
+  r6blue: { base: '#15171b', dark: '#0d0e11', main: '#1330c4', light: '#e6e8ea', grey: '#565b62', text: '#f2f4f6' },
+  r6white: { base: '#17191b', dark: '#0e0f10', main: '#cbd400', light: '#eceeee', grey: '#565b60', text: '#f2f4f0' },
+  r6black: { base: '#17191b', dark: '#0e0f10', main: '#55585c', light: '#b9bcc0', grey: '#2e3033', text: '#d5d8da' },
+  cbrred: { base: '#17181b', dark: '#0e0f11', main: '#cc0d17', light: '#eceeee', grey: '#1f3f8f', text: '#f4f4f2' },
+  cbrblack: { base: '#17191b', dark: '#0e0f10', main: '#7d1218', light: '#aeb1b5', grey: '#2e3033', text: '#d5d8da' },
 };
+// what is written on the leathers: across the back, the team, the maker, a number
+const WORDS = { zx6r: ['NINJA', 'KRT', 'Kawasaki', '636'], r6: ['YZF-R6', 'R6', 'YAMAHA', '6'], cbr600rr: ['CBR', 'RR', 'HONDA', '1'] };
+const colours = (paint) => ({ ...(PALETTE[paint] || PALETTE.krt), words: WORDS[bikeOfPaint(paint).id] });
 
 // ---------------------------------------------------------------- suit shape
 // Body volumes in the rest pose. group: 0 torso, 1 right limb, 2 left limb.
@@ -384,8 +393,8 @@ function paintTorso(pal) {
   both([[0.365, 0.63], [0.385, 0.62], [0.452, 0.79], [0.456, 1.05], [0.44, 1.05], [0.43, 0.8]], pal.light);
   t.ribs(0.34, 0.66, 0.04, 0.19, 13);
   t.holes(0.385, 0.615, 0.22, 0.3, 11);
-  t.text('NINJA', 0.5, 0.41, 118, pal.text);
-  t.text('KRT', 0.5, 0.63, 62, pal.main);
+  t.text(pal.words[0], 0.5, 0.41, 118, pal.text);
+  t.text(pal.words[1], 0.5, 0.63, 62, pal.main);
   t.seam([[0.0, 0], [0.0, 1]]);
   t.seam([[0.999, 0], [0.999, 1]]);
   return t.textures();
@@ -401,8 +410,8 @@ function paintArm(pal, flip) {
   t.panel([[0.76, 0.64], [0.705, 0.64], [0.625, 0.99], [0.67, 0.99]], pal.light);
   t.creases(0.0, 0.16, 0.53, 0.07, 5);
   t.creases(1.0, 0.16, 0.53, 0.07, 5);
-  t.text('Kawasaki', 0.5, 0.36, 50, pal.text, { angle: 180, flip: !flip });
-  t.text('636', 0.5, 0.71, 64, pal.dark, { angle: 180, flip: !flip });
+  t.text(pal.words[2], 0.5, 0.36, 50, pal.text, { angle: 180, flip: !flip });
+  t.text(pal.words[3], 0.5, 0.71, 64, pal.dark, { angle: 180, flip: !flip });
   return t.textures();
 }
 
@@ -418,7 +427,7 @@ function paintLeg(pal, flip) {
   t.creases(0.0, 0.17, 0.5, 0.06, 5);
   t.creases(1.0, 0.17, 0.5, 0.06, 5);
   t.creases(0.5, 0.2, 0.03, 0.05, 4);
-  t.text('Kawasaki', 0.745, 0.255, 76, pal.text, { angle: flip ? 82 : -98, flip, outline: pal.dark });
+  t.text(pal.words[2], 0.745, 0.255, 76, pal.text, { angle: flip ? 82 : -98, flip, outline: pal.dark });
   return t.textures();
 }
 
@@ -598,10 +607,10 @@ function paintHelmet(pal) {
     g.restore();
   };
   for (const s of [1, -1]) {
-    text('636', s * 124, 21, 104, pal.dark);
-    text('KRT', s * 60, -36, 58, pal.dark);
+    text(pal.words[3], s * 124, 21, 104, pal.dark);
+    text(pal.words[1], s * 60, -36, 58, pal.dark);
   }
-  text('NINJA', 0, 40, 40, pal.text);
+  text(pal.words[0], 0, 40, 40, pal.text);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = THREE.RepeatWrapping;
@@ -689,7 +698,7 @@ export class Rider {
   constructor({ livery = 'krt', detail = 1 } = {}) {
     this.group = new THREE.Group();
     this.group.name = 'Rider';
-    this.rest = solvePose(REST);
+    this.rest = solvePose(REST, 'zx6r'); // the same body on every bike
     this.bones = BONES.map((n) => {
       const b = new THREE.Bone();
       b.name = 'Rider-' + n;
@@ -837,7 +846,7 @@ export class Rider {
   }
 
   setLivery(name) {
-    const pal = PALETTE[name] || PALETTE.krt;
+    const pal = colours(name);
     if (typeof document === 'undefined' || this.livery === name) return;
     this.livery = name;
     const set = (mat, tex) => {

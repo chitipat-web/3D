@@ -172,7 +172,7 @@ function plate(g, x, y, w, h, r, fill) {
 }
 
 // As on television: revs, speed and gear low on the left, the lap on top.
-function figures(g, W, H, { rpm, v, gear, neutral, lean, lapOn, lapTime, fall }, slow) {
+function figures(g, W, H, { rpm, v, gear, neutral, lean, lapOn, lapTime, fall }, kind, slow) {
   const tall = H > W;
   const u = Math.min(W, H) / 1080;
   g.save();
@@ -182,7 +182,7 @@ function figures(g, W, H, { rpm, v, gear, neutral, lean, lapOn, lapTime, fall },
   g.textBaseline = 'alphabetic';
   plate(g, 0, -206, 474, 206, 18, DARK);
   const BARS = 24;
-  const lit = Math.round((Math.min(rpm, 16000) / 16000) * BARS);
+  const lit = Math.round(Math.min(1, rpm / kind.limit) * BARS);
   for (let i = 0; i < BARS; i++) {
     g.fillStyle = i >= lit ? 'rgba(255, 255, 255, 0.16)' : i > 21 ? '#ff4a3f' : i > 18 ? '#ffb02e' : '#7cd335';
     g.fillRect(24 + i * 17.8, -184, 13.6, 20);
@@ -208,7 +208,7 @@ function figures(g, W, H, { rpm, v, gear, neutral, lean, lapOn, lapTime, fall },
   g.translate(56 * u, (tall ? 190 : 56) * u);
   g.scale(u, u);
   g.textBaseline = 'middle';
-  const name = 'NINJA ZX-6R';
+  const name = `${kind.over} ${kind.name}`;
   const time = lapOn ? lapClock(Math.max(0, lapTime)) : '';
   g.font = `600 32px ${MONO}`;
   const late = time && g.measureText('0:00.00').width + 38;
@@ -304,7 +304,7 @@ export class ClipMaker {
       const raw = sound.kind === 'pcm';
       const day = new Date();
       const stamp = [day.getFullYear(), day.getMonth() + 1, day.getDate(), day.getHours(), day.getMinutes(), day.getSeconds()].map((q) => String(q).padStart(2, '0'));
-      const name = `zx6r-${stamp.slice(0, 3).join('')}-${stamp.slice(3).join('')}.${raw ? 'mov' : 'mp4'}`;
+      const name = `${this.ride.kind.id}-${stamp.slice(0, 3).join('')}-${stamp.slice(3).join('')}.${raw ? 'mov' : 'mp4'}`;
       const out = new File(file.finish(time), name, { type: raw ? 'video/quicktime' : 'video/mp4' });
       return Object.assign(out, { clip: { seconds: time, width: way.width, height: way.height, fps: way.framerate, codec: way.codec, sound: sound.kind } });
     } finally {
@@ -369,7 +369,7 @@ export class ClipMaker {
         stage.ears(take);
         stage.draw();
         g.drawImage(this.canvas, 0, 0, paper.width, paper.height);
-        if (run.labels) figures(g, paper.width, paper.height, ride.actor, ride.show.pace < 0.95);
+        if (run.labels) figures(g, paper.width, paper.height, ride.actor, ride.kind, ride.show.pace < 0.95);
         const frame = new VideoFrame(paper, { timestamp: Math.round(run.n * dt * 1e6), duration: Math.round(dt * 1e6) });
         encoder.encode(frame, { keyFrame: run.n % (way.framerate * 2) === 0 });
         frame.close();

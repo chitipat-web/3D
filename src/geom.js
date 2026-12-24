@@ -441,6 +441,9 @@ export function extrude(shp, depth, bevel = 0, bevelSegments = 2, curveSegments 
     curveSegments,
   });
   g.translate(0, 0, -(depth - 2 * bevel) / 2);
+  // three corners in a line face nowhere, and light on them is no number
+  const { position: p, normal: n } = g.attributes;
+  for (let i = 0; i < n.count; i++) if (!n.getX(i) && !n.getY(i) && !n.getZ(i)) n.setZ(i, Math.sign(p.getZ(i)) || 1);
   return g;
 }
 

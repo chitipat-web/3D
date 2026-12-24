@@ -86,7 +86,7 @@ function crease(pos, index, angle = 0.5) {
     let [x, y, z] = [0, 0, 0];
     for (const g of at[v]) {
       const d = (face[f * 3] * face[g * 3] + face[f * 3 + 1] * face[g * 3 + 1] + face[f * 3 + 2] * face[g * 3 + 2]) / (len[f] * len[g]);
-      if (d < least) continue;
+      if (d < least && len[f] > 1e-14) continue; // three corners in a line: as the faces around them
       x += face[g * 3];
       y += face[g * 3 + 1];
       z += face[g * 3 + 2];

@@ -9,7 +9,8 @@ import * as C from './accessory-chassis.js';
 import * as F from './accessory-fittings.js';
 import { merge } from './geom.js';
 import { TYRE, tyrePicture } from './chassis.js';
-import { FA, RA } from './layout.js';
+import { FA, RA, withLayout } from './layout.js';
+import { bikeOf } from './bikes.js';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const phys = (o) => new THREE.MeshPhysicalMaterial(o);
@@ -554,6 +555,93 @@ export const ITEMS = [
   { id: 'chain', group: 'wheels', name: 'โซ่ทอง', note: 'โซ่ทองกับสเตอร์หลังสีเดียวกับชุดอะโนไดซ์', hide: [], see: [[-0.2, 0.1, -1], [-0.55, 0.36, -0.1], 1.6], make: () => [] },
 ];
 
+// ---- the other two bikes
+// They take what goes on the bars (the same as the ZX-6R's, see src/r6.js), the
+// wheels, the chain and the tyres as it is; what covers or replaces a part of
+// theirs is cut to that part. Whatever is made to the shape of the ZX-6R alone
+// (seat cowl, screen, yoke, rearsets...) is not offered for them.
+const bars = (make) => (M, A, find) => withLayout('zx6r', () => make(M, A, find));
+const PLATE = ['PlateHolderArm', 'RearReflector', 'RearSignalStalks', 'RearSignalReflectors', 'RearSignalBulbs', 'RearSignals'];
+const EARS = ['MirrorShells', 'MirrorRims', 'MirrorBacks', 'MirrorGlass', 'MirrorFeet'];
+const EARS_R6 = [...EARS, 'MirrorSignalBed', 'MirrorSignalCups', 'FrontSignals', 'FrontSignalBulbs']; // the signals sit in them
+const EARS_CBR = [...EARS, 'MirrorBolts'];
+const item = (id) => ITEMS.find((q) => q.id === id);
+// the plates over the holes of the mirrors, and the race numbers: where on each bike
+const HOLES = {
+  r6: { at: [0.662, 0.931, 0.12], out: [0.745, 0.565, 0.35], along: [-0.059, 0.041, 0.054], wide: 0.62 },
+  cbr600rr: { at: [0.615, 0.951, 0.115], out: [0.62, 0.612, 0.485], along: [-0.036, 0.0235, 0.0155], wide: 1.12 },
+};
+const blockoffs = (kind) => (M, A, find) => {
+  const b = F.blockOffs(find('NoseCowl'), HOLES[kind]);
+  return [...b.plates.map((q, i) => ['Bodywork', 'BlockOff' + i, q, A.carbon]), ['Bodywork', 'BlockOffBolts', merge(b.bolts), A.anod]];
+};
+const barmirrors = (kind, hide) => ({
+  note: 'กระจกกลมปลายแฮนด์ ถอดกระจกเดิมออกแล้วปิดรู', hide,
+  make: (M, A, find) => {
+    const g = withLayout('zx6r', () => F.barMirrors());
+    return [['Controls', 'BarMirrors', g.shell, A.satin], ['Controls', 'BarMirrorClamps', g.ring, A.anod], ['Controls', 'BarMirrorGlass', g.glass, M.chrome], ...blockoffs(kind)(M, A, find)];
+  },
+});
+const numbers = (panel, where) => (M, A, find) => F.numberPlates([find(panel + 'Right'), find(panel + 'Left')], where).map((g, i) => ['Bodywork', i ? 'NumberLeft' : 'NumberRight', g, A.number]);
+const COMMON = {
+  exhaust: {
+    name: 'ปลอกท่อไทเทเนียม', note: 'ปลอกไทเทเนียม ฝาท้ายคาร์บอน ไส้โล่งขึ้น เสียงดุขึ้น', hide: ['SilencerCap'],
+    wear: (M, A) => ({ Silencer: A.titanium }),
+    make: (M, A, find) => [['Exhaust', 'SlipOnCarbon', P.weave(find('SilencerCap').geometry), A.carbon]],
+  },
+  tail: { name: 'ถอดขาป้าย', note: 'ถอดขาป้ายทะเบียนกับไฟเลี้ยวหลังแบบรถสนาม', hide: PLATE, make: () => [] },
+  sliders: {
+    name: 'กันล้มแกนล้อ', note: 'ลูกกันล้มปลายแกนล้อหน้าและหลัง กับปุ่มยกสแตนด์',
+    make: (...q) => item('sliders').make(...q).filter(([to]) => to !== 'MainFrame'),
+  },
+  pads: {
+    make: (M, A, find) => {
+      const tank = [find('FuelTank'), find('TankCover')].filter(Boolean);
+      const [r, l] = P.kneePads(tank);
+      return [['TankDetails', 'TankPad', P.tankPad(tank), A.carbon], ['TankDetails', 'KneePadRight', r, M.hexPad], ['TankDetails', 'KneePadLeft', l, M.hexPad]];
+    },
+  },
+  fork: { note: 'กระบอกทอง แกนเคลือบไทเทเนียมไนไตรด์', hide: [], make: () => [] },
+  yellow: { wear: (M, A) => ({ HeadlightLens: A.yellowLens, ProjectorLED: A.yellowLed, PositionLight: A.yellowLed }) },
+};
+for (const id of ['levers', 'leverguard', 'grips']) COMMON[id] = { make: bars(item(id).make) };
+for (const id of ['phone', 'laptimer']) COMMON[id] = { make: bars((...q) => item(id).make(...q).filter(([to]) => to === 'FrontFork').map(([, ...rest]) => ['Controls', ...rest])) };
+COMMON.carbonwheel = { hide: item('carbonwheel').hide.filter((n) => n !== 'RimStripe') };
+for (const id of ['forged', 'slicks', 'letters', 'chain', 'radguard', 'smoketail', 'glow', 'stands', 'warmers']) COMMON[id] = {};
+const OTHERS = {
+  r6: {
+    ...COMMON,
+    blockoffs: { hide: EARS_R6, note: 'ถอดกระจกพร้อมไฟเลี้ยวหน้าที่ฝังอยู่ ปิดรูด้วยแผ่นคาร์บอน ลู่ลมขึ้น', make: blockoffs('r6') },
+    barmirrors: barmirrors('r6', EARS_R6),
+    carbon: {
+      hide: ['Fender', 'RearHugger', 'HeatGuards', 'ChainGuard'],
+      make: (M, A, find) => [
+        ['FrontFender', 'CarbonFender', P.weaveRound(find('Fender').geometry, FA, 0.318), A.carbon], ['Swingarm', 'CarbonHugger', P.weaveRound(find('RearHugger').geometry, RA, 0.33), A.carbon],
+        ['Exhaust', 'CarbonHeatGuards', P.weave(find('HeatGuards').geometry), A.carbon], ['Swingarm', 'CarbonChainGuard', P.weave(find('ChainGuard').geometry), A.carbon],
+      ],
+    },
+    numbers: { make: numbers('LowerCowl', { x: 0.29, y: 0.465, w: 0.135, h: 0.108, climb: 0.1 }) },
+  },
+  cbr600rr: {
+    ...COMMON,
+    tail: { ...COMMON.tail, hide: [...PLATE, 'PlateHolderBolts', 'PlateHolderSockets'] },
+    discs: {},
+    carbon: {
+      note: 'บังโคลนหน้า บังโคลนหลัง และบังโซ่คาร์บอน', hide: ['FenderFront', 'FenderRear', 'RearHugger', 'ChainGuard'],
+      make: (M, A, find) => [
+        ['FrontFender', 'CarbonFender', P.weaveRound(find('FenderFront').geometry, FA, 0.318), A.carbon], ['FrontFender', 'CarbonFenderRear', P.weaveRound(find('FenderRear').geometry, FA, 0.318), A.carbon],
+        ['Swingarm', 'CarbonHugger', P.weaveRound(find('RearHugger').geometry, RA, 0.33), A.carbon], ['Swingarm', 'CarbonChainGuard', P.weave(find('ChainGuard').geometry), A.carbon],
+      ],
+    },
+    blockoffs: { hide: EARS_CBR, make: blockoffs('cbr600rr') },
+    barmirrors: barmirrors('cbr600rr', EARS_CBR),
+    numbers: { make: numbers('SideCowl', { x: 0.185, y: 0.6, w: 0.14, h: 0.112, climb: 0.2 }) },
+  },
+};
+const lists = { zx6r: ITEMS };
+// what can be fitted to that bike
+export const itemsFor = (kind) => (lists[kind] ??= ITEMS.filter((q) => OTHERS[kind][q.id]).map((q) => ({ ...q, ...OTHERS[kind][q.id] })));
+
 // ready-made sets for the page
 export const SETS = {
   track: {
@@ -590,13 +678,14 @@ export class Kit {
   // onAdd(mesh, parent): called once for every part when it is first made
   constructor(bike, { onAdd = null } = {}) {
     this.bike = bike;
+    this.items = itemsFor(bike.userData.bike || 'zx6r');
     this.M = bike.userData.materials;
     this.onAdd = onAdd;
     this.on = new Set();
     this.parts = new Map(); // id -> meshes
     this.color = 'gold';
     this.wheel = 'stock';
-    this.number = '636'; // on the race plates
+    this.number = bikeOf(bike.userData.bike).number; // on the race plates
     this.parked = true;
     this.angle = 0;
     const { M } = this;
@@ -690,28 +779,28 @@ export class Kit {
   set(ids, { color = this.color, wheel = this.wheel, number: no = this.number } = {}) {
     this.on = new Set();
     for (const id of ids) {
-      const item = ITEMS.find((q) => q.id === id);
+      const item = this.items.find((q) => q.id === id);
       if (!item) continue;
       // of the parts that go in the same place the last one stays
-      for (const q of ITEMS) if (q !== item && clash(q, item)) this.on.delete(q.id);
+      for (const q of this.items) if (q !== item && clash(q, item)) this.on.delete(q.id);
       this.on.add(id);
     }
     if (ANOD[color]) this.color = color;
     if (WHEELS[wheel]) this.wheel = wheel;
     this.#number(no);
     const off = new Set();
-    for (const item of ITEMS) {
+    for (const item of this.items) {
       const on = this.on.has(item.id);
       if (on && !this.parts.has(item.id)) this.#build(item);
       if (on) item.hide.forEach((n) => off.add(n));
     }
-    for (const item of ITEMS) for (const m of this.parts.get(item.id) || []) {
+    for (const item of this.items) for (const m of this.parts.get(item.id) || []) {
       m.userData.fit = this.on.has(item.id) && !off.has(m.name);
       m.visible = m.userData.fit && (this.parked || !m.userData.park);
     }
     this.#dress();
     const own = new Set([...this.parts.values()].flat());
-    const names = new Set(ITEMS.flatMap((q) => q.hide));
+    const names = new Set(this.items.flatMap((q) => q.hide));
     this.bike.traverse((o) => {
       if (!o.isMesh || !names.has(o.name) || own.has(o)) return;
       if (o.userData.off && !off.has(o.name)) o.visible = true;
@@ -724,7 +813,7 @@ export class Kit {
   // stock parts in another finish, and back in their own
   #dress() {
     const wear = new Map();
-    for (const item of ITEMS) if (item.wear && this.on.has(item.id)) for (const [name, m] of Object.entries(item.wear(this.M, this.#materials()))) wear.set(name, m);
+    for (const item of this.items) if (item.wear && this.on.has(item.id)) for (const [name, m] of Object.entries(item.wear(this.M, this.#materials()))) wear.set(name, m);
     this.bike.traverse((o) => {
       if (!o.isMesh || !(o.userData.own || wear.has(o.name))) return;
       const m = wear.get(o.name);

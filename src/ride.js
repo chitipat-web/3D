@@ -1,8 +1,8 @@
 // Ride mode: puts the model on the circuit, poses its moving parts from the
 // riding model (src/ride-physics.js), and runs the cameras, controls and HUD.
 import * as THREE from 'three';
-import { FA, RA, SD, PIVOT, R_FRONT, R_REAR, steerAt } from './layout.js';
-import { Track, RideSim, keySteer, STOCK } from './ride-physics.js';
+import { FA, RA, SD, PIVOT, R_FRONT, R_REAR, CHAIN_RR, steerAt } from './layout.js';
+import { Track, RideSim, keySteer, stockOf } from './ride-physics.js';
 import { tune, setupKey, pilotLap } from './tuning.js';
 import { LapPath } from './ghost-path.js';
 import { Ghost } from './ghost.js';
@@ -16,7 +16,7 @@ import { LOOKS, SUN, air, createSky, loadSky, outdoorEnvironment, setLook } from
 import { Shade } from './ride-shade.js';
 import { loadTrees } from './ride-trees.js';
 import { bodyPose, newBody } from './rider-pose.js';
-import { chainLinks, CHAIN_RR } from './frame.js';
+import { chainLinks } from './frame.js';
 import { Film, act, actor, fallCamera, onAir, placeCameras } from './replay.js';
 import { ReplayBar } from './replay-bar.js';
 
@@ -29,9 +29,10 @@ const CAMERAS = ['chase', 'both', 'side', 'front', 'rider'];
 const REPLAY_CAMERAS = ['tv', 'heli', 'chase', 'side', 'front', 'rider'];
 const RIDER_LIFT = { chase: 0.5, both: 0.5, side: 0.16, front: 0.16, rider: 0 };
 const CAMERA_NAMES = { chase: 'ตามหลัง', both: 'สองคัน', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่', tv: 'ถ่ายทอดสด', heli: 'โดรน' };
-const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Controls'];
+const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Controls', 'FrontReservoir'];
 const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
-const LAPS = 'zx6r-ride-laps-4'; // best laps, one for each mode and set of accessories
+const SLIDING = ['ForkStanchions', 'ForkFeet', 'ForkFootBolts', 'ForkDampers', 'ForkDamperPits', 'FrontAxleEnds', 'FrontAxleBore']; // of the fork
+const LAPS = 'zx6r-ride-laps-4'; // best laps, one for each bike, circuit, mode and set of accessories
 const MODE = 'zx6r-ride-mode'; // 'real' or 'easy'
 const LIGHT = 'zx6r-ride-light'; // one of LOOKS
 const COURSE = 'zx6r-ride-course'; // one of COURSES
@@ -86,8 +87,9 @@ const clock = (t) => (t ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(
 
 export class Ride {
   // hooks: { onEnter, onExit, getRider, kit, warm }
-  constructor({ scene, camera, canvas, renderer, bike, materials, lights, floor, engine, small, reducedMotion, hooks }) {
-    Object.assign(this, { scene, camera, canvas, renderer, bike, M: materials, lights, floor, engine, small, reducedMotion, hooks });
+  // kind: which bike it is, see src/bikes.js
+  constructor({ scene, camera, canvas, renderer, bike, kind, lights, floor, engine, small, reducedMotion, hooks }) {
+    Object.assign(this, { scene, camera, canvas, renderer, bike, kind, M: bike.userData.materials, lights, floor, engine, small, reducedMotion, hooks });
     this.active = false;
     this.loading = false; // getting ready, behind the cover
     this.light = new LightBike();
@@ -108,7 +110,7 @@ export class Ride {
     this.show = null; // while a replay is on: see watch()
     this.beat = 0; // clock for everything that trembles, s
     this.setup = ''; // accessories fitted, '' = stock
-    this.laps = {}; // 'mode|set-up' -> { t: seconds, s: times along the lap, o: line, lead }
+    this.laps = {}; // see #key -> { t: seconds, s: times along the lap, o: line, lead }
     this.old = {}; // 'mode|set-up' or set-up -> seconds, on the bike and track of before
     this.sim.real = true;
     this.look = 'evening';
@@ -164,9 +166,15 @@ export class Ride {
 
   #build() {
     const old = this.#circuit();
-    if (this.rig) return old;
-    const { scene, bike } = this;
-    this.ghost = new Ghost(bike, this.hooks.kit, { small: this.small });
+    if (!this.rig) this.#stage();
+    if (this.parts) return old;
+    this.#fit();
+    return old;
+  }
+
+  // what the ride needs whichever bike it is
+  #stage() {
+    const { scene } = this;
     this.sky = createSky();
     this.sky.scale.setScalar(3400);
     this.envs = {};
@@ -179,19 +187,14 @@ export class Ride {
     this.tip.add(this.roll);
     this.roll.add(this.sprung);
     this.effects = new Effects({ small: this.small });
-    this.beds = this.#beds();
     // steering head: turns about the fork's axis
     this.steerHead = new THREE.Group();
-    this.steerHead.position.copy(steerAt(0));
     this.steerIn = new THREE.Group();
-    this.steerIn.position.copy(steerAt(0)).negate();
     this.steerHead.add(this.steerIn);
     this.slideIn = new THREE.Group(); // what slides along the fork
     this.steerIn.add(this.slideIn);
     this.swing = new THREE.Group();
-    this.swing.position.copy(PIVOT);
     this.swingIn = new THREE.Group();
-    this.swingIn.position.copy(PIVOT).negate();
     this.swing.add(this.swingIn);
     // shade right under the bike
     const cs = this.floor.getObjectByName('ContactShadow');
@@ -204,14 +207,28 @@ export class Ride {
       this.rig.add(this.shade);
     }
     this.sunTarget = this.lights.key.target;
+    scene.add(this.sky, this.rig, this.effects.group);
+  }
 
+  // the parts of this bike that move, and what stands in for them at speed
+  #fit() {
+    const { bike } = this;
+    this.ghost = new Ghost(bike, this.hooks.kit, { small: this.small });
+    this.beds = this.#beds();
+    this.steerHead.position.copy(steerAt(0));
+    this.steerIn.position.copy(steerAt(0)).negate();
+    this.swing.position.copy(PIVOT);
+    this.swingIn.position.copy(PIVOT).negate();
     this.parts = {};
-    for (const n of [...STEERED, ...SWUNG]) this.parts[n] = bike.getObjectByName(n);
+    for (const n of [...STEERED, ...SWUNG]) {
+      const o = bike.getObjectByName(n);
+      if (o) this.parts[n] = o;
+    }
     const fork = this.parts.FrontFork;
     // the caps mesh holds pieces of both the fixed and the sliding tubes
     const caps = fork.getObjectByName('ForkCaps');
     const low = new THREE.Mesh();
-    if (caps) {
+    if (caps && !fork.getObjectByName('ForkFootBolts')) {
       const [a, b] = splitGeometry(caps.geometry, (c) => c.y < 0.6);
       caps.geometry = b;
       low.geometry = a;
@@ -220,7 +237,7 @@ export class Ride {
       low.name = 'ForkCapsLower';
       fork.add(low);
     }
-    this.sliding = [...['ForkStanchions', 'ForkFeet', 'FrontAxleEnds'].map((n) => fork.getObjectByName(n)), low, this.parts.FrontWheel, this.parts.FrontCalipers, this.parts.FrontFender].filter(Boolean);
+    this.sliding = [...SLIDING.map((n) => fork.getObjectByName(n)), low.name && low, this.parts.FrontWheel, this.parts.FrontCalipers, this.parts.FrontFender].filter(Boolean);
 
     // spokes and drilled discs turn into a smooth blur as the wheels speed up
     this.blur = [];
@@ -287,8 +304,19 @@ export class Ride {
       if (o.geometry.boundingSphere.radius < 0.035) this.tiny.add(o);
     });
     this.stillChain = ['ChainPlates', 'ChainRollers'].map((n) => drive.getObjectByName(n));
-    scene.add(this.sky, this.rig, this.ghost.group, this.effects.group);
-    return null;
+    this.scene.add(this.ghost.group);
+  }
+
+  // Another bike in place of the one before, whose shapes and paint are thrown
+  // away by whoever had it built (src/viewer.js).
+  setBike(bike, kind) {
+    if (this.active || this.loading) return;
+    Object.assign(this, { bike, kind, M: bike.userData.materials, setup: '', guest: null, parts: null });
+    if (this.pick === 'guest') this.pick = null;
+    if (!this.ghost) return; // not ridden yet
+    for (const { ring } of this.blur) ring.m.dispose();
+    this.ghost.dispose();
+    this.ghost = null;
   }
 
   // How far the bike has to come up to lie on its side instead of in the road:
@@ -318,13 +346,17 @@ export class Ride {
   // the stock bike on autopilot, to compare with: from the grid, and flying
   get pilot() {
     const { real } = this.sim;
-    return (this.pilots[real] ??= [true, false].map((standing) => pilotLap(STOCK, this.track, standing, real)));
+    const { id } = this.kind;
+    return (this.pilots[`${id} ${real}`] ??= [true, false].map((standing) => pilotLap(stockOf(id), this.track, standing, real)));
   }
 
-  // where the record of a set-up is kept
+  // where the record of a set-up is kept: [bike:][circuit/]mode|set-up
   #key(setup = this.setup) {
-    const { id } = this.track.course;
-    return `${id === 'hills' ? '' : `${id}/`}${this.sim.real ? 'real' : 'easy'}|${setup}`; // the first circuit had no name yet
+    return this.#place(this.track.course.id, this.sim.real) + setup;
+  }
+  #place(course, real) {
+    const { id } = this.kind;
+    return `${id === 'zx6r' ? '' : `${id}:`}${course === 'hills' ? '' : `${course}/`}${real ? 'real' : 'easy'}|`; // the first bike and circuit had no names yet
   }
 
   // On the middle grid box, with what is fitted and the mode chosen.
@@ -336,14 +368,14 @@ export class Ride {
     if (key !== this.setup || this.raced !== this.#key(key)) sim.last = null;
     this.setup = key;
     this.raced = this.#key();
-    sim.setSpec(tune(kit.on));
+    sim.setSpec(tune(kit.on, this.kind.id));
     sim.best = this.laps[this.#key()]?.t || null;
     this.rival = null;
     this.held = 0;
     this.#put('#ride-result', '');
     this.#put('#ride-bike', key ? `${kit.on.size} ชิ้น` : 'ไม่มี');
     this.#put('#ride-mode-name', sim.real ? 'สมจริง' : 'ขี่ง่าย');
-    const old = this.track.course.id === 'hills' && (this.old[this.#key()] || this.old[key]);
+    const old = this.kind.id === 'zx6r' && this.track.course.id === 'hills' && (this.old[this.#key()] || this.old[key]);
     for (const el of document.querySelectorAll('.ride-old')) el.hidden = !old;
     if (old) this.#put('#ride-old', clock(old));
     $('#ride').dataset.mode = sim.real ? 'real' : 'easy';
@@ -420,13 +452,14 @@ export class Ride {
     await paint();
     const { bike, light, parts, chain, blur, hooks: { kit } } = this;
     race?.start();
-    const frames = new Map([this.steerIn, this.swingIn, parts.FrontWheel, parts.RearWheel, kit.damperBody, kit.damperRod, this.M.gauge?.needle].filter(Boolean).map((o) => [o, o]));
+    const { gauge } = this.M;
+    const frames = new Map([this.steerIn, this.swingIn, parts.FrontWheel, parts.RearWheel, kit.damperBody, kit.damperRod, gauge?.needle].filter(Boolean).map((o) => [o, o]));
     for (const o of this.sliding) if (!frames.has(o)) frames.set(o, this.slideIn);
     LightBike.hook(this.renderer);
     await light.show({
       bike, frames, rider: this.rider, tiny: this.tiny,
       alone: new Set([...blur.flatMap((q) => q.sharp), ...kit.spokes()]),
-      skip: new Set([...chain, ...blur.map((q) => q.ring.g)]),
+      skip: new Set([...chain, ...blur.map((q) => q.ring.g), gauge?.bends && gauge.needle]),
       keep: new Set([this.M.ledRed, this.rider.mat.trim]),
       tell: (k) => tell(0.55 + 0.25 * k),
     });
@@ -453,6 +486,7 @@ export class Ride {
     bike.add(this.steerHead, this.swing);
     for (const [names, to] of [[STEERED, this.steerIn], [SWUNG, this.swingIn]]) for (const n of names) {
       const o = this.parts[n];
+      if (!o) continue;
       this.saved.parents.set(o, [o.parent, o.position.clone(), o.rotation.clone()]);
       to.add(o);
     }
@@ -597,7 +631,7 @@ export class Ride {
     const courses = Object.keys(COURSES);
     return {
       real,
-      target: course.target[real ? 'real' : 'easy'],
+      target: course.target[this.kind.id][real ? 'real' : 'easy'],
       course: { name: course.name, about: course.about, at: courses.indexOf(course.id), of: courses.length },
       best: own?.t || 0,
       mode: { name: real ? 'สมจริง' : 'ขี่ง่าย', at: real ? 0 : 1, of: 2 },
@@ -902,7 +936,7 @@ export class Ride {
       delete this.laps[key]; // newest last
       const list = (a, d) => a.map((q) => +q.toFixed(d));
       this.laps[key] = { t: +sim.best.toFixed(3), s: list(sim.bestSplit, 3), o: list(sim.bestLine, 2), lead: +sim.bestLead.toFixed(3) };
-      const others = Object.keys(this.laps).filter((k) => !k.endsWith('|'));
+      const others = Object.keys(this.laps).filter((k) => !k.endsWith('|')); // those of tuned bikes
       if (others.length > 16) delete this.laps[others[0]];
       try {
         localStorage.setItem(LAPS, JSON.stringify(this.laps));
@@ -1531,7 +1565,7 @@ export class Ride {
   // The fastest lap of all set-ups on a circuit, for the board, with every
   // moment of it known; and how long that circuit is.
   fastest(course, real) {
-    const at = `${course === 'hills' ? '' : `${course}/`}${real ? 'real' : 'easy'}|`;
+    const at = this.#place(course, real);
     const all = Object.entries(this.laps).filter(([k, v]) => k.startsWith(at) && v.s && v.o).map(([, v]) => v);
     if (!all.length) return null;
     const lap = all.reduce((a, b) => (b.t < a.t ? b : a));
@@ -1671,8 +1705,9 @@ export class Ride {
       }
     }
     const bar = $('#ride-rpm');
-    bar.style.transform = `scaleX(${clamp(sim.rpm / 16000, 0, 1).toFixed(3)})`;
-    const zone = sim.rpm > 14800 ? 'red' : sim.rpm > 12500 ? 'amber' : '';
+    const revs = sim.rpm / this.kind.limit;
+    bar.style.transform = `scaleX(${clamp(revs, 0, 1).toFixed(3)})`;
+    const zone = revs > 0.925 ? 'red' : revs > 0.781 ? 'amber' : '';
     if (zone !== this.zone) bar.dataset.zone = this.zone = zone;
     this.dot.setAttribute('cx', sim.x.toFixed(0));
     this.dot.setAttribute('cy', sim.z.toFixed(0));

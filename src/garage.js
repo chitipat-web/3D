@@ -3,11 +3,18 @@
 // all of it and the bike.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { limitGlints } from './nooks.js';
 
 const MIRROR = 28; // the layer of what shows in the floor
 const HIGH = 3.5; // the ceiling
 const WIDE = 7.6; // from the middle to the wall
-const LIME = new THREE.Color(0.2, 1, 0.03);
+// the light bars and the paint on the floor go with the bike
+const TONES = {
+  zx6r: { light: new THREE.Color(0.2, 1, 0.03), paint: '#76d61c', line: 'rgba(126,211,33,0.55)' },
+  r6: { light: new THREE.Color(0.03, 0.3, 1.5), paint: '#2f7dff', line: 'rgba(60,130,255,0.6)' },
+  cbr600rr: { light: new THREE.Color(1.35, 0.07, 0.04), paint: '#f0382c', line: 'rgba(240,60,44,0.6)' },
+};
+const toneOf = (kind) => TONES[kind?.id] || TONES.zx6r;
 const COOL = new THREE.Color(0.86, 0.95, 1);
 const { cos, sin, PI, hypot, sqrt, abs, max, min } = Math;
 
@@ -65,7 +72,8 @@ function wallBars(list) {
 }
 
 const PANELS = 20; // round the wall
-function wallPicture(words) {
+// kind: whose names are on it, or null for none yet; tone: of the stripe
+function wallPicture(kind, tone) {
   const t = canvas(2048, 512, (g, w, h) => {
     const s = g.createLinearGradient(0, 0, 0, h);
     s.addColorStop(0, '#1d2320');
@@ -89,13 +97,15 @@ function wallPicture(words) {
     }
     g.fillStyle = '#0a0d0b';
     g.fillRect(0, h - 58, w, 58);
-    g.fillStyle = 'rgba(126,211,33,0.55)';
+    g.fillStyle = tone.line;
     g.fillRect(0, h - 62, w, 4);
-    if (!words) return;
-    g.font = "italic 900 250px Kanit, 'Arial Black', sans-serif";
+    if (!kind) return;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    for (const [x, t] of [[w * 0.25, 'NINJA'], [w * 0.75, 'ZX-6R']]) {
+    for (const [x, t] of [[w * 0.25, kind.over], [w * 0.75, kind.name]]) {
+      const font = (size) => (g.font = `italic 900 ${size}px Kanit, 'Arial Black', sans-serif`);
+      font(250);
+      font(Math.min(250, (250 * 850) / g.measureText(t).width));
       g.fillStyle = 'rgba(226,238,230,0.15)';
       g.fillText(t, x, h * 0.45);
     }
@@ -105,8 +115,8 @@ function wallPicture(words) {
   return t;
 }
 
-// paint on the floor: a bay for the bike, in white and lime
-function floorPicture() {
+// paint on the floor: a bay for the bike, in white and a colour
+function floorPicture(color) {
   return canvas(1024, 1024, (g, w) => {
     g.fillStyle = '#000';
     g.fillRect(0, 0, w, w);
@@ -136,7 +146,7 @@ function floorPicture() {
       g.scale(1, s);
       g.fillStyle = 'rgba(232,240,235,0.9)';
       slab(-1.75 * m, 0.93 * m, 3.1 * m, 0.045 * m, 0.03 * m);
-      g.fillStyle = '#76d61c';
+      g.fillStyle = color;
       for (let k = 0; k < 3; k++) slab((1.45 + k * 0.17) * m, 0.93 * m, 0.1 * m, 0.045 * m, 0.03 * m);
       g.restore();
     }
@@ -166,12 +176,13 @@ export class Garage {
       if (k % 5 === 1) for (let q = 0; q < 3; q++) lime.push([a + (q - 1) * 0.05, 0.42, 2.75, 0.07 - 0.018 * q, 0.13]);
       else if (k % 5 === 3) white.push([a, 0.42, 2.9, 0.045]);
     }
-    this.lime = new THREE.Mesh(wallBars(lime), glow(LIME, 5));
+    this.tone = TONES.zx6r;
+    this.lime = new THREE.Mesh(wallBars(lime), glow(this.tone.light, 5));
     this.white = new THREE.Mesh(wallBars(white), glow(COOL, 5));
     this.lamps = [this.tubes, this.lime, this.white];
 
     const wall = new THREE.CylinderGeometry(WIDE, WIDE, HIGH, PANELS * 3, 1, true);
-    const picture = wallPicture(false);
+    const picture = wallPicture(null, this.tone);
     this.wall = new THREE.Mesh(wall, new THREE.MeshBasicMaterial({ map: picture, side: THREE.BackSide, fog: false }));
     this.wall.position.y = HIGH / 2;
     const top = new THREE.Mesh(new THREE.CircleGeometry(WIDE, 48), new THREE.MeshBasicMaterial({ color: 0x0a0d0c, fog: false }));
@@ -181,7 +192,7 @@ export class Garage {
     this.room.add(this.wall, top, ...this.lamps);
 
     this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-    const paint = floorPicture();
+    const paint = floorPicture(this.tone.paint);
     const m = new THREE.MeshLambertMaterial({ color: 0x363d3f }); // the shine is all in the mirror
     this.uniforms = { gPaint: { value: paint }, gMirror: { value: this.target.texture }, gSize: { value: new THREE.Vector2(1, 1) } };
     m.onBeforeCompile = (s) => {
@@ -223,17 +234,29 @@ export class Garage {
     this.floor.add(s);
   }
 
-  // the lettering, once its typeface is there
-  words() {
-    const t = wallPicture(true);
-    this.wall.material.map.dispose();
-    this.wall.material.map = t;
+  // for that bike; lettered: its names too, once their typeface is there
+  words(kind, lettered = true) {
+    const tone = toneOf(kind);
+    const swap = (old, t) => {
+      old.dispose();
+      old.image.width = old.image.height = 1;
+      return t;
+    };
+    const { material } = this.wall;
+    material.map = swap(material.map, wallPicture(lettered ? kind : null, tone));
+    if (tone === this.tone) return;
+    this.tone = tone;
+    const { gPaint } = this.uniforms;
+    gPaint.value = swap(gPaint.value, floorPicture(tone.paint));
+    this.lime.material.userData.full.copy(tone.light).multiplyScalar(5);
+    this.env?.dispose(); // the paint reflects them
+    this.env = null;
   }
 
   // What the paint reflects: the same lights, and dim soft boxes at the sides
   // that give the black panels their shape.
   environment(renderer) {
-    if (this.env) return this.env;
+    if (this.env) return this.env.texture;
     const s = new THREE.Scene();
     const add = (g, color, k, place) => {
       const o = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(k), side: THREE.DoubleSide }));
@@ -243,10 +266,9 @@ export class Garage {
     };
     const dark = new THREE.Color(0.02, 0.024, 0.022);
     add(new THREE.SphereGeometry(20, 24, 12), dark, 1);
-    const g = new THREE.Group();
     add(this.tubes.geometry, COOL, 26, (o) => (o.position.y = -0.6));
     add(new THREE.PlaneGeometry(7, 3.4), COOL, 1.1, (o) => (o.position.set(0, HIGH - 0.4, 0), (o.rotation.x = PI / 2)));
-    add(this.lime.geometry, LIME, 5, (o) => (o.position.y = -0.6));
+    add(this.lime.geometry, this.tone.light, 5, (o) => (o.position.y = -0.6));
     add(this.white.geometry, COOL, 9, (o) => (o.position.y = -0.6));
     for (const z of [1, -1]) {
       add(new THREE.PlaneGeometry(7, 0.9), COOL, 2.4, (o) => { o.position.set(0.4, 1.5, z * 6.4); o.lookAt(0, 0, 0); });
@@ -254,11 +276,15 @@ export class Garage {
     }
     add(new THREE.PlaneGeometry(1.6, 2.2), COOL, 1.2, (o) => { o.position.set(6.4, 1.6, 1.2); o.lookAt(0, 0, 0); });
     add(new THREE.CircleGeometry(WIDE, 48), new THREE.Color(0.1, 0.112, 0.108), 1, (o) => { o.rotation.x = PI / 2; o.position.y = -0.6; });
-    s.add(g);
     const pm = new THREE.PMREMGenerator(renderer);
-    this.env = pm.fromScene(s, 0.006, 0.1, 60, { size: 512 }).texture;
+    this.env = pm.fromScene(s, 0.006, 0.1, 60, { size: 512 });
     pm.dispose();
-    return this.env;
+    const lamps = [this.tubes, this.lime, this.white].map((o) => o.geometry);
+    for (const o of s.children) {
+      if (!lamps.includes(o.geometry)) o.geometry.dispose();
+      o.material.dispose();
+    }
+    return this.env.texture;
   }
 
   // 0 dark, 1 all on; the lamps come on one group after the other
@@ -310,7 +336,9 @@ export class Garage {
     // three.js works out the rider's pose once a picture, and drawing the shadows
     // counts for the next one: upside down it is a picture of its own
     renderer.info.render.frame++;
+    limitGlints(8); // one of them would light up a whole patch of the blurred picture
     renderer.render(scene, camera);
+    limitGlints();
     renderer.info.render.frame++;
     renderer.setRenderTarget(was.target);
     scene.environmentRotation.set(0, spin, 0);

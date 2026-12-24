@@ -5,7 +5,7 @@
 // lettering in one picture and one material, in three grades of detail.
 import * as THREE from 'three';
 import { MeshoptSimplifier as Mo } from './vendor/meshopt_simplifier.js';
-import { RA, FA, R_FRONT, R_REAR } from './layout.js';
+import { RA, FA, R_FRONT, R_REAR, withLayout } from './layout.js';
 import { ROAD_HALF } from './ride-physics.js';
 import { placeOn } from './ghost-path.js';
 import { falling, seated } from './net-move.js';
@@ -278,7 +278,9 @@ function lookOf(m, name, M) {
 // A bike as it stands there now, and its rider: what several friends with the
 // same look can share. bike: at rest in the ride rig; light: the LightBike,
 // which has thinned most of its parts already.
-export function modelOf({ bike, rider, light, M, wheels }) {
+export function modelOf({ bike, rider, light }) {
+  const M = bike.userData.materials;
+  const wheels = ['FrontWheel', 'RearWheel'].map((n) => bike.getObjectByName(n));
   bike.updateWorldMatrix(true, true);
   const home = bike.matrixWorld.clone().invert();
   const names = ['Body', 'Front', 'Rear'];
@@ -300,7 +302,8 @@ export function modelOf({ bike, rider, light, M, wheels }) {
       const screen = GLASS.test(o.name);
       if (!m.visible || (LEAVE.test(o.name) && !under && !RED.test(o.name)) || (m.transparent && !under && !screen && !RED.test(o.name)) || m.type === 'MeshBasicMaterial') continue;
       const map = m.map?.image?.width ? m.map : null;
-      const own = map && !!(under || inside || /^decal|^number/.test(m.name) || m === M.decalSide || m === M.decalSideL || m === M.decalLower || m === M.decalLowerL || m === M.plate || o.name.includes('Number'));
+      const { ppm } = map?.userData ?? {}; // artwork drawn to scale
+      const own = map && !!(under || inside || ppm || /^decal|^number/.test(m.name) || m === M.decalSide || m === M.decalSideL || m === M.decalLower || m === M.decalLowerL || m === M.plate || o.name.includes('Number'));
       const want = [...(own ? ['uv'] : []), ...(m.vertexColors ? ['color'] : []), ...(o.isSkinnedMesh ? ['skinIndex', 'skinWeight'] : [])];
       const got = light.lighter(geometry, group, want);
       if (!got.index.length) continue;
@@ -318,7 +321,7 @@ export function modelOf({ bike, rider, light, M, wheels }) {
         look.color.set(0xffffff);
         const host = under && M[under[1]];
         if (host) look.surf = lookOf(host, '', M).surf;
-        (inside ? cloth : sheet).use(map, got.uv, inside ? { 512: 236, 1536: 560 }[map.image.width] || 640 : under ? 420 : map.image.width > 2000 ? 1500 : 200, host ? `#${host.color.getHexString()}` : null);
+        (inside ? cloth : sheet).use(map, got.uv, inside ? { 512: 236, 1536: 560 }[map.image.width] || 640 : under ? 420 : ppm ? (map.image.width / ppm) * 520 : map.image.width > 2000 ? 1500 : 200, host ? `#${host.color.getHexString()}` : null);
       } else if (map) look.color.multiply(tone(map));
       if (screen) glass.push({ g: reduce(got, FINE), matrix, look });
       else (inside ? suit : parts[frame]).push({ g: reduce(got, inside ? FINE * 0.8 : FINE), matrix, look, bone });
@@ -334,7 +337,7 @@ export function modelOf({ bike, rider, light, M, wheels }) {
     for (const c of o.children) walk(c, frame, inside);
   };
   walk(bike, 0, false);
-  const model = { map: sheet.paint(), cloth: cloth.paint(), users: 0 };
+  const model = { kind: bike.userData.bike, map: sheet.paint(), cloth: cloth.paint(), users: 0 };
   names.forEach((n, i) => (model[n] = weldAll(parts[i], sheet, false)));
   model.Rider = weldAll(suit, cloth, true);
   model.Glass = glass.length ? weldAll(glass, sheet, false) : null;
@@ -409,8 +412,10 @@ export class Rival {
     };
     put(model.Body, this.mats[0]);
     this.turn = [put(model.Front, this.mats[0]), put(model.Rear, this.mats[0])];
-    this.turn[0].position.copy(FA);
-    this.turn[1].position.copy(RA);
+    withLayout(model.kind, () => {
+      this.turn[0].position.copy(FA);
+      this.turn[1].position.copy(RA);
+    });
     if (model.Glass) put(model.Glass, this.mats[2]).renderOrder = 4;
     // bones of its own; they and the skin move as one (see Tumble)
     this.riderGroup = new THREE.Group();
@@ -459,7 +464,10 @@ export class Rival {
 
   // q: from Follow, or null while there is nothing to show; sim: the real
   // bike; world: { ground(x, z), fence(p, d), beds, scene, clock, calm }
-  update(q, sim, camera, dt, world) {
+  update(...all) {
+    withLayout(this.model.kind, () => this.#update(...all)); // it may be another kind of bike than the real one
+  }
+  #update(q, sim, camera, dt, world) {
     this.group.visible = !!q;
     this.seen = !!q;
     if (!q) {

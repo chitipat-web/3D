@@ -18,21 +18,22 @@ export const LEVELS = ['own', 'easy', 'mid', 'hard'];
 // their own. Seats 6 and up, so that a friend can always come in.
 const FIRST = SEATS;
 const CREW = [
-  ['ต้น', 'gray', 'gold', ['exhaust', 'tail', 'numbers'], '24'],
-  ['ฟ้า', 'blue27', 'gold', ['wings', 'belly', 'numbers'], '9'],
-  ['บอย', 'black27', 'red', ['shorty', 'tail', 'slicks', 'numbers'], '71'],
-  ['มิว', 'silver27', 'gold', ['screen', 'seat', 'numbers'], '15'],
-  ['แบงค์', 'green27', 'black', ['wings', 'exhaust', 'slicks', 'numbers'], '88'],
-  ['ไอซ์', 'gray26', 'gold', ['belly', 'blockoffs', 'numbers'], '33'],
-  ['ปอนด์', 'krt', 'black', ['shorty', 'seat', 'numbers'], '5'],
-  ['เมย์', 'blue27', 'red', ['tail', 'screen', 'numbers'], '62'],
+  ['ต้น', 'zx6r', 'gray', 'gold', ['exhaust', 'tail', 'numbers'], '24'],
+  ['ฟ้า', 'r6', 'r6blue', 'gold', ['exhaust', 'tail', 'numbers'], '9'],
+  ['บอย', 'cbr600rr', 'cbrblack', 'red', ['tail', 'slicks', 'numbers'], '71'],
+  ['มิว', 'r6', 'r6white', 'gold', ['blockoffs', 'sliders', 'numbers'], '15'],
+  ['แบงค์', 'zx6r', 'green27', 'black', ['wings', 'exhaust', 'slicks', 'numbers'], '88'],
+  ['ไอซ์', 'cbr600rr', 'cbrred', 'gold', ['tail', 'discs', 'numbers'], '33'],
+  ['ปอนด์', 'zx6r', 'krt', 'black', ['shorty', 'seat', 'numbers'], '5'],
+  ['เมย์', 'zx6r', 'blue27', 'red', ['tail', 'screen', 'numbers'], '62'],
 ];
 export const cleanName = (s) => [...String(s ?? '').normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}<>]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 16).join('') || 'นักบิด';
 const word = (s, d) => (typeof s === 'string' && /^[a-z0-9-]{1,24}$/i.test(s) ? s : d);
-// the livery, accessories and colours, to draw the bike with
+// which bike it is, its livery, accessories and colours, to draw it with; an app
+// from before there were three says nothing of the first
 export function cleanLook(o) {
   const kit = Array.isArray(o?.kit) ? o.kit.filter((k) => typeof k === 'string' && word(k)).slice(0, 60) : [];
-  return { paint: word(o?.paint, 'krt'), kit, color: word(o?.color, 'gold'), wheel: word(o?.wheel, 'stock'), number: String(o?.number ?? '').replace(/[^0-9]/g, '').slice(0, 3) };
+  return { bike: word(o?.bike, 'zx6r'), paint: word(o?.paint, 'krt'), kit, color: word(o?.color, 'gold'), wheel: word(o?.wheel, 'stock'), number: String(o?.number ?? '').replace(/[^0-9]/g, '').slice(0, 3) };
 }
 // bots: how many computer riders, where there is room on the grid; level: what
 // was asked for; skill: how fast that is, as a share of what the bike can do
@@ -145,9 +146,9 @@ export class Room {
     this.state.riders = [...this.people, ...old];
     const free = CREW.filter(([name]) => !old.some((r) => r.name === name));
     for (let i = old.length; i < n; i++) {
-      const [name, paint, color, kit, number] = free.splice(Math.floor(Math.random() * free.length), 1)[0];
+      const [name, bike, paint, color, kit, number] = free.splice(Math.floor(Math.random() * free.length), 1)[0];
       const id = [...Array(SEATS).keys()].map((k) => k + FIRST).find((k) => !this.rider(k));
-      this.riders.push({ id, bot: true, name, look: { paint, kit, color, wheel: 'stock', number }, away: 0, in: false, here: true, lap: 0, ms: 0, best: 0, out: false });
+      this.riders.push({ id, bot: true, name, look: { bike, paint, kit, color, wheel: 'stock', number }, away: 0, in: false, here: true, lap: 0, ms: 0, best: 0, out: false });
     }
   }
 

@@ -1,15 +1,17 @@
-// Computer riders: they ride the same bike as you do (ride-physics.js) along
+// Computer riders: they ride the same bikes as you do (ride-physics.js) along
 // the racing line, each at its own pace, and find their way past the others.
 // One phone rides them all (race.js); the friends hear of
 // them as of each other. No rendering in here (tools/check-bots.mjs).
-import { ROAD_HALF, RideSim } from './ride-physics.js';
+import { ROAD_HALF, RideSim, stockOf } from './ride-physics.js';
+import { bikeOfLook } from './bikes.js';
 import { Mileage, draft, smoothS, stateOf } from './net-move.js';
 
 const { abs, cos, exp, floor, max, min, round, sign, sin } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
 
 // Flying laps, s, at these shares of the usual speed: how fast a computer rider
-// has to be for a given lap time (tools/check-bots.mjs measures them again).
+// has to be for a given lap time (tools/check-bots.mjs measures them again). For
+// the ZX-6R; the other two are within a hundredth of it.
 export const SHARES = [0.7, 0.8, 0.9, 1, 1.1];
 export const PACE = {
   hills: { real: [123.8, 109.59, 99.09, 91.31, 85.18], easy: [114.18, 101.72, 92.66, 85.85, 81.03] },
@@ -53,7 +55,7 @@ class Bot {
     this.skill = race.skill * (1 + SPREAD[(r.id - 6 + 5) % 5] + 0.01 * (dice(luck) - 0.5));
     this.react = 0.14 + 0.32 * dice(luck + 1) ** 1.5; // s, after the lights
     this.habit = 0.9 * (dice(luck + 2) - 0.5); // m beside the line it likes to ride
-    this.sim = new RideSim(track, undefined, race.real);
+    this.sim = new RideSim(track, stockOf(bikeOfLook(r.look).id), race.real);
     this.sim.auto = true;
     this.sim.quick = 0.8;
     this.way = new Mileage(track.length);

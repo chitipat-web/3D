@@ -6,6 +6,7 @@ import { Solo } from './solo.js';
 import { skillOf } from './bots.js';
 import { Line, board, cleanCode, newCode, server } from './net.js';
 import { COLORS, Race, time } from './race.js';
+import { bikeOfLook } from './bikes.js';
 import { phoneApp } from './app.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -184,7 +185,7 @@ export class Online {
     if (last) $('#solo-list').replaceChildren(...last.map((r, i) => {
       const li = el('li', { className: r.you ? 'you' : 'bot' });
       li.style.setProperty('--c', COLORS[r.id]);
-      li.append(el('b', { textContent: r.name }), el('span', { textContent: r.ms ? (i ? `+${((r.ms - last[0].ms) / 1000).toFixed(2)}` : time(r.ms)) : 'ไม่จบ' }));
+      li.append(el('b', { textContent: r.name }), el('em', { textContent: r.bike }), el('span', { textContent: r.ms ? (i ? `+${((r.ms - last[0].ms) / 1000).toFixed(2)}` : time(r.ms)) : 'ไม่จบ' }));
       return li;
     }));
   }
@@ -301,7 +302,7 @@ export class Online {
     this.race = null;
     // the next race may be on its way already
     if (this.solo && this.room.phase !== 'load') {
-      if (race.over) this.last = race.order().map((r) => ({ id: r.id, name: r.name, ms: r.ms, you: r.id === race.you }));
+      if (race.over) this.last = race.order().map((r) => ({ id: r.id, name: r.name, bike: bikeOfLook(r.look).name, ms: r.ms, you: r.id === race.you }));
       this.line.close();
       this.line = this.room = null;
       this.solo = false;
@@ -328,7 +329,7 @@ export class Online {
       const li = el('li', { className: `${r.id === you ? 'you' : r.bot ? 'bot' : ''}${r.away ? ' away' : ''}` });
       li.style.setProperty('--c', COLORS[r.id]);
       const what = r.bot && !r.ms ? (busy ? 'กำลังแข่ง' : 'พร้อม') : r.away ? 'หลุดจากห้อง' : r.ms ? `${past ? `อันดับ ${i + 1} · ` : ''}${time(r.ms)}` : busy && r.in && !r.out ? 'กำลังแข่ง' : r.id === room.host ? 'หัวหน้าห้อง' : 'พร้อม';
-      li.append(el('b', { textContent: r.name }), el('span', { textContent: what }));
+      li.append(el('b', { textContent: r.name }), el('em', { textContent: bikeOfLook(r.look).name }), el('span', { textContent: what }));
       return li;
     }), ...(people < 6 ? [el('li', { className: 'free' }, el('b', { textContent: `ว่างอีก ${6 - people} ที่${race.bots && !riders.some((r) => r.bot) ? ` · คอมช่วยเติม ${Math.min(race.bots, 6 - people)} คัน` : ''}` }))] : []));
     const put = (id, text, note) => {
@@ -356,13 +357,13 @@ export class Online {
     const code = this.line?.code;
     if (!code) return;
     const url = `${HOME}?room=${code}`;
-    const text = `มาแข่ง ZX-6R กัน รหัสห้อง ${code}`;
+    const text = `มาแข่งรถกัน รหัสห้อง ${code}`;
     if (phoneApp?.invite) {
       phoneApp.invite(`${text}\n${url}`);
       return;
     }
     if (navigator.share) try {
-      await navigator.share({ title: 'NINJA ZX-6R', text, url });
+      await navigator.share({ title: 'แข่งซูเปอร์สปอร์ต 600', text, url });
       return;
     } catch (e) {
       if (e.name === 'AbortError') return;
@@ -406,7 +407,7 @@ export class Online {
     const who = saved('zx6r-who');
     const best = this.ride.fastest(this.at.course, this.at.real)?.t;
     $('#board-list').replaceChildren(...top.map((r, i) => {
-      const b = el('button', { type: 'button' }, el('i', { textContent: i + 1 }), el('b', { textContent: r.name }), el('span', { textContent: time(r.ms) }), el('small', { textContent: 'แข่งกับเงา' }));
+      const b = el('button', { type: 'button' }, el('i', { textContent: i + 1 }), el('b', { textContent: r.name }), el('em', { textContent: bikeOfLook(r.look).name }), el('span', { textContent: time(r.ms) }), el('small', { textContent: 'แข่งกับเงา' }));
       b.addEventListener('click', () => this.#against(r, b));
       const li = el('li', { className: r.who === who ? 'you' : '' }, b);
       return li;

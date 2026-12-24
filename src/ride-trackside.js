@@ -149,7 +149,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
 
   // ---- boards behind the barrier, in rows of the same one
   {
-    const kinds = [banner('NINJA ZX-6R', GREEN, '#ffffff'), banner('Kawasaki', '#14161a', '#f2f1ec'), banner('NINJA  636', '#f0efea', '#17191c'), banner('KRT', '#17191c', '#6fce22'), banner('RIDE GREEN', '#eceae4', '#3f9418')];
+    const kinds = [banner('NINJA ZX-6R', GREEN, '#ffffff'), banner('Kawasaki', '#14161a', '#f2f1ec'), banner('YAMAHA YZF-R6', '#1533ad', '#ffffff'), banner('KRT', '#17191c', '#6fce22'), banner('HONDA CBR600RR', '#f0efea', '#c4141c')];
     const lists = kinds.map(() => []);
     const legs = [];
     let k = 0;

@@ -1,4 +1,5 @@
-// Interactive viewer for the procedural 2019 Kawasaki Ninja ZX-6R model.
+// Interactive viewer for the procedural models of three 600s: Kawasaki Ninja
+// ZX-6R (2019), Yamaha YZF-R6 (2017) and Honda CBR600RR (2021).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -8,13 +9,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { buildZX6R, LIVERIES, setLivery } from './zx6r.js';
+import { BIKES, BIKE_IDS, bikeOf, isBike } from './bikes.js';
+import { PAGES } from './bike-pages.js';
+import { buildBike, paintBike, paintFor, paintOf, scrapPaint, scrapShapes } from './models.js';
 import { Nooks, showNooks } from './nooks.js';
 import { createEnvironment, addStudioLights, createFloor, loadStudioHDR, STUDIO_HDR } from './studio.js';
 import { Garage } from './garage.js';
 import { Home, Shots } from './home.js';
 import { Online } from './online.js';
-import { SPEC, FA, RA, PF, forkAt } from './layout.js';
+import { SPEC, FA, RA, PF, forkAt, useLayout } from './layout.js';
 import { EngineSound } from './engine-sound.js';
 import { LIVERY_FONTS } from './livery.js';
 import { loadLiveryFonts } from './fonts.js';
@@ -24,7 +27,7 @@ import { Pace, ladder } from './ride-pace.js';
 import { Beat, canvases, canHandOver, chosen, choose } from './beat.js';
 import { ClipPanel } from './clip-panel.js';
 import { Rider } from './rider.js';
-import { Kit, ITEMS, GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
+import { Kit, GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
 import { PICTURE, startAgain } from './lost.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
@@ -95,38 +98,53 @@ let hall = reducedMotion ? 1 : 0; // how far the lamps have come on
 let hallFrom = 0;
 
 // ---------------------------------------------------------------- model
-const COLOUR = 'zx6r-colour'; // key of the saved livery
-let currentLivery = 'krt';
-try {
-  if (LIVERIES[localStorage.getItem(COLOUR)]) currentLivery = localStorage.getItem(COLOUR);
-} catch {} // storage can be blocked
-const bike = buildZX6R({ livery: currentLivery });
-bike.traverse((o) => {
-  if (o.isMesh) {
-    o.castShadow = !o.material.transparent && o.name !== 'GaugeNeedle';
-    o.receiveShadow = true;
+const BIKE = 'zx6r-bike'; // keys of what is saved: the bike,
+const COLOUR = 'zx6r-colour'; // its paint,
+const KIT = 'zx6r-kit'; // and what is fitted to it
+const recall = (key) => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null; // storage can be blocked
   }
-});
+};
+const keep = (key, value) => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+};
+let kind = bikeOf(recall(BIKE)); // which of the three stands there
+// each has a paint and accessories of its own; the ZX-6R's are where they were before the others came
+const its = (key, { id } = kind) => (id === 'zx6r' ? key : `${key}-${id}`);
+useLayout(kind.id);
+let currentLivery = paintFor(kind.id, recall(its(COLOUR)));
+let bike = buildBike(kind.id, currentLivery);
 scene.add(bike);
-const M = bike.userData.materials;
+let M = bike.userData.materials;
 let rider = null; // built when first needed
 let riderOn = false; // sitting on the bike in the studio
 // the shade between its parts, worked out while the title page shows
-const nooks = new Nooks(renderer, bike, {
-  sides: small ? 64 : 80, size: small ? 768 : 1024,
-  turning: ['FrontWheel', 'RearWheel'].map((k) => bike.getObjectByName(k)),
-  skip: (o) => !!rider && o === rider.group,
-});
-nooks.prepare();
+const makeNooks = () => {
+  const n = new Nooks(renderer, bike, {
+    sides: small ? 64 : 80, size: small ? 768 : 1024,
+    turning: ['FrontWheel', 'RearWheel'].map((k) => bike.getObjectByName(k)),
+    skip: (o) => !!rider && o === rider.group,
+  });
+  n.prepare();
+  return n;
+};
+let nooks = makeNooks();
 
 // re-draw the livery once its lettering fonts (bundled copies) have loaded
+let lettered = false;
 loadLiveryFonts()
   .catch(() => false)
   .then(() => (document.fonts && document.fonts.load ? Promise.all(LIVERY_FONTS.map((f) => document.fonts.load(f).catch(() => null))) : null))
   .then(() => {
-    setLivery(bike, currentLivery);
+    paintBike(bike, currentLivery);
     kit.repaint();
-    garage.words();
+    lettered = true;
+    garage.words(kind, true);
   })
   .catch(() => {});
 
@@ -284,54 +302,18 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme
 new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 // ---------------------------------------------------------------- exploded view
-// offset at full explode for each part group: [x, y, z]; z moves the right and
-// left halves of a group apart.
-const EXPLODE = {
-  Nose: [0.34, 0.12, 0],
-  Windscreen: [0.22, 0.36, 0],
-  Instruments: [0.04, 0.3, 0],
-  DashHood: [0.04, 0.24, 0],
-  DashPanels: [0.04, 0.16, 0],
-  TankTray: [0, 0.08, 0.1],
-  Mirrors: [0.14, 0.3, 0.06],
-  SideCowls: [0.06, 0.02, 0.36],
-  CowlBolts: [0.06, 0.02, 0.36],
-  RadiatorVents: [0.04, -0.02, 0.3],
-  TankPocket: [0, 0.08, 0.36],
-  InnerDeck: [0.05, 0.1, 0.2],
-  FairingLiner: [0.06, 0.02, 0.24],
-  LowerFairing: [0.04, -0.08, 0.42],
-  FairingSlots: [0.04, -0.08, 0.42],
-  InnerCover: [0.04, 0.08, 0.14],
-  BellyPan: [0, -0.18, 0],
-  Tank: [0.02, 0.38, 0],
-  Seats: [-0.06, 0.3, 0],
-  TailCowl: [-0.14, 0.26, 0.12],
-  TailEnd: [-0.32, 0.12, 0],
-  FrontFender: [0.24, 0.02, 0],
-  FrontWheel: [0.36, 0, 0],
-  FrontCalipers: [0.36, 0, 0.12],
-  FrontFork: [0.16, 0.06, 0],
-  Controls: [0.1, 0.2, 0],
-  RearWheel: [-0.4, 0, 0],
-  RearCaliper: [-0.4, 0, 0.12],
-  Drive: [-0.18, 0, -0.12],
-  Swingarm: [-0.2, -0.04, 0],
-  RearShock: [-0.04, 0.14, 0],
-  FootControls: [-0.02, -0.04, 0.2],
-  Engine: [0.0, -0.08, 0],
-  Exhaust: [0, -0.16, 0.3],
-  Frame: [0, 0.08, 0],
-};
-// parts of a group that travel further than the rest: [name start, dy, dz]
-const EXPLODE_EXTRA = [['MidSideCowl', -0.03, 0.12], ['FrontSignal', -0.03, 0.18], ['SideCover', 0.05, -0.04], ['DeckSheet', 0.08, -0.12]];
+// how far each part goes: src/bike-pages.js
 const exploders = [];
-{
+const tucked = []; // small things that would hang in the air
+function layOut() {
+  const { explode, further, hidden } = PAGES[kind.id];
+  exploders.length = tucked.length = 0;
   const box = new THREE.Box3();
   const c = new THREE.Vector3();
   bike.updateMatrixWorld(true);
   bike.traverse((o) => {
-    const off = EXPLODE[o.name];
+    if (hidden.includes(o.name)) tucked.push(o);
+    const off = explode[o.name];
     if (!off) return;
     const entry = { obj: o, base: o.position.clone(), off: new THREE.Vector3(off[0], off[1], 0), off3: off[2], kids: [] };
     if (off[2]) {
@@ -340,12 +322,18 @@ const exploders = [];
         if (box.isEmpty()) continue;
         box.getCenter(c);
         const side = Math.abs(c.z) > 0.03 ? Math.sign(c.z) : 0;
-        const [, ey, ez] = EXPLODE_EXTRA.find(([n]) => k.name.startsWith(n)) || [0, 0, 0];
+        const [, ey, ez] = further.find(([n]) => k.name.startsWith(n)) || [0, 0, 0];
         if (side) entry.kids.push({ obj: k, base: k.position.clone(), dy: ey, dz: side * (off[2] + ez) });
       }
     }
     exploders.push(entry);
   });
+  silAssembled = sampleSilhouette();
+  applyExplode(1);
+  silExploded = sampleSilhouette();
+  applyExplode(0);
+  bike.updateMatrixWorld(true);
+  sil = silAssembled;
 }
 // Has anything moved that throws a shadow in the garage? One number for where
 // all parts of the bike stand to each other. The shake of a running engine, less
@@ -370,6 +358,7 @@ function moved() {
 let explodeK = 0;
 let explodeTarget = 0;
 function applyExplode(k) {
+  for (const o of tucked) o.visible = !k;
   // stagger: bodywork leaves first, mechanicals follow
   for (const e of exploders) {
     const kk = THREE.MathUtils.smootherstep(k, 0, 1);
@@ -378,6 +367,9 @@ function applyExplode(k) {
   }
 }
 // silhouette samples (world-space vertices) used to frame the bike tightly
+let silAssembled = null;
+let silExploded = null;
+let sil = null;
 function sampleSilhouette(max = 2500) {
   bike.updateMatrixWorld(true);
   const pts = [];
@@ -394,12 +386,7 @@ function sampleSilhouette(max = 2500) {
   });
   return pts;
 }
-const silAssembled = sampleSilhouette();
-applyExplode(1);
-const silExploded = sampleSilhouette();
-applyExplode(0);
-bike.updateMatrixWorld(true);
-let sil = silAssembled;
+layOut();
 
 // ---------------------------------------------------------------- dimensions overlay
 const dims = new THREE.Group();
@@ -423,13 +410,17 @@ function dimLine(a, b, text, offset) {
   dims.add(lab);
 }
 const fmt = (m) => `${Math.round(m * 1000).toLocaleString('en-US')} mm`;
-{
+function measureUp() {
+  for (const o of dims.children) o.geometry?.dispose();
+  dims.clear();
+  const [x0, x1] = PAGES[kind.id].ends;
   const z = 0.42;
   dimLine(new THREE.Vector3(RA.x, 0.03, z), new THREE.Vector3(FA.x, 0.03, z), `ฐานล้อ ${fmt(SPEC.wheelbase)}`, new THREE.Vector3(0, 0.05, 0));
-  dimLine(new THREE.Vector3(-1.015, 0, -z), new THREE.Vector3(1.01, 0, -z), `ยาว ${fmt(SPEC.length)}`, new THREE.Vector3(0, -0.06, 0));
+  dimLine(new THREE.Vector3(x0, 0, -z), new THREE.Vector3(x1, 0, -z), `ยาว ${fmt(SPEC.length)}`, new THREE.Vector3(0, -0.06, 0));
   dimLine(new THREE.Vector3(1.12, 0, 0), new THREE.Vector3(1.12, SPEC.height, 0), `สูง ${fmt(SPEC.height)}`, new THREE.Vector3(0.05, 0, 0));
   dimLine(new THREE.Vector3(-0.3, 0, 0.3), new THREE.Vector3(-0.3, SPEC.seatHeight, 0.3), `เบาะ ${fmt(SPEC.seatHeight)}`, new THREE.Vector3(0.06, -0.15, 0));
 }
+measureUp();
 function setDims(on) {
   dims.visible = on;
   for (const o of dims.children) if (o.isCSS2DObject) o.visible = on;
@@ -437,28 +428,20 @@ function setDims(on) {
 }
 
 // ---------------------------------------------------------------- hotspots
-const fork = forkAt(0.3).addScaledVector(PF, 0.03);
-const HOTSPOTS = [
-  { g: 'Nose', p: [0.85, 0.79, 0.15], n: [1, 0.1, 0.6], t: 'ไฟหน้า LED คู่', d: 'ไฟหน้า LED ทั้งหมดพร้อมไฟหรี่ LED เป็นของใหม่ในปี 2019 ลำแสงไกลและสว่างกว่าหลอดฮาโลเจนรุ่นก่อน' },
-  { g: 'Nose', p: [0.82, 0.86, 0], n: [1, 0.35, 0], t: 'ช่องรับอากาศ Ram Air', d: 'อัดอากาศเข้าหม้อกรองตามความเร็ว กำลังสูงสุดเพิ่มจาก 130 PS เป็น 136 PS เมื่อวิ่งเร็ว' },
-  { g: 'Instruments', p: [0.56, 0.99, 0], n: [-0.6, 1, 0], t: 'หน้าปัด', d: 'เข็มวัดรอบแบบอนาล็อก คู่กับจอ LCD แสดงเกียร์ ความเร็ว น้ำมัน และโหมดแทร็กชันคอนโทรล KTRC' },
-  { g: 'FrontFork', p: [fork.x, fork.y, 0.12], n: [0.5, 0, 1], t: 'โช้คหน้า Showa SFF-BP', d: 'โช้คหัวกลับ 41 มม. แบบ Separate Function Fork – Big Piston แยกหน้าที่สปริงกับหน่วงคนละข้าง ระยะยุบ 120 มม.' },
-  { g: 'FrontCalipers', p: [FA.x - 0.12, FA.y + 0.05, 0.12], n: [0, 0, 1], t: 'เบรกหน้า Nissin', d: 'คาลิปเปอร์โมโนบล็อก 4 พอต ยึดแบบเรเดียล กับจานเบรกทรงกลีบดอกคู่ 310 มม. และระบบ ABS (KIBS)' },
-  { g: 'Engine', p: [0.14, 0.42, 0.21], n: [0, 0, 1], t: 'เครื่องยนต์ 636 cc', d: '4 สูบเรียง DOHC 16 วาล์ว ระบายความร้อนด้วยน้ำ 130 PS ที่ 13,500 rpm แรงบิด 70.8 N·m ที่ 11,000 rpm' },
-  { g: 'FootControls', p: [-0.16, 0.42, -0.19], n: [0, 0, -1], t: 'ควิกชิฟเตอร์ KQS', d: 'ปี 2019 เพิ่มควิกชิฟเตอร์ เปลี่ยนเกียร์ขึ้นได้โดยไม่ต้องบีบคลัตช์และไม่ต้องผ่อนคันเร่ง' },
-  { g: 'Tank', p: [0.1, 0.99, 0.1], n: [0, 1, 0.4], t: 'ถังน้ำมัน 17 ลิตร', d: 'ถังทรงเว้าช่วงเข่า ช่วยให้ล็อกตัวกับรถได้มั่นคงตอนเบรกและเข้าโค้ง' },
-  { g: 'Seats', p: [-0.27, 0.85, 0.1], n: [0, 1, 0.5], t: 'เบาะสูง 830 มม.', d: 'ปี 2019 เบาะคนขับแคบลงช่วงด้านหน้าให้วางเท้าถึงพื้นง่ายขึ้น และปรับทรงด้านหลังให้รองรับดีขึ้น' },
-  { g: 'Swingarm', p: [-0.46, 0.4, 0.15], n: [0, 0, 1], t: 'ช่วงล่างหลัง Uni-Trak', d: 'โช้คเดี่ยวแบบ Bottom-link Uni-Trak ปรับความหนืดได้ ระยะยุบ 150 มม. กับสวิงอาร์มอะลูมิเนียม' },
-  { g: 'Exhaust', p: [-0.72, 0.51, 0.26], n: [0, 0.3, 1], t: 'ท่อไอเสีย', d: 'ท่อ 4 เส้นรวมเข้าห้องพักไอเสียใต้เครื่อง แล้วออกปลายท่อสแตนเลสด้านขวา ปี 2019 เปลี่ยนฝาท้ายปลายท่อใหม่' },
-  { g: 'TailEnd', p: [-0.84, 0.98, 0], n: [-1, 0.25, 0], t: 'ไฟท้าย LED', d: 'ท้ายทรงเหลี่ยมคมแบบเดียวกับ ZX-10R ไฟท้าย LED ใต้ปลายท้าย และขายึดป้ายทะเบียนแบบสั้น' },
-  { g: 'RearWheel', p: [RA.x - 0.05, RA.y + 0.24, 0.1], n: [0, 0.3, 1], t: 'ล้อ 17 นิ้ว', d: 'ล้อแม็ก 6 ก้าน ยางหน้า 120/70 ZR17 ยางหลัง 180/55 ZR17' },
-];
 const hotspotRoot = new THREE.Group();
 scene.add(hotspotRoot);
 const hotspots = [];
 const card = $('#hotspot-card');
 let activeHot = -1;
-HOTSPOTS.forEach((h, i) => {
+function pinHotspots() {
+  hotspots.length = 0;
+  hotspotRoot.clear();
+  // on parts that are where the measurements of the bike put them
+  const fork = forkAt(0.3).addScaledVector(PF, 0.03);
+  const places = { fork: [fork.x, fork.y, 0.12], caliper: [FA.x - 0.12, FA.y + 0.05, 0.12], rim: [RA.x - 0.05, RA.y + 0.24, 0.1] };
+  PAGES[kind.id].hot.forEach((h, i) => pin({ ...h, p: places[h.p] || h.p }, i));
+}
+function pin(h, i) {
   const el = document.createElement('button');
   el.type = 'button';
   el.className = 'hot';
@@ -475,7 +458,8 @@ HOTSPOTS.forEach((h, i) => {
   hotspotRoot.add(obj);
   const group = bike.getObjectByName(h.g);
   hotspots.push({ ...h, obj, el, base: new THREE.Vector3(...h.p), n: new THREE.Vector3(...h.n).normalize(), group, groupBase: group ? group.position.clone() : null });
-});
+}
+pinHotspots();
 let hotOn = false;
 function setHotspots(on) {
   hotOn = on;
@@ -534,7 +518,7 @@ function measureFree() {
   else if (page === 'home') {
     const main = box('.home-main');
     const side = box('.home-side');
-    if (W <= H) Object.assign(free, { top: box('.home-main .logo').bottom + 4, bottom: (side.height ? side : box('#pick-mode')).top - 6 });
+    if (W <= H) Object.assign(free, { top: box('.home-main .logo').bottom + 4, bottom: (side.height ? side : box('#pick-bike')).top - 6 });
     else {
       // beside the cards or above them, whichever leaves more
       const [left, top] = [main.right * 0.9, H * (H > 480 ? 0.08 : 0.04)];
@@ -708,7 +692,9 @@ window.addEventListener('keyup', (e) => {
 });
 // What is heard depends on where the camera is: the exhaust from behind, the
 // intake from the front, the machine close up. Points are on the bike.
-const HEAR = [[-0.92, 0.58, 0.2], [0.72, 0.8, 0], [0.12, 0.45, 0.05]].map((p) => new THREE.Vector3(...p));
+const hears = () => PAGES[kind.id].hear.map((p) => new THREE.Vector3(...p));
+let HEAR = hears();
+engine.setBike(kind);
 const earAt = new THREE.Vector3();
 const earRight = new THREE.Vector3();
 const earFwd = new THREE.Vector3();
@@ -733,29 +719,40 @@ function placeEars(rider, by = engine) {
 function setPressed(sel, el) {
   $$(sel).forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
 }
-$$('[data-livery]').forEach((b) =>
-  b.addEventListener('click', () => {
-    currentLivery = b.dataset.livery;
-    const L = setLivery(bike, currentLivery);
-    kit.repaint();
-    if (rider) rider.setLivery(currentLivery);
-    showLivery(L);
-    try {
-      localStorage.setItem(COLOUR, currentLivery);
-    } catch {}
-  })
-);
+// the paints this bike comes in
+function showPaints() {
+  $$('[data-livery]').forEach((b) => b.remove());
+  for (const id of kind.liveries) {
+    const { name, year } = paintOf(kind.id, id);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'liv-' + id;
+    b.dataset.livery = id;
+    const dot = document.createElement('i');
+    dot.className = 'sw ' + id;
+    b.append(dot, year ? `${name} ’${year % 100}` : name);
+    b.addEventListener('click', () => {
+      currentLivery = id;
+      const L = paintBike(bike, id);
+      kit.repaint();
+      if (rider) rider.setLivery(id);
+      showLivery(L);
+      keep(its(COLOUR), id);
+    });
+    $('#livery-name').before(b);
+  }
+  showLivery(paintOf(kind.id, currentLivery));
+}
 function showLivery(L) {
   setPressed('[data-livery]', $(`[data-livery="${L.id}"]`));
   $('#livery-name').textContent = L.colors;
   online?.dressed();
 }
-showLivery(LIVERIES[currentLivery]);
+showPaints();
 $$('[data-view]').forEach((b) => b.addEventListener('click', () => goTo(b.dataset.view)));
 
 // ---------------------------------------------------------------- accessories
-const KIT = 'zx6r-kit'; // key of the saved choice
-const kit = new Kit(bike, {
+const openKit = () => new Kit(bike, {
   // a new part travels with its group in the exploded view
   onAdd(m, parent) {
     const e = exploders.find((q) => q.obj === parent);
@@ -765,6 +762,7 @@ const kit = new Kit(bike, {
     if (Math.abs(z) > 0.03) e.kids.push({ obj: m, base: m.position.clone(), dy: 0, dz: Math.sign(z) * e.off3 });
   },
 });
+let kit = openKit();
 // what the fitted parts do to the ride, next to the stock bike's figures
 const FIGURES = [
   ['kg', 'น้ำหนัก', 'กก.', 1, -1],
@@ -777,8 +775,8 @@ let stockFigures = null;
 let home = null; // the title screen, set up with ride mode
 function showFigures() {
   if (!ride) return; // the track is not laid out yet
-  stockFigures ??= bench(tune([]), ride.track);
-  const now = kit.on.size ? bench(tune(kit.on), ride.track) : stockFigures;
+  stockFigures ??= bench(tune([], kind.id), ride.track);
+  const now = kit.on.size ? bench(tune(kit.on, kind.id), ride.track) : stockFigures;
   const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
   home.figures(now, stockFigures);
   $('#kit-fig').innerHTML = FIGURES.map(([key, name, unit, digits, better]) => {
@@ -793,7 +791,7 @@ function showKit() {
   $$('[data-wheel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wheel === kit.wheel)));
   engine.open = kit.on.has('shorty') ? 1.3 : kit.on.has('fullsys') ? 1.15 : kit.on.has('exhaust') ? 1 : 0;
   for (const b of $$('[data-group]')) {
-    const n = ITEMS.filter((q) => q.group === b.dataset.group && kit.on.has(q.id)).length;
+    const n = kit.items.filter((q) => q.group === b.dataset.group && kit.on.has(q.id)).length;
     b.querySelector('small').textContent = n || '';
   }
   showGroup();
@@ -809,17 +807,15 @@ let kitGroup = 'exhaust';
 function showGroup(group = kitGroup) {
   kitGroup = group;
   $$('[data-group]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.group === group)));
-  for (const q of ITEMS) $('#kit-' + q.id).hidden = q.group !== group;
+  for (const q of kit.items) $('#kit-' + q.id).hidden = q.group !== group;
   $('#kit-number').hidden = group !== 'body' || !kit.on.has('numbers');
 }
-function fitKit(ids, colors, keep = true) {
+function fitKit(ids, colors, save = true) {
   kit.set(ids, colors);
   showKit();
-  if (!keep) return;
+  if (!save) return;
   online?.dressed();
-  try {
-    localStorage.setItem(KIT, JSON.stringify({ on: [...kit.on], color: kit.color, wheel: kit.wheel, number: kit.number }));
-  } catch {} // storage can be blocked
+  keep(its(KIT), JSON.stringify({ on: [...kit.on], color: kit.color, wheel: kit.wheel, number: kit.number }));
 }
 // glide to a close view of a part
 function lookAt([d, t, dist]) {
@@ -832,9 +828,17 @@ function lookAt([d, t, dist]) {
   $$('[data-view]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
   tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1, t1, start: performance.now(), dur: reducedMotion ? 1 : 900 };
 }
-{
+const KITNOTE = $('#kit-note').textContent;
+// the buttons for what fits this bike, with what was fitted to it last time
+function showItems() {
   const note = $('#kit-note');
+  const number = $('#kit-number');
+  note.textContent = KITNOTE;
+  $('#kit-groups').replaceChildren();
+  $('#kit-items').replaceChildren(number);
+  if (!kit.items.some((q) => q.group === kitGroup)) kitGroup = kit.items[0].group;
   for (const [id, name] of Object.entries(GROUPS)) {
+    if (!kit.items.some((q) => q.group === id)) continue;
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.group = id;
@@ -846,7 +850,7 @@ function lookAt([d, t, dist]) {
     });
     $('#kit-groups').append(b);
   }
-  for (const item of ITEMS) {
+  for (const item of kit.items) {
     const b = document.createElement('button');
     b.type = 'button';
     b.id = 'kit-' + item.id;
@@ -859,9 +863,17 @@ function lookAt([d, t, dist]) {
       note.textContent = on ? `${item.name}: ${item.note} · ${effectText(item.id)}` : `ถอด${item.name}แล้ว`;
       if (on) lookAt(item.see);
     });
-    $('#kit-items').append(b);
+    number.before(b);
   }
-  $('#kit-items').append($('#kit-number'));
+  try {
+    const s = JSON.parse(recall(its(KIT)));
+    if (s && Array.isArray(s.on)) fitKit(s.on, { color: s.color, wheel: s.wheel, number: s.number }, false);
+  } catch {}
+  number.querySelector('input').value = kit.number;
+  showKit();
+}
+{
+  const note = $('#kit-note');
   const no = $('#kit-number input');
   no.addEventListener('input', () => {
     no.value = no.value.replace(/[^0-9]/g, '').slice(0, 3);
@@ -872,7 +884,7 @@ function lookAt([d, t, dist]) {
     const s = SETS[b.dataset.set];
     if (s) fitKit(s.on, { color: s.color, wheel: s.wheel });
     else fitKit([], { wheel: 'stock' });
-    note.textContent = s ? `ใส่${s.name}แล้ว ${s.on.length} ชิ้น` : 'กลับเป็นรถเดิมจากโรงงาน';
+    note.textContent = s ? `ใส่${s.name}แล้ว ${kit.on.size} ชิ้น` : 'กลับเป็นรถเดิมจากโรงงาน';
     if (!currentView) goTo('front34');
   }));
   for (const [sel, list, key, field] of [['#kit-anod', ANOD, 'anod', 'color'], ['#kit-wheel', WHEELS, 'wheel', 'wheel']]) for (const [id, c] of Object.entries(list)) {
@@ -891,13 +903,7 @@ function lookAt([d, t, dist]) {
     });
     $(sel).append(b);
   }
-  // what was fitted last time
-  try {
-    const s = JSON.parse(localStorage.getItem(KIT));
-    if (s && Array.isArray(s.on)) fitKit(s.on, { color: s.color, wheel: s.wheel, number: s.number }, false);
-  } catch {}
-  no.value = kit.number;
-  showKit();
+  showItems();
 }
 // dock tabs
 const tabs = [...$$('[role="tab"][aria-controls^="panel-"]')];
@@ -1036,6 +1042,114 @@ specBtn.addEventListener('click', () => {
   if (currentView) goTo(currentView);
 });
 
+// ---------------------------------------------------------------- which bike
+// Its names and figures on the page: at once, before the bike itself is there.
+function showNames(of = kind) {
+  const { maker, spec } = PAGES[of.id];
+  for (const l of $$('.logo')) {
+    l.dataset.bike = of.id;
+    l.querySelector('.over').textContent = of.over;
+    l.querySelector('.name').firstChild.data = of.name;
+  }
+  $('.home-main .logo sup').textContent = of.year;
+  $$('[data-bike]').forEach((b) => b.type === 'button' && b.setAttribute('aria-pressed', String(b.dataset.bike === of.id)));
+  $('#spec dl').replaceChildren(...spec.flatMap((row) => row.map((words, i) => Object.assign(document.createElement(i ? 'dd' : 'dt'), { textContent: words }))));
+  $('#spec .note').textContent = `โมเดลแฟนเมด สร้างด้วยโค้ดทั้งหมด ไม่ได้เกี่ยวข้องกับ ${maker}`;
+  stageEl.setAttribute('aria-label', `โมเดล 3 มิติ ${of.full} ${of.year} หมุนและซูมได้`);
+  showAR();
+}
+const AR = { ready: false }; // there are files for the ZX-6R only
+function showAR() {
+  $('#ar-link').hidden = !AR.ready || kind.id !== 'zx6r';
+}
+const dark = document.createElement('div'); // over the bike while another takes its place
+dark.id = 'swap';
+dark.innerHTML = '<p>กำลังเปลี่ยนรถ…</p>';
+stageEl.appendChild(dark);
+let wanted = kind.id; // the last one asked for
+let swap = null; // a promise while it is on its way
+let building = false; // nothing to draw meanwhile
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+function chooseBike(id) {
+  if (!isBike(id) || !ride || ride.active || ride.loading || clip?.filming) return Promise.resolve();
+  wanted = id;
+  showNames(bikeOf(id));
+  if (!swap && id !== kind.id) swap = bringIn().finally(() => (swap = null));
+  return swap || Promise.resolve();
+}
+async function bringIn() {
+  dark.style.left = `${(free.left + free.right) / 2}px`;
+  dark.style.top = `${(free.top + free.bottom) / 2}px`;
+  root.classList.add('swapping');
+  await pause(reducedMotion ? 30 : 260); // for the fade, and for a finger that goes on to the next one
+  try {
+    while (wanted !== kind.id) {
+      building = true;
+      const rest = mount(wanted);
+      const target = renderer.getRenderTarget();
+      renderer.setRenderTarget(quality > 0 ? composer.renderTarget1 : null);
+      const made = renderer.compileAsync(scene, camera).catch(() => {});
+      renderer.setRenderTarget(target);
+      await Promise.race([made, pause(5000)]);
+      rest(); // not before the new one has the programs it shares with the old one
+      building = false;
+      await pause(60); // the first picture: all its shapes and paint go to the graphics card
+    }
+  } finally {
+    building = false;
+    root.classList.remove('swapping');
+  }
+}
+// The other bike in place of the one that stands there. Gives what is left to
+// be thrown away of that.
+function mount(id) {
+  const [old, had] = [bike, kit];
+  putTogether();
+  closeHot();
+  nooks.stop();
+  rider?.group.removeFromParent();
+  old.removeFromParent();
+  scrapShapes(old);
+  useLayout(id);
+  kind = bikeOf(id);
+  currentLivery = paintFor(id, recall(its(COLOUR)));
+  bike = buildBike(id, currentLivery);
+  M = bike.userData.materials;
+  scene.add(bike);
+  layOut();
+  measureUp();
+  setDims(dims.visible);
+  pinHotspots();
+  setHotspots(hotOn);
+  if (rider) {
+    bike.add(rider.group);
+    rider.setLivery(currentLivery);
+    rider.pose({ tuck: 0.3 });
+  }
+  nooks = makeNooks();
+  nooksFrom = 0;
+  showNooks(0);
+  kit = openKit();
+  stockFigures = null;
+  ride.setBike(bike, kind);
+  HEAR = hears();
+  engine.setBike(kind);
+  showPaints();
+  showItems();
+  showNames();
+  garage.words(kind, lettered);
+  applyTheme();
+  setLights(lightsOn);
+  if (page === 'shop') goTo('front34', true);
+  else {
+    measureFree();
+    shots.start();
+  }
+  keep(BIKE, id);
+  return () => scrapPaint(old, had);
+}
+$$('#pick-bike button').forEach((b) => b.addEventListener('click', () => chooseBike(b.dataset.bike)));
+
 // ---------------------------------------------------------------- downloads
 const status = $('#status');
 function say(msg, over = false) { // over: also while riding
@@ -1159,18 +1273,22 @@ function renderFrame() {
 }
 $('#save-png').addEventListener('click', () => {
   renderFrame();
-  const keep = (blob) => blob && offer('kawasaki-zx6r-2019.png', blob);
-  if (paper === view) view.toBlob(keep, 'image/png');
-  else paper.convertToBlob({ type: 'image/png' }).then(keep);
+  const give = (blob) => blob && offer(`${kind.file}.png`, blob);
+  if (paper === view) view.toBlob(give, 'image/png');
+  else paper.convertToBlob({ type: 'image/png' }).then(give);
 });
 // AR: iPhone/iPad (AR Quick Look, USDZ) and Android (Scene Viewer, GLB).
 // Shown only where the model files are served next to the page.
 (async () => {
   const link = $('#ar-link');
   if (!link || location.protocol === 'file:') return;
+  const show = () => {
+    AR.ready = true;
+    showAR();
+  };
   if (phoneApp?.ar) { // the iOS app has its own way
     link.removeAttribute('rel');
-    link.hidden = false;
+    show();
     link.addEventListener('click', async (e) => {
       e.preventDefault();
       say('กำลังโหลดโมเดล AR (45 MB)…');
@@ -1202,7 +1320,7 @@ $('#save-png').addEventListener('click', () => {
       '#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=' +
       fallback + ';end;';
   }
-  link.hidden = false;
+  show();
 })();
 
 // self-contained copy of this page (three.js inlined) to open from disk
@@ -1240,7 +1358,7 @@ $('#save-glb').addEventListener('click', () => {
     bike,
     (glb) => {
       done();
-      offer('kawasaki-zx6r-2019-glb.zip', zipStore([{ name: 'kawasaki-zx6r-2019.glb', data: new Uint8Array(glb) }]));
+      offer(`${kind.file}-glb.zip`, zipStore([{ name: `${kind.file}.glb`, data: new Uint8Array(glb) }]));
     },
     () => {
       done();
@@ -1257,19 +1375,21 @@ const WARM = 29; // a layer for what is being made ready
   let idling = false; // engine already running when the ride began
   let wasFilled = false; // full screen before it, too
   ride = new Ride({
-    scene, camera, canvas: view, renderer, bike, materials: M, lights, floor, engine, small, reducedMotion,
+    scene, camera, canvas: view, renderer, bike, kind, lights, floor, engine, small, reducedMotion,
     hooks: {
       getRider,
       // what the bike wears, and something else for a moment (src/race.js)
-      look: () => ({ paint: currentLivery, kit: [...kit.on], color: kit.color, wheel: kit.wheel, number: kit.number }),
+      look: () => ({ bike: kind.id, paint: currentLivery, kit: [...kit.on], color: kit.color, wheel: kit.wheel, number: kit.number }),
       dress({ paint, kit: on, color, wheel, number }) {
-        const id = LIVERIES[paint] ? paint : 'krt';
-        setLivery(bike, id);
+        const id = paintFor(kind.id, paint);
+        paintBike(bike, id);
         kit.set(on, { color, wheel, number });
         kit.repaint();
         rider.setLivery(id);
       },
-      kit,
+      get kit() {
+        return kit;
+      },
       onCourse() {
         stockFigures = null; // its lap was round the other circuit
         showFigures();
@@ -1396,13 +1516,15 @@ const WARM = 29; // a layer for what is being made ready
       onBest: (at) => online?.best(at).catch(() => {}),
     },
   });
-  home = new Home({ ride, kit });
+  home = new Home({ ride, kit: () => kit });
+  showNames();
   showFigures();
   home.show();
+  let starting = false;
   // race: against friends, or null
   const start = (race = null) => {
-    if (ride.active || ride.loading) return null;
-    home.leave(race);
+    if (ride.active || ride.loading || starting) return null;
+    starting = true;
     // the engine first: browsers allow sound only straight from the click
     idling = ignition;
     if (!ignition) toggleEngine();
@@ -1410,7 +1532,11 @@ const WARM = 29; // a layer for what is being made ready
     wasFilled = filled();
     if (small && canFill() && !wasFilled) fill(true);
     stayAwake(true);
-    return ride.enter(race).catch((e) => {
+    return Promise.resolve(swap).then(() => {
+      starting = false;
+      home.leave(race);
+      return ride.enter(race);
+    }).catch((e) => {
       console.error(e);
       engine.ctx?.suspend();
       startAgain();
@@ -1588,7 +1714,7 @@ function frame(t) {
   const even = beat.even(t); // steadier than when each one happened to be drawn
   const dt = Math.min(0.05, raw);
   const now = performance.now();
-  if (ride.loading) {
+  if (ride.loading || building) {
     engine.update(dt);
     return;
   }
@@ -1715,8 +1841,8 @@ if (phoneApp) {
     return false;
   };
 }
-window.__bike = bike;
-window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, kit, fitKit, get online() { return online; }, get pace() { return pace; }, beat, paper, garage, home, shots, nooks, showNooks, openPage, scene, camera, controls, floor, lampsOn,
+Object.defineProperty(window, '__bike', { get: () => bike, configurable: true });
+window.__viewer = { composer, gtao, bloom, renderer, setQuality: (q) => ((quality = q), applyQuality()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, get kit() { return kit; }, fitKit, get kind() { return kind.id; }, choose: (id) => chooseBike(id), get online() { return online; }, get pace() { return pace; }, beat, paper, garage, home, shots, get nooks() { return nooks; }, showNooks, openPage, scene, camera, controls, floor, lampsOn,
   free: () => [free.left, free.top, free.right, free.bottom],
   // where the bike is on the screen
   fitted() {

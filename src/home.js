@@ -1,7 +1,6 @@
 // The title screen: the way into a race, what it will be like, the times to
 // beat, and the camera that moves round the bike meanwhile.
 import * as THREE from 'three';
-import { ITEMS } from './accessories.js';
 import { drawMap } from './track-map.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -106,6 +105,7 @@ const TIPS = [
 ];
 
 export class Home {
+  // kit(): what is on the bike that stands there
   constructor({ ride, kit }) {
     Object.assign(this, { ride, kit });
     this.run = 0;
@@ -157,7 +157,8 @@ export class Home {
     $('#home-track').dataset.own = c.best ? 'yes' : 'no';
     $('#home-track').dataset.won = c.best && c.best < target ? 'yes' : 'no';
     $('#home-goal').textContent = !c.best ? `ทำเวลาให้ต่ำกว่า ${clock(target)}` : c.best < target ? `เร็วกว่ารถเดิม ${(target - c.best).toFixed(2)} วิ` : `ตามรถเดิมอีก ${(c.best - target).toFixed(2)} วิ`;
-    $('#menu-kit small').textContent = this.kit.on.size ? `ใส่แล้ว ${this.kit.on.size} ชิ้น` : `มี ${ITEMS.length} ชิ้น`;
+    const { on, items } = this.kit();
+    $('#menu-kit small').textContent = on.size ? `ใส่แล้ว ${on.size} ชิ้น` : `มี ${items.length} ชิ้น`;
   }
 
   // the bike's figures, next to those of the stock one
