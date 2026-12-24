@@ -1184,6 +1184,10 @@ const WARM = 29; // a layer for what is being made ready
     hooks: {
       getRider,
       kit,
+      onCourse() {
+        stockFigures = null; // its lap was round the other circuit
+        showFigures();
+      },
       onEnter() {
         before = { quality, ratio: renderer.getPixelRatio(), lights: lightsOn };
         garage.group.removeFromParent();

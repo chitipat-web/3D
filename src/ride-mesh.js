@@ -156,13 +156,13 @@ let stones = null;
 // behind the camera need not be drawn. The small things named in `far` also go
 // out of sight beyond that many metres. area: x and z of two corners of the
 // circuit. Returns a function to call with the place of the camera.
-export function cut(world, { area: [x0, z0, x1, z1], far = {}, least = 16000 }) {
+export function cut(world, { area: [x0, z0, x1, z1], cells: [nx, nz] = [3, 3], far = {}, least = 16000 }) {
   const cells = [];
   const c = new THREE.Vector3();
   const v = new THREE.Vector3();
   const m = new THREE.Matrix4();
-  const third = (k) => Math.min(2, Math.max(0, Math.floor(k * 3)));
-  const cell = (x, z) => third((x - x0) / (x1 - x0)) * 3 + third((z - z0) / (z1 - z0));
+  const part = (k, n) => Math.min(n - 1, Math.max(0, Math.floor(k * n)));
+  const cell = (x, z) => part((x - x0) / (x1 - x0), nx) * nz + part((z - z0) / (z1 - z0), nz);
   const sort = (n, where) => {
     const map = new Map();
     for (let i = 0; i < n; i++) {

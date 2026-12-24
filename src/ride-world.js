@@ -89,8 +89,9 @@ export function createWorld(track, { small = false } = {}) {
       for (let w = 14; a[0] > -2600; w *= 1.4) a.unshift(a[0] - w);
       return a;
     };
-    const xs = axis(-640, 660);
-    const zs = axis(-250, 850);
+    const { land } = track.course;
+    const xs = axis(land[0], land[1]);
+    const zs = axis(land[2], land[3]);
     const y = [];
     const dip = [];
     for (const z of zs) for (const x of xs) {
@@ -113,14 +114,12 @@ export function createWorld(track, { small = false } = {}) {
   const braking = (i) => Math.min(1, Math.max(0, (track.lineV[track.at(i)] - track.lineV[track.at(i + 6)]) / 3));
   const driving = (i) => Math.min(1, Math.max(0, (track.lineV[track.at(i + 6)] - track.lineV[track.at(i)]) / 2)) * Math.min(1, Math.abs(track.lineK[track.at(i)]) * 90);
   const load = Float32Array.from({ length: track.n }, (_, i) => 0.2 + 0.8 * Math.min(1, Math.max(braking(i), 0.8 * driving(i), Math.min(1, Math.abs(track.lineK[i]) * 45) * 0.62)));
-  // sections resurfaced: from, to in metres, shade
-  const NEW = [[520, 716, 0.86], [1310, 1575, 1.09], [2050, 2330, 0.9]];
   const tar = asphalt(1024);
   const mat = stony(grounded(std({ ...tar.road, roughness: 0.78, vertexColors: true })), 1.25);
   add(ribbon(track, (i) => {
     const j = track.at(i);
     const s = j * track.step;
-    const patch = NEW.find(([a, b]) => s >= a && s < b)?.[2] ?? 1;
+    const patch = track.course.renewed.find(([a, b]) => s >= a && s < b)?.[2] ?? 1;
     const old = 0.96 + noise2(s * 0.013, 4) * 0.12;
     return [-6, -4.8, -3.6, -2.4, -1.2, 0, 1.2, 2.4, 3.6, 4.8, 6].map((d) => [d, 0, (d + ROAD_HALF) / (2 * ROAD_HALF), patch * old * (1 - 0.3 * load[j] * Math.exp(-(((d - track.lineOff[j]) / 1.9) ** 2)))]);
   }), mat, 'Road', { receive: true }).renderOrder = 60; // the ground comes last: what stands before it need not be drawn twice
@@ -197,7 +196,7 @@ export function createWorld(track, { small = false } = {}) {
     }
     add(mergeGeometries(beds), matte(offset(std({ map: gravel(TS), roughness: 1, vertexColors: true }), -1, -8)), 'Gravel', { receive: true });
     add(mergeGeometries(paved), stony(offset(std({ ...tar.plain, color: '#fbfbfb', roughness: 0.84, vertexColors: true }), -1, -6), 1.25), 'RunOff', { receive: true });
-    add(mergeGeometries(bands), offset(std({ vertexColors: true, roughness: 0.75 }), -2, -12), 'RunOffPaint', { receive: true });
+    if (bands.length) add(mergeGeometries(bands), offset(std({ vertexColors: true, roughness: 0.75 }), -2, -12), 'RunOffPaint', { receive: true });
   }
 
   // ---- everything that stands along the road; it says where no trees grow
@@ -211,7 +210,7 @@ export function createWorld(track, { small = false } = {}) {
   // ---- longer grass along the barriers, where no mower gets
   {
     const list = [];
-    const want = small ? 3500 : 13000;
+    const want = (small ? 3500 : 13000) * track.course.woods.more;
     for (let tries = 0; list.length < want && tries < want * 4; tries++) {
       const i = rnd() * track.n;
       const j = Math.floor(i);
@@ -246,6 +245,7 @@ export function createWorld(track, { small = false } = {}) {
 
   world.add(createHills());
   world.userData.look = cut(world, {
+    cells: track.course.cells,
     area: [Math.min(...track.x), Math.min(...track.z), Math.max(...track.x), Math.max(...track.z)],
     far: { LongGrass: 170, AirFence: 520, MarshalPosts: 520, RailPosts: 300 },
   });

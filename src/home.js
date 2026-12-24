@@ -6,9 +6,6 @@ import { drawMap } from './track-map.js';
 const $ = (sel) => document.querySelector(sel);
 const clock = (t) => (t ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : '–:––.––');
 
-// flying laps of the stock bike by itself, s (tools/check-ghost.mjs rides them)
-export const TARGET = { real: 91.32, easy: 85.86 };
-
 // ---------------------------------------------------------------- camera
 // yaw from the front towards the right side of the bike, pitch above the floor,
 // both in degrees and from the start of a shot to its end
@@ -110,39 +107,51 @@ const TIPS = [
 export class Home {
   constructor({ ride, kit }) {
     Object.assign(this, { ride, kit });
-    this.map = $('#home-map');
-    drawMap(this.map, ride.track, '<circle r="24" class="me"/>');
-    // on the loading screen the lap is drawn as far as it has got
-    const load = $('#load-map');
-    drawMap(load, ride.track);
-    const done = load.querySelector('.road').cloneNode();
-    done.setAttribute('class', 'done');
-    load.append(done);
-    this.dot = this.map.querySelector('.me');
     this.run = 0;
     const pick = (sel, f) => $(sel).addEventListener('click', () => {
       f();
       this.show();
     });
+    pick('#pick-course', () => ride.nextCourse());
     pick('#pick-mode', () => ride.setMode(!ride.sim.real));
     pick('#pick-light', () => ride.nextLight());
     pick('#pick-ghost', () => ride.nextGhost());
   }
 
+  // the circuit chosen, seen from above
+  #map() {
+    const { track } = this.ride;
+    if (track === this.track) return;
+    this.track = track;
+    const map = $('#home-map');
+    drawMap(map, track, '<circle r="24" class="me"/>');
+    this.dot = map.querySelector('.me');
+    // on the loading screen the lap is drawn as far as it has got
+    const load = $('#load-map');
+    drawMap(load, track);
+    const done = load.querySelector('.road').cloneNode();
+    done.setAttribute('class', 'done');
+    load.append(done);
+    this.run = 0;
+  }
+
   // what is chosen, and the times that go with it
   show() {
+    this.#map();
     const c = this.ride.choices();
     const put = (sel, { name, at, of }) => {
       const b = $(sel);
       b.querySelector('b').textContent = name;
       b.querySelector('.pips').innerHTML = Array.from({ length: of }, (_, i) => `<i${i === at ? ' class="on"' : ''}></i>`).join('');
     };
+    put('#pick-course', c.course);
+    $('#home-about').textContent = `${(this.track.length / 1000).toFixed(1)} กม. · ${c.course.about}`;
     put('#pick-mode', c.mode);
     put('#pick-light', c.light);
     put('#pick-ghost', c.ghost);
     $('#start-note').textContent = c.real ? 'ฟิสิกส์จริง ล้มได้' : 'คุมง่าย ไม่มีล้ม';
     $('#home-best').textContent = clock(c.best);
-    const target = TARGET[c.real ? 'real' : 'easy'];
+    const { target } = c;
     $('#home-target').textContent = clock(target);
     $('#home-track').dataset.own = c.best ? 'yes' : 'no';
     $('#home-track').dataset.won = c.best && c.best < target ? 'yes' : 'no';
@@ -163,7 +172,7 @@ export class Home {
   // on the way into the ride: what the loading screen says
   leave() {
     const c = this.ride.choices();
-    $('#load-about').textContent = `${c.mode.name} · แสง${c.light.name} · ${c.ghost.name === 'ไม่มี' ? 'ขี่คนเดียว' : `แข่งกับ${c.ghost.name}`}`;
+    $('#load-about').textContent = `${c.course.name} · ${c.mode.name} · แสง${c.light.name} · ${c.ghost.name === 'ไม่มี' ? 'ขี่คนเดียว' : `แข่งกับ${c.ghost.name}`}`;
     const tips = TIPS.filter(([when]) => when !== (c.real ? 'easy' : 'real'));
     this.tip = ((this.tip ?? Math.floor(Math.random() * tips.length)) + 1) % tips.length;
     $('#load-tip').textContent = tips[this.tip][1];

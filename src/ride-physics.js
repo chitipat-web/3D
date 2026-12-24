@@ -4,6 +4,7 @@
 // +Z right. Metres, seconds, radians.
 import * as THREE from 'three';
 import { CG, G, Limits, fallStep, startFall } from './ride-real.js';
+import { COURSES } from './ride-courses.js';
 import { footing, heightAt, layGround, layVerges, surface, wallAt } from './ride-ground.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -53,18 +54,14 @@ export function torqueAt(rpm) {
 const ram = (v) => 1 + 0.046 * Math.min(1, (v / 72) ** 2);
 
 // ---------------------------------------------------------------- track
-// Closed circuit. Corner points in metres (x, z); the start line is on the
-// long straight along +X.
-const LAYOUT = [
-  [-60, 0], [120, 0], [290, 4], [392, 34], [424, 118], [368, 190], [262, 206], [186, 262], [206, 350], [300, 396], [372, 462], [352, 556], [246, 598],
-  [120, 574], [24, 498], [-58, 408], [-150, 372], [-246, 414], [-352, 402], [-404, 312], [-352, 226], [-250, 206], [-226, 140], [-288, 104], [-352, 74], [-376, 34], [-340, 4], [-250, 0], [-160, 0],
-];
 export const ROAD_HALF = 6; // half the road's width
 
+// Closed circuit, one of COURSES.
 export class Track {
-  constructor(layout = LAYOUT, step = 2) {
-    const curve = new THREE.CatmullRomCurve3(layout.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
-    let p = curve.getSpacedPoints(1600).slice(0, -1).map((q) => [q.x, q.z]);
+  constructor(course = COURSES.hills, step = 2) {
+    this.course = course;
+    const curve = new THREE.CatmullRomCurve3(course.layout.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
+    let p = curve.getSpacedPoints(course.points).slice(0, -1).map((q) => [q.x, q.z]);
     // even out the spline's curvature, so corners open and close smoothly
     const n0 = p.length;
     for (let k = 0; k < 260; k++) p = p.map((q, i) => { const a = p[(i + n0 - 1) % n0]; const b = p[(i + 1) % n0]; return [q[0] * 0.5 + (a[0] + b[0]) * 0.25, q[1] * 0.5 + (a[1] + b[1]) * 0.25]; });
@@ -140,7 +137,7 @@ export class Track {
   // mode: hard on the brakes upright, off them by the middle of the corner.
   speeds(press = 0, share = false) {
     const { n, lineK: k } = this;
-    const v = Float64Array.from(k, (q, i) => Math.min(68, this.curveSpeed(i, 9, press)));
+    const v = Float64Array.from(k, (q, i) => Math.min(this.course?.pace ?? 68, this.curveSpeed(i, 9, press)));
     for (let i = 2 * n; i >= 0; i--) {
       const a = this.at(i);
       const b = this.at(i + 1);
@@ -245,6 +242,16 @@ export class RideSim {
     this.input = { throttle: 0, brake: 0, steer: 0 }; // 0..1, 0..1, -1..1 (right +)
     this.auto = false;
     this.best = null;
+    this.reset(0);
+    this.lap = 0;
+  }
+
+  // on to another circuit
+  setTrack(track) {
+    this.track = track;
+    this.pos = null;
+    this.best = this.last = null;
+    this.setSpec(this.spec);
     this.reset(0);
     this.lap = 0;
   }

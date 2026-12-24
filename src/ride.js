@@ -10,6 +10,7 @@ import { LightBike, ready } from './ride-light.js';
 import { drawMap } from './track-map.js';
 import { Effects } from './ride-effects.js';
 import { Tumble } from './rider-fall.js';
+import { COURSES } from './ride-courses.js';
 import { createWorld } from './ride-world.js';
 import { LOOKS, SUN, air, createSky, loadSky, outdoorEnvironment, setLook } from './ride-air.js';
 import { Shade } from './ride-shade.js';
@@ -32,6 +33,7 @@ const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
 const LAPS = 'zx6r-ride-laps-4'; // best laps, one for each mode and set of accessories
 const MODE = 'zx6r-ride-mode'; // 'real' or 'easy'
 const LIGHT = 'zx6r-ride-light'; // one of LOOKS
+const COURSE = 'zx6r-ride-course'; // one of COURSES
 // Records from before the circuit was rebuilt, from before it had hills, and
 // from before the engine and brakes were fitted to road tests: only shown, not
 // raced against. Oldest first.
@@ -119,7 +121,12 @@ export class Ride {
     this.active = false;
     this.loading = false; // getting ready, behind the cover
     this.light = new LightBike();
-    this.track = new Track();
+    this.tracks = {}; // course -> its Track, laid out when first asked for
+    let course = null;
+    try {
+      course = localStorage.getItem(COURSE);
+    } catch {}
+    this.track = this.#lay(COURSES[course] ? course : 'hills');
     this.sim = new RideSim(this.track);
     this.view = 'chase';
     this.withRider = true;
@@ -154,16 +161,44 @@ export class Ride {
   }
 
   // ---------------------------------------------------------------- set-up
+  #lay(course) {
+    return (this.tracks[course] ??= new Track(COURSES[course]));
+  }
+
+  // The circuit itself, in place of another one there may be. Gives what is
+  // left of that one, to be thrown away once the new one has been drawn: its
+  // materials keep the programs that both of them use.
+  #circuit() {
+    const old = this.world;
+    if (old?.userData.track === this.track) return null;
+    if (old) {
+      old.removeFromParent();
+      this.casts.dispose();
+      old.traverse((o) => {
+        o.geometry?.dispose();
+        if (o.isInstancedMesh) o.dispose();
+        for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture) t.dispose();
+      });
+    }
+    this.world = createWorld(this.track, { small: this.small });
+    this.world.userData.track = this.track;
+    this.casts = new Shade(this.renderer, this.track, this.world, { small: this.small });
+    this.drawnLook = null;
+    this.crew = null;
+    this.pilots = {};
+    this.scene.add(this.world);
+    this.#map();
+    return old;
+  }
+
   #build() {
-    if (this.world) return;
+    const old = this.#circuit();
+    if (this.rig) return old;
     const { scene, bike } = this;
     this.ghost = new Ghost(bike, this.hooks.kit, { small: this.small });
-    this.world = createWorld(this.track, { small: this.small });
-    this.casts = new Shade(this.renderer, this.track, this.world, { small: this.small });
     this.sky = createSky();
     this.sky.scale.setScalar(3400);
     this.envs = {};
-    this.#light();
     this.rig = new THREE.Group();
     this.rig.name = 'RideRig';
     this.tip = new THREE.Group(); // over one wheel
@@ -281,9 +316,8 @@ export class Ride {
       if (o.geometry.boundingSphere.radius < 0.035) this.tiny.add(o);
     });
     this.stillChain = ['ChainPlates', 'ChainRollers'].map((n) => drive.getObjectByName(n));
-    this.#map();
-    this.pilots = {};
-    scene.add(this.world, this.sky, this.rig, this.ghost.group, this.effects.group);
+    scene.add(this.sky, this.rig, this.ghost.group, this.effects.group);
+    return null;
   }
 
   // How far the bike has to come up to lie on its side instead of in the road:
@@ -318,7 +352,8 @@ export class Ride {
 
   // where the record of a set-up is kept
   #key(setup = this.setup) {
-    return `${this.sim.real ? 'real' : 'easy'}|${setup}`;
+    const { id } = this.track.course;
+    return `${id === 'hills' ? '' : `${id}/`}${this.sim.real ? 'real' : 'easy'}|${setup}`; // the first circuit had no name yet
   }
 
   // On the middle grid box, with what is fitted and the mode chosen.
@@ -327,9 +362,9 @@ export class Ride {
     this.#upright();
     this.film.jump();
     const key = setupKey(kit.on);
-    if (key !== this.setup || this.raced !== sim.real) sim.last = null;
+    if (key !== this.setup || this.raced !== this.#key(key)) sim.last = null;
     this.setup = key;
-    this.raced = sim.real;
+    this.raced = this.#key();
     sim.setSpec(tune(kit.on));
     sim.best = this.laps[this.#key()]?.t || null;
     this.rival = null;
@@ -337,7 +372,7 @@ export class Ride {
     this.#put('#ride-result', '');
     this.#put('#ride-bike', key ? `${kit.on.size} ชิ้น` : 'ไม่มี');
     this.#put('#ride-mode-name', sim.real ? 'สมจริง' : 'ขี่ง่าย');
-    const old = this.old[this.#key()] || this.old[key];
+    const old = this.track.course.id === 'hills' && (this.old[this.#key()] || this.old[key]);
     for (const el of document.querySelectorAll('.ride-old')) el.hidden = !old;
     if (old) this.#put('#ride-old', clock(old));
     $('#ride').dataset.mode = sim.real ? 'real' : 'easy';
@@ -359,6 +394,22 @@ export class Ride {
     this.#grid();
     $('#ride-hint').classList.remove('gone');
     this.moved = false;
+  }
+
+  // Another circuit, chosen on the title screen; it is built on the way in.
+  setCourse(id) {
+    if (!COURSES[id] || id === this.track.course.id || this.active || this.loading) return;
+    this.track = this.#lay(id);
+    this.sim.setTrack(this.track);
+    try {
+      localStorage.setItem(COURSE, id);
+    } catch {}
+    this.hooks.onCourse?.();
+  }
+
+  nextCourse() {
+    const all = Object.keys(COURSES);
+    this.setCourse(all[(all.indexOf(this.track.course.id) + 1) % all.length]);
   }
 
   // traction control and ABS, in realistic mode
@@ -384,7 +435,7 @@ export class Ride {
     document.documentElement.classList.add('loading-ride');
     await Promise.all([paint(), ready(), loadSky(), loadTrees()]);
     this.hooks.onEnter();
-    this.#build();
+    const old = this.#build();
     tell(0.45);
     await paint();
     this.#mount();
@@ -405,6 +456,7 @@ export class Ride {
     this.update(0);
     await paint();
     await this.hooks.warm((k) => tell(0.8 + 0.2 * k));
+    old?.traverse((o) => [o.material ?? []].flat().forEach((m) => m.dispose()));
     this.active = true;
     this.loading = false;
     cover.hidden = true;
@@ -540,8 +592,12 @@ export class Ride {
     const looks = Object.keys(LOOKS);
     const own = this.laps[this.#key(setupKey(this.hooks.kit.on))];
     const { who, list } = this.#rivals();
+    const { course } = this.track;
+    const courses = Object.keys(COURSES);
     return {
       real,
+      target: course.target[real ? 'real' : 'easy'],
+      course: { name: course.name, about: course.about, at: courses.indexOf(course.id), of: courses.length },
       best: own?.t || 0,
       mode: { name: real ? 'สมจริง' : 'ขี่ง่าย', at: real ? 0 : 1, of: 2 },
       light: { name: LOOKS[this.look].name, at: looks.indexOf(this.look), of: looks.length },

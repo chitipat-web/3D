@@ -30,12 +30,14 @@ export function plant(track, clear, { small = false } = {}) {
     const warm = span(-0.08, 0.1);
     list.push([x, y - 0.12 * size, z, KIND[kind][1] * size, KIND[kind][0], rnd() < 0.5 ? -1 : 1, v * (1 + warm), v, v * (1 - warm)]);
   };
-  const want = small ? 1500 : 3400;
+  const { near, wide: round, more } = track.course.woods;
+  const want = (small ? 1500 : 3400) * more;
   for (let tries = 0; list.length < want && tries < want * 9; tries++) {
     // most of them where one can see them from the road
     const wide = rnd() < 0.42;
-    const x = wide ? span(-1000, 1040) : span(-500, 520);
-    const z = wide ? span(-640, 1230) : span(-110, 710);
+    const [x0, x1, z0, z1] = wide ? round : near;
+    const x = span(x0, x1);
+    const z = span(z0, z1);
     const wood = noise2(x * 0.0088 + 2, z * 0.0088 + 6) * 0.68 + noise2(x * 0.031, z * 0.031 + 3) * 0.32;
     if (wood < 0.5 && rnd() > 0.035) continue;
     const { y, d, wall } = country(track, x, z);
@@ -52,7 +54,7 @@ export function plant(track, clear, { small = false } = {}) {
     }
   }
   // bushes behind the barriers
-  const low = list.length + (small ? 300 : 700);
+  const low = list.length + (small ? 300 : 700) * more;
   for (let tries = 0; list.length < low && tries < 9000; tries++) {
     const i = Math.floor(rnd() * track.n);
     const side = rnd() < 0.5 ? -1 : 1;

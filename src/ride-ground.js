@@ -6,13 +6,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const smooth = (t) => t * t * (3 - 2 * t);
 const ease = (v, a, b) => smooth(clamp((v - a) / (b - a), 0, 1));
 
-// metres along the lap -> height. Level past the stands, a rise before the
-// first corner and a plunge into the valley, a long climb to the far side, a
-// steep way down behind the hill, and a last rise back to the stands.
-const PROFILE = [[0, 0], [165, 0], [235, 2.2], [300, 2.6], [360, -0.6], [500, -11.4], [600, -16], [700, -18], [820, -17.6], [930, -13], [1040, -4.8], [1150, 4.2], [1260, 11.2], [1340, 13.6], [1425, 13.2], [1515, 8.4], [1600, 1.2], [1690, -6.4], [1780, -9.4], [1880, -8.6], [1980, -3.8], [2090, 2.4], [2170, 4.8], [2240, 4.7], [2340, 0.6], [2440, -3.2], [2520, -3.7], [2620, -2], [2730, -0.1], [2790, 0]];
 const STEEPEST = 0.06; // how far a tight corner is banked, rise over run
-// corners built differently: from, to, share of that banking
-const BANKS = [[700, 990, 1.5], [1735, 1870, 0.15], [2500, 2680, 1.25]];
 export const REACH = 14; // how far behind the barrier the shoulder is modelled
 const EDGE = 7.6; // the banking eases off outside the kerbs...
 const FLAT = 15; // ...and is gone here
@@ -50,7 +44,7 @@ const slopes = (a, step) => Float64Array.from(a, (_, i) => (a[(i + 1) % a.length
 // changes along the road, and hollow: how much the road curves up (+) or down
 // over a crest (-), 1/m.
 export function layGround(track) {
-  const { n, step, length, k } = track;
+  const { n, step, length, k, course: { profile: PROFILE, banks: BANKS } } = track;
   const h = new Float64Array(n);
   for (let i = 0, j = 0; i < n; i++) {
     const s = i * step;
@@ -113,7 +107,7 @@ export function layVerges(track) {
     let [fast, slow] = [0, 99];
     each(a - 60, a + 5, (i) => { fast = Math.max(fast, track.lineV[i]); });
     each(a, b, (i) => { slow = Math.min(slow, track.lineV[i]); });
-    const paved = slow > 38 || (track.corners.at(-1)?.kind === 'paved' && a - track.corners.at(-1).b < 12);
+    const paved = track.course.paved?.includes(track.corners.length) || slow > 38 || (track.corners.at(-1)?.kind === 'paved' && a - track.corners.at(-1).b < 12);
     const wide = clamp(3 + (fast - slow) * 0.6, 6, 20);
     each(a - 16, b + 6, (i) => { edge[out < 0 ? 'l' : 'r'][i] = WALL + wide; });
     track.corners.push({ a, b, out, kind: paved ? 'paved' : 'gravel', apron: !paved && fast > 49 && fast - slow > 24 ? 12.6 : 0, fast, slow });

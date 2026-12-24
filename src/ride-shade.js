@@ -16,7 +16,8 @@ export class Shade {
     this.renderer = renderer;
     const [x0, x1, z0, z1] = [Math.min(...track.x), Math.max(...track.x), Math.min(...track.z), Math.max(...track.z)];
     this.box = new THREE.Vector4(x0 - MARGIN, z0 - MARGIN, 1 / (x1 - x0 + 2 * MARGIN), 1 / (z1 - z0 + 2 * MARGIN));
-    const w = small ? 2048 : 4096;
+    // as fine on every circuit, as far as graphics cards go
+    const w = Math.min(small ? 3584 : 6144, renderer.capabilities.maxTextureSize, Math.round(((x1 - x0 + 2 * MARGIN) * (small ? 2.24 : 4.48)) / 64) * 64);
     this.size = [w, Math.round((w * this.box.z) / this.box.w / 64) * 64];
     this.small = small;
     this.ground = [];
@@ -28,6 +29,10 @@ export class Shade {
     });
     // as wide as this.size over 16, one byte a metre or so, for the bike itself
     this.seen = null;
+  }
+
+  dispose() {
+    this.map?.dispose();
   }
 
   // Draws things into a target straight from above; they place themselves.

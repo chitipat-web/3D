@@ -218,7 +218,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
       put(round((c.a + c.b) / 2), -c.out);
       put(c.b + 12, c.out);
     }
-    put(track.at(round(1400 / step)), 1);
+    put(track.at(round(track.course.post / step)), 1);
     instances(mergeGeometries(parts), paint, spots, 'MarshalPosts');
     const [c, g] = canvas(64, 48);
     g.fillStyle = '#04140a';
@@ -230,7 +230,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
 
   // ---- footbridge at the top of the hill
   {
-    const i = track.at(round(1462 / step));
+    const i = track.at(round(track.course.bridge / step));
     const [wl, wr] = [-1, 1].map((s) => rail(i, s) + 3);
     const [x, z] = track.point(i, 0);
     const g = new THREE.Group();
@@ -318,11 +318,12 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     for (const a of [-L / 3, 0, L / 3]) clear.push([c[0] + cos(yaw) * a, c[1] - sin(yaw) * a, L / 6 + 11]);
   };
   {
-    const [c0, , , , c4, c5, , c7] = track.corners;
-    bleachers(round((c0.a + c0.b) / 2) - 8, c0.out, 54, 11);
-    bleachers(round((c4.a + c4.b) / 2), c4.out, 40, 9);
-    if (!small) bleachers(round((c5.a + c5.b) / 2) - 30, c5.out, 44, 9);
-    bleachers(round((c7.a + c7.b) / 2) + 4, c7.out, 44, 10);
+    for (const { corner, on = 0, at, long, rows, desk } of track.course.stands) {
+      if (desk && small) continue;
+      const c = track.corners[corner];
+      if (c) bleachers(round((c.a + c.b) / 2) + round(on / step), c.out, long, rows);
+      else bleachers(round(at / step), -1, long, rows);
+    }
   }
 
   // ---- the start: everything here is placed from the line, x forwards, z right
