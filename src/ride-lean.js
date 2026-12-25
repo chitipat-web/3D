@@ -26,7 +26,7 @@ export const byShader = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder -
 // shadow and mirror in it as well, and before any of it is drawn. In the middle
 // they are dear: a phone draws a picture in small tiles, and for a new texture it
 // has to write all of them out and read them in again.
-export const drawing = { no: 0, live: false };
+export const drawing = { no: 0, live: false, early: true };
 const drawn = new Map(); // skeletons of the last picture -> bring up to date
 export function once(skeleton) {
   const { update } = skeleton;
@@ -43,7 +43,7 @@ export function once(skeleton) {
 }
 // Before a picture of the ride: true if the places of all things are known now.
 export function feed(renderer, scene) {
-  if (!drawing.live) return false;
+  if (!drawing.live || !drawing.early) return false;
   scene.updateMatrixWorld();
   for (const [skeleton, fresh] of drawn) {
     if (!skeleton.boneTexture) continue;

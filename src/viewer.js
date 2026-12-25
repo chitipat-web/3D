@@ -2035,7 +2035,7 @@ if (phoneApp) {
   };
 }
 Object.defineProperty(window, '__bike', { get: () => bike, configurable: true });
-window.__viewer = { renderFrame, settingsPage: setPage, composer, gtao, bloom, renderer, picture, settings, set, setQuality: (q) => ((quality = q), applyQuality(), sizeStudio()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, get kit() { return kit; }, fitKit, get kind() { return kind.id; }, choose: (id) => chooseBike(id), get online() { return online; }, get pace() { return pace; }, beat, paper, garage, home, shots, get nooks() { return nooks; }, showNooks, openPage, scene, camera, controls, floor, lampsOn,
+window.__viewer = { drawing, renderFrame, settingsPage: setPage, composer, gtao, bloom, renderer, picture, settings, set, setQuality: (q) => ((quality = q), applyQuality(), sizeStudio()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, get kit() { return kit; }, fitKit, get kind() { return kind.id; }, choose: (id) => chooseBike(id), get online() { return online; }, get pace() { return pace; }, beat, paper, garage, home, shots, get nooks() { return nooks; }, showNooks, openPage, scene, camera, controls, floor, lampsOn,
   free: () => [free.left, free.top, free.right, free.bottom],
   // where the bike is on the screen
   fitted() {
