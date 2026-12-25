@@ -146,6 +146,8 @@ export async function record({ ride, renderer, picture, draw, app, stop, shaders
     line.textContent = `กำลังส่งให้แอป ${Math.round(share * 100)}%`;
   }), app);
   await tell('กำลังเปิดตัววาดใหม่…');
+  // its memory is for the app now; not to be taken for an accident (lost.js)
+  window.addEventListener('webglcontextlost', (e) => e.stopImmediatePropagation(), true);
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
   await app.play();
-  return tape;
 }

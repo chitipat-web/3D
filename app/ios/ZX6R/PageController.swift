@@ -123,7 +123,9 @@ final class PageController: UIViewController {
             #if DEBUG
             print("BAD ride: \(why ?? "no file")")
             #endif
-            web.load(URLRequest(url: Self.home))
+            let sorry = UIAlertController(title: "ทดลองไม่สำเร็จ", message: why, preferredStyle: .alert)
+            sorry.addAction(UIAlertAction(title: "กลับไปที่เกม", style: .default) { [weak self] _ in self?.web.load(URLRequest(url: Self.home)) })
+            present(sorry, animated: true)
             return false
         }
         playing = true
