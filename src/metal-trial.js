@@ -7,7 +7,7 @@
 import { Recorder, watch } from './record.js';
 
 const asked = new URLSearchParams(location.search).get('record');
-export const recording = asked !== null;
+export const recording = asked !== null && !!window.ZX6RApp?.play;
 
 const PICTURES = Number(asked) || 480; // four seconds at 120
 const SHOT = Math.min(200, PICTURES - 1); // this one is kept as it is on the screen here, to compare

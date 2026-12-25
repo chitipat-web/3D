@@ -208,6 +208,10 @@ extension PageController: WKNavigationDelegate {
         print("PAGE ended by the system")
         #endif
         guard !playing else { return }
+        if saving != nil || webView.url?.query?.hasPrefix("record") == true { // writing it down took too much
+            _ = play("เครื่องเหลือหน่วยความจำไม่พอ ลองปิดแอปอื่นก่อนแล้วลองใหม่")
+            return
+        }
         webView.load(URLRequest(url: Self.home))
     }
 
