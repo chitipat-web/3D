@@ -33,6 +33,7 @@ import { Kit, GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
 import { PICTURE, startAgain } from './lost.js';
 import { dropDepth } from './scrap.js';
+import { byShader, drawing, rank } from './ride-lean.js';
 import { SettingsPage } from './settings-page.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
@@ -1399,6 +1400,7 @@ function renderFrame() {
     composer.render();
     picture.show(picture.flat.texture, picture.flat.width, picture.flat.height);
   } else picture.draw(scene, camera);
+  drawing.no++;
 }
 $('#save-png').addEventListener('click', () => {
   renderFrame();
@@ -1617,6 +1619,8 @@ const WARM = 29; // a layer for what is being made ready
         }
         renderer.shadowMap.autoUpdate = true;
         for (const o of lamps) o.layers.disable(WARM);
+        rank(renderer, drawable);
+        renderer.setOpaqueSort(byShader);
         renderFrame();
         await caughtUp();
         clock.getDelta();
@@ -1624,6 +1628,7 @@ const WARM = 29; // a layer for what is being made ready
         setTimeout(askSaver, 1500);
       },
       onExit() {
+        renderer.setOpaqueSort(null);
         controls.enabled = true;
         beam.visible = true;
         savePicture();
@@ -1696,10 +1701,8 @@ const beat = new Beat({
 });
 let tired = false; // 120 was too much; asked for, it is tried again with every ride, else when the game is opened again
 const rate = () => (settings.fps !== 'auto' ? settings.fps : !tired && (beat.native || (beat.twice && quickScreen)) ? 'auto' : 60);
-function tooSlow() {
-  tired = true;
-  if (settings.fps === 120) say('เครื่องวาด 120 เฟรมไม่ทัน รอบนี้ใช้ 60 เฟรมที่คมกว่า', true);
-}
+// The settings say so, and the line with the frame rate: nothing in the way of the road.
+const tooSlow = (slow) => (tired = slow);
 // a power saver holds the screen of an iPhone at 60, whatever is drawn
 async function askSaver() {
   const { low } = (wantsQuick() && (await phoneApp?.state?.().catch(() => null))) || {};
@@ -1905,7 +1908,7 @@ function frame(t) {
       shown = now;
       if (rate() !== pace.rate) pace.load(steps(), { rate: rate() }); // the screen turned out to be quicker
       askScreen(pace.fast);
-      if (settings.count) $('#ride-fps').textContent = pace.fps ? `${Math.round(pace.fps)} fps · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms` : '';
+      if (settings.count) $('#ride-fps').textContent = pace.fps ? `${Math.round(pace.fps)} fps · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${tired ? ' · 120 ไม่ทัน ใช้ 60' : ''}` : '';
     }
     return;
   }

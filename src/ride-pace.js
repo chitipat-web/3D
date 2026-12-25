@@ -6,6 +6,8 @@ const LATE = 1.17; // times what a frame should take: under about 51 a second, o
 const EASY = 1.056;
 const STEP = 0.93; // from one share of the pixels to the next, along an edge
 const NEAR = 1.3; // who asks for 120 gets what the phone can do down to 92
+const GRACE = 3; // seconds before 120 is given up: the first pictures of a ride cost the most
+const AGAIN = 20; // seconds of 60 before 120 is tried once more
 
 // The shares of the screen's own pixels to choose from, sharpest first.
 // sharp: 'auto', or the share asked for; hold: may go lower when it cannot keep up
@@ -23,7 +25,7 @@ export function ladder({ width, height, dpr, small, sharp = 'auto', hold = true 
 export class Pace {
   // apply({ share, lean, fast }): draw like this from now on; lean: without trimming
   // rate: 30, 60 or 120, or 'auto' for 120 while that comes easily
-  // settled(): it was too slow for 120
+  // settled(slow): it was too slow for 120, or tries again
   constructor(steps, { share = 1, rate = 60, apply, settled = () => {} }) {
     this.apply = apply;
     this.settled = settled;
@@ -41,6 +43,9 @@ export class Pace {
     this.top = 0;
     this.rate = rate;
     this.fast = rate === 120 || rate === 'auto';
+    this.grace = this.fast ? GRACE : 0;
+    this.tries = rate === 120 ? 1 : 0; // that are left
+    this.calm = 0;
     this.hold = 3; // seconds of ease before trying a sharper step
     this.ease = 0;
     this.stuck = 0;
@@ -72,14 +77,27 @@ export class Pace {
     this.apply({ ...this.rungs[at], fast: this.fast });
   }
 
-  // Not quick enough for 120: evenly 60 instead, and that is the end of it. A
-  // rate that goes up and down is worse than either.
+  // Not quick enough for 120: evenly 60 instead. A rate that goes up and down is
+  // worse than either, so 120 has one more try, and only if it was asked for.
   #settle() {
+    if (this.grace > 0) {
+      this.stuck = this.grace;
+      return;
+    }
     this.fast = false;
+    this.calm = 0;
     this.down = null;
     this.top = 0;
     this.#go(0);
-    this.settled();
+    this.settled(true);
+  }
+
+  #again() {
+    this.tries--;
+    this.fast = true;
+    const some = this.rungs.findIndex((r) => r.lean && r.share <= this.steps[0] * 0.8);
+    this.#go(some < 0 ? 1 : some);
+    this.settled(false);
   }
 
   // dt: seconds since the last frame
@@ -102,6 +120,7 @@ export class Pace {
       return;
     }
     this.since += dt;
+    this.grace = Math.max(0, this.grace - dt);
     this.stuck = Math.max(0, this.stuck - dt);
     this.list.push(dt * 1000);
     if (this.since < 0.5 || (this.list.length < 8 && this.since < 1.5)) return;
@@ -145,7 +164,9 @@ export class Pace {
     } else {
       this.down = null;
       this.ease = ms < aim * EASY ? this.ease + this.since : 0;
+      this.calm += this.since;
       this.since = 0;
+      if (!this.fast && this.tries && this.calm > AGAIN && this.at < 2) return this.#again();
       if (this.ease > this.hold && this.at > this.top) {
         this.ease = 0;
         this.up = performance.now();

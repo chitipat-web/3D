@@ -7,7 +7,7 @@ import { air } from './ride-air.js';
 
 const SIZE = 128;
 // too small, too thin or too far to be told apart in paint
-const SMALL = /^(Rubber|Repairs|SkidMarks|RunOffPaint|GridBoxes|StartLine|PitMarks|TreeShadows|LongGrass|Verge|Garage(?:Inside|Bikes|Screens|Numbers)|Pit(?:Rooms|Things|Front)|PitGlass|PitNet|Fence.*|Wire.*|KerbStrips|Hills|TyreStacks|Cones|Marshal.*|Board(?:Frames|Legs)|RailPosts|CameraTowers|Ambulances|Trucks|Poles)$/;
+const SMALL = /^(Rubber|Repairs|SkidMarks|RunOffPaint|GridBoxes|StartLine|PitMarks|TreeShadows|LongGrass|Verge|Garage(?:Inside|Bikes|Screens|Numbers)|Pit(?:Rooms|Things|Front)|PitGlass|PitNet|Fence.*|Wire.*|KerbStrips|Hills|TyreStacks|Cones|Marshal.*|Board(?:Frames|Legs)|RailPosts|CameraTowers|Ambulances|Trucks|Poles|Crowd|CatchFence|Distance\d+|PlasticBarriers|Light(?:Panels)|StartLights|GarageLights|TowerSign|PitRails|PitWallBoards)$/;
 
 export class Around {
   constructor() {
@@ -15,6 +15,8 @@ export class Around {
     for (const c of this.eyes.children) c.userData.apart = true;
     this.side = 0;
     this.drawn = 0;
+    this.at = new THREE.Vector3();
+    this.kept = 0; // sides drawn from this very place
   }
 
   leave(world) {
@@ -24,6 +26,12 @@ export class Around {
 
   // One more side, seen from here. hide: what else not to show; exposure: of the picture
   draw(renderer, scene, at, hide, exposure) {
+    // twice round from the same place is enough: nothing else moves much
+    if (this.at.distanceTo(at) > 0.2) {
+      this.at.copy(at);
+      this.kept = 0;
+    }
+    if (this.target && ++this.kept > 12) return;
     if (!this.target) {
       this.target = new THREE.WebGLCubeRenderTarget(SIZE, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, resolveDepthBuffer: false });
       this.target.texture.internalFormat = 'RGBA8'; // as the picture itself, see picture.js
@@ -71,6 +79,6 @@ export class Around {
     around.uAround.value = nothing.texture;
     this.target?.dispose();
     this.target = null;
-    this.drawn = 0;
+    this.drawn = this.kept = 0;
   }
 }

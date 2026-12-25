@@ -7,6 +7,7 @@ import { solvePose, BODY, BONES, BALL } from './rider-pose.js';
 import { bikeOfPaint } from './bikes.js';
 import { limb, limbDistance, union, smin, smax, surface } from './sdf.js';
 import { scrap } from './scrap.js';
+import { once } from './ride-lean.js';
 
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const { smoothstep } = THREE.MathUtils;
@@ -714,6 +715,7 @@ export class Rider {
     });
     this.byName = Object.fromEntries(BONES.map((n, i) => [n, this.bones[i]]));
     this.skeleton = new THREE.Skeleton(this.bones, BONES.map((n) => this.rest.F[n].clone().invert()));
+    once(this.skeleton);
     this.#materials();
     this.steps = this.#build(detail);
     this.wants = livery;

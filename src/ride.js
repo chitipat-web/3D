@@ -29,6 +29,7 @@ import { loadGrass } from './ride-grass.js';
 import { loadScans } from './ride-scans.js';
 import { Rain } from './ride-rain.js';
 import { Around } from './ride-around.js';
+import { Unseen, drawing } from './ride-lean.js';
 import { Mirror } from './ride-mirror.js';
 import { inView } from './ride-water.js';
 import { RearView } from './ride-rear.js';
@@ -108,6 +109,7 @@ export class Ride {
     this.active = false;
     this.loading = false; // getting ready, behind the cover
     this.light = new LightBike();
+    this.unseen = new Unseen(); // from the chosen camera
     this.tracks = {}; // course -> its Track, laid out when first asked for
     let course = null;
     try {
@@ -513,7 +515,8 @@ export class Ride {
     await paint();
     await this.hooks.warm((k) => tell(0.8 + 0.2 * k));
     old?.traverse((o) => [o.material ?? []].flat().forEach((m) => m.dispose()));
-    this.active = true;
+    this.unseen.look(this.renderer, bike, light.meshes);
+    this.active = drawing.live = true;
     this.loading = false;
     cover.hidden = true;
     document.documentElement.classList.remove('loading-ride');
@@ -602,6 +605,8 @@ export class Ride {
     this.race = null;
     this.pick = this.saved.pick;
     this.#upright();
+    this.unseen.forget();
+    drawing.live = false;
     this.light.hide();
     this.M.gauge?.size();
     this.effects.clear();
@@ -678,6 +683,7 @@ export class Ride {
   #light() {
     const { real, day } = this;
     this.drawnLook = this.look;
+    this.around.kept = 0;
     setLook(day);
     air.airLie.value.y = Math.min(...this.track.h);
     const kind = real ? 'real' : 'drawn';
@@ -709,6 +715,7 @@ export class Ride {
   // what a wet road mirrors.
   reflect(camera, size) {
     if (!this.active) return; // the studio draws with this as well
+    this.unseen.from(camera, !this.tumble && !this.sim.fall);
     const fine = detail() && this.shiny;
     // Never all of it before one picture. The rider looks into the mirrors: what is
     // behind takes turns with the paint. At 120 a second only every other picture
@@ -723,7 +730,8 @@ export class Ride {
     else if (!off && !back) {
       tmp.copy(this.rig.position);
       tmp.y += 0.9;
-      this.around.draw(this.renderer, this.scene, tmp, [this.sky, this.rig, this.effects.group, this.rain.mesh, this.ghost.group], this.day.exposure);
+      const far = this.race?.rivals.filter((r) => r.bike.far > 14).map((r) => r.bike.group) ?? [];
+      this.around.draw(this.renderer, this.scene, tmp, [this.sky, this.rig, this.effects.group, this.rain.mesh, this.ghost.group, ...far], this.day.exposure);
     }
     if (!behind) this.behind.rest();
     else if (back || !this.behind.target) this.behind.draw(this.renderer, this.scene, this.sprung, [this.rig, this.effects.group, this.rain.mesh, this.ghost.group]);

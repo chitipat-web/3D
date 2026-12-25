@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { grounded, outdoors } from './ride-air.js';
 import { ROAD_TILE, grit } from './ride-textures.js';
+import { shell } from './ride-lean.js';
 
 // Strip along the track. rows: across it, [offset, height above the ground, u,
 // colour], or a function of the sample index that gives them. Colour, if any,
@@ -193,7 +194,7 @@ export function cut(world, { area: [x0, z0, x1, z1], cells: [nx, nz] = [3, 3], f
       if (!limit) continue;
       const parts = sort(o.count, (i) => (o.getMatrixAt(i, m), cell(m.elements[12], m.elements[14])));
       swap(o, parts.map((ids) => {
-        const q = new THREE.InstancedMesh(g, o.material, ids.length);
+        const q = new THREE.InstancedMesh(shell(g), o.material, ids.length);
         ids.forEach((i, j) => {
           o.getMatrixAt(i, m);
           q.setMatrixAt(j, m);
