@@ -1,6 +1,7 @@
 // Keeps the frames even: watches how long each one takes, and as soon as they
-// come late gives up first what is only trimming (reflections), then some sharpness. When there is time to spare again it goes
-// back up, a little at a time, and more and more carefully if that did not hold.
+// come late gives up first what is only trimming (reflections), then some
+// sharpness. When there is time to spare again it goes back up, a little at a
+// time, and more and more carefully if that did not hold.
 import { SIXTY, QUICK } from './beat.js';
 const LATE = 1.17; // times what a frame should take: under about 51 a second, or 103
 const EASY = 1.056;

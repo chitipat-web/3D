@@ -609,6 +609,7 @@ export class Shadows {
     this.camera = new THREE.OrthographicCamera(-HALF, HALF, HALF, -HALF, 0.1, 20);
     this.black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, fog: false, toneMapped: false });
     this.group = new THREE.Group();
+    this.sun = new THREE.Vector3();
     this.list = Array.from({ length: count }, () => {
       const target = new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
       const g = new THREE.BufferGeometry();
@@ -632,7 +633,7 @@ export class Shadows {
       m.renderOrder = 2;
       m.visible = false;
       this.group.add(m);
-      return { target, mesh: m, of: null, wait: 0 };
+      return { target, mesh: m, of: null, wait: 0, new: true };
     });
   }
 
@@ -640,9 +641,12 @@ export class Shadows {
   update(rivals, lit, ground) {
     const { renderer, scene, camera, black } = this;
     const near = rivals.filter((r) => r.seen && r.far < 60);
+    const turned = this.sun.distanceToSquared(SUN) > 1e-6; // another light
+    this.sun.copy(SUN);
     this.list.forEach((q, i) => {
       q.mesh.visible = i < near.length;
-      if (q.of !== near[i]) q.wait = 0;
+      if (turned || q.of !== near[i]) q.wait = 0;
+      if (q.of !== near[i]) q.new = true;
       q.of = near[i];
     });
     if (!near.length) return;
@@ -684,7 +688,8 @@ export class Shadows {
         if (r.speed > 0.3 || spot.wait > 1) spot.wait--;
         return;
       }
-      spot.wait = r.far < 25 ? 1 : 3;
+      spot.wait = (r.far < 25 ? 1 : 3) + (spot.new ? i % 2 : 0); // taking turns
+      spot.new = false;
       // the coarse shapes will do
       const was = r.meshes.map((m) => [m.material, m.geometry]);
       r.group.updateWorldMatrix(false, true);

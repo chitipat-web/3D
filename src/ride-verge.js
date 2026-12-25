@@ -42,16 +42,17 @@ export function verge(track, world, { small = false } = {}) {
       const f = s - Math.floor(s);
       const wall = track.wall(i, side);
       if (side === pitsOf(track).side && wall < 13) continue;
-      const d = (kerbs.has(i) ? 8.5 : 6.3) + rnd() * WIDE;
+      const turn = span(-0.8, 0.8);
+      const [ca, sa] = [Math.cos(turn), Math.sin(turn)];
+      const half = span(0.45, 0.75);
+      // none of it over the tarmac: its ends are cut straight
+      const d = (kerbs.has(i) ? 8.4 : 6.1) + half * ca + rnd() * WIDE;
       if (d > (beds.get(i * 2 + (side > 0 ? 1 : 0)) ?? wall - 0.3) || track.k[i] * side * d > 0.8) continue;
       const on = (j, e) => { const [x, z] = track.point(j, e); return [x, shoulder(track, j, e), z]; };
       // the ground here, along the road and across it
       const [p, ahead, out] = [on(i, side * d), on(i + 1, side * d), on(i, side * (d + 1))];
       const along = ahead.map((v, c) => (v - p[c]) / track.step);
       const over = out.map((v, c) => v - p[c]);
-      const turn = span(-0.8, 0.8);
-      const [ca, sa] = [Math.cos(turn), Math.sin(turn)];
-      const half = span(0.45, 0.75);
       const high = span(0.05, 0.11);
       const sway = span(-0.04, 0.04);
       const first = pos.length / 3;

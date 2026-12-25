@@ -1713,17 +1713,19 @@ async function askSaver() {
   if (low && ride.active) say('โหมดประหยัดพลังงานเปิดอยู่ iPhone จึงแสดงได้แค่ 60 เฟรม', true);
 }
 const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp, hold: settings.hold });
-// how sharp the last ride could be: the next one begins there
+// how sharp the last ride could be: the next one begins there. Not what an older
+// version of the game found out, which had more to draw.
+const FOUND = 55;
 function savedPicture() {
   try {
     const s = JSON.parse(localStorage.getItem(PICTURE));
-    if (s && s.share > 0) return Math.min(1, s.share);
+    if (s?.by === FOUND && s.share > 0) return Math.min(1, s.share);
   } catch {}
   return 1;
 }
 function savePicture() {
   try {
-    localStorage.setItem(PICTURE, JSON.stringify({ share: +pace.share.toFixed(3) }));
+    localStorage.setItem(PICTURE, JSON.stringify({ share: +pace.share.toFixed(3), by: FOUND }));
   } catch {}
 }
 function usePicture({ share, lean, fast }) {
