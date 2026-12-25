@@ -14,7 +14,7 @@ export function startAgain() {
     if (last && Date.now() - last.at < 300000) times = last.times + 1;
     sessionStorage.setItem(LOST, JSON.stringify({ at: Date.now(), times }));
     if (times > 1) {
-      set({ look: 'smooth', fps: 60 });
+      set({ look: 'smooth', fps: 60, scene: 'drawn' });
     }
   } catch {
     times = 3; // no way to count: do not go round in circles

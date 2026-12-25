@@ -22,6 +22,7 @@ const OWN = {
   look: 'auto', // one of LOOKS, or 'own' for a mix of one's own
   fps: 'auto', // 30, 60, 120, or 'auto'
   crisp: 0.5,
+  scene: 'real', // the circuit from scans and photographs, or 'drawn' as it was before them
   // controls on the screen
   steer: 'pad', // 'pad': slide a finger, 'keys': two buttons
   turn: 1, // how much the steering gives for the same movement
@@ -39,6 +40,7 @@ const OWN = {
   count: false, // frames a second on the screen
 };
 const ALLOWED = {
+  scene: ['real', 'drawn'],
   look: ['own', ...Object.keys(LOOKS)], fps: ['auto', 30, 60, 120], sharp: ['auto', 0.6, 0.8, 1], edges: [0, 2, 4], shadow: [0, 1, 2], detail: [0, 1, 2],
   steer: ['pad', 'keys'], gas: ['feel', 'full'], size: [0.85, 1, 1.15, 1.3], turn: [0.7, 0.85, 1, 1.2, 1.4], clear: [0.5, 0.75, 1], crisp: [0, 0.5, 1],
 };

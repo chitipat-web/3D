@@ -12,7 +12,7 @@ import { Effects } from './ride-effects.js';
 import { Tumble } from './rider-fall.js';
 import { COURSES } from './ride-courses.js';
 import { createWorld } from './ride-world.js';
-import { LOOKS, SUN, air, createSky, loadSky, outdoorEnvironment, setLook } from './ride-air.js';
+import { LOOKS, SUN, air, createSky, loadSky, lookOf, looksFor, outdoorEnvironment, setLook } from './ride-air.js';
 import { Shade } from './ride-shade.js';
 import { loadTrees } from './ride-trees.js';
 import { bodyPose, newBody } from './rider-pose.js';
@@ -21,6 +21,7 @@ import { Film, act, actor, fallCamera, onAir, placeCameras } from './replay.js';
 import { ReplayBar } from './replay-bar.js';
 import { Hands } from './hands.js';
 import { settings, detail } from './settings.js';
+import { loadScans } from './ride-scans.js';
 
 const $ = (sel) => document.querySelector(sel);
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -145,7 +146,8 @@ export class Ride {
   #circuit() {
     const old = this.world;
     const fine = detail(); // see settings.js
-    if (old?.userData.track === this.track && old.userData.fine === fine) return null;
+    const { real } = this;
+    if (old?.userData.track === this.track && old.userData.fine === fine && old.userData.real === real) return null;
     if (old) {
       old.removeFromParent();
       this.casts.dispose();
@@ -155,9 +157,9 @@ export class Ride {
         for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture) t.dispose();
       });
     }
-    this.world = createWorld(this.track, { small: fine < 2, fine: fine > 0 });
-    Object.assign(this.world.userData, { track: this.track, fine });
-    this.casts = new Shade(this.renderer, this.track, this.world, { fine });
+    this.world = createWorld(this.track, { small: fine < 2, fine: fine > 0, real });
+    Object.assign(this.world.userData, { track: this.track, fine, real });
+    this.casts = new Shade(this.renderer, this.track, this.world, { fine, real });
     this.drawnLook = null;
     this.crew = null;
     this.pilots = {};
@@ -177,7 +179,8 @@ export class Ride {
   // what the ride needs whichever bike it is
   #stage() {
     const { scene } = this;
-    this.sky = createSky();
+    this.skies = {};
+    this.sky = new THREE.Group();
     this.sky.scale.setScalar(3400);
     this.envs = {};
     this.rig = new THREE.Group();
@@ -441,7 +444,8 @@ export class Ride {
     tell(0.04);
     cover.hidden = false;
     document.documentElement.classList.add('loading-ride');
-    await Promise.all([paint(), ready(), loadSky(), loadTrees()]);
+    this.real = settings.scene === 'real';
+    await Promise.all([paint(), ready(), this.#loadSky(), loadTrees(), this.real && loadScans(detail() > 0)]);
     this.hooks.onEnter();
     await this.hooks.shade();
     const old = this.#build();
@@ -517,7 +521,7 @@ export class Ride {
     if (this.race) this.pick = 'off';
     this.#grid();
     this.setAids(this.sim.aids);
-    this.#put('#ride-light-name', LOOKS[this.look].name);
+    this.#put('#ride-light-name', this.day.name);
     this.orbit = { yaw: 0, pitch: 0, zoom: 1, idle: 9 };
     this.keys.clear();
     this.keyTurn = 0;
@@ -597,39 +601,60 @@ export class Ride {
     this.hooks.onExit();
   }
 
+  // how the light is, see ride-air.js
+  get day() {
+    return lookOf(this.look, this.real);
+  }
+
+  // which of the looks there are to choose from, and the one of them in use
+  get looks() {
+    const all = looksFor(settings.scene === 'real');
+    return { all, at: Math.max(all.indexOf(this.look), LOOKS[this.look].only ? all.indexOf('day') : 0) };
+  }
+
+  #loadSky() {
+    return loadSky(this.day, detail() > 0 && this.renderer.capabilities.maxTextureSize >= 4096);
+  }
+
   // Evening or midday: sky, reflections, and the shade of everything.
   #light() {
+    const { real, day } = this;
     this.drawnLook = this.look;
-    setLook(LOOKS[this.look]);
-    this.envs[this.look] ??= outdoorEnvironment(this.renderer);
+    setLook(day);
+    const kind = real ? 'real' : 'drawn';
+    this.sky.clear();
+    this.sky.add(this.skies[kind] ??= createSky(real));
+    this.envs[kind + this.look] ??= outdoorEnvironment(this.renderer, day);
     const { trees } = this.world.userData;
     const casts = trees.cast(this.casts);
     this.casts.draw(casts, trees.leaves);
     casts.dispose();
   }
 
-  setLight(look) {
+  async setLight(look) {
     if (!LOOKS[look] || look === this.look) return;
     this.look = look;
     try {
       localStorage.setItem(LIGHT, look);
     } catch {}
     if (!this.active) return; // see #mount
+    await this.#loadSky();
+    if (!this.active || this.look !== look) return; // changed again meanwhile
     this.#light();
     this.applyLook();
-    this.#put('#ride-light-name', LOOKS[look].name);
+    this.#put('#ride-light-name', this.day.name);
   }
 
   nextLight() {
-    const all = Object.keys(LOOKS);
-    this.setLight(all[(all.indexOf(this.look) + 1) % all.length]);
+    const { all, at } = this.looks;
+    return this.setLight(all[(at + 1) % all.length]);
   }
 
   // What the next ride will be like, for the title screen: each choice with its
   // place among the others.
   choices() {
     const { real } = this.sim;
-    const looks = Object.keys(LOOKS);
+    const { all: looks, at: lightAt } = this.looks;
     const own = this.laps[this.#key(setupKey(this.hooks.kit.on))];
     const { who, list } = this.#rivals();
     const { course } = this.track;
@@ -640,7 +665,7 @@ export class Ride {
       course: { name: course.name, about: course.about, at: courses.indexOf(course.id), of: courses.length },
       best: own?.t || 0,
       mode: { name: real ? 'สมจริง' : 'ขี่ง่าย', at: real ? 0 : 1, of: 2 },
-      light: { name: LOOKS[this.look].name, at: looks.indexOf(this.look), of: looks.length },
+      light: { name: LOOKS[looks[lightAt]].name, at: lightAt, of: looks.length },
       ghost: { name: who === 'off' ? 'ไม่มี' : GHOSTS[who].name, at: list.indexOf(who), of: list.length },
     };
   }
@@ -650,9 +675,9 @@ export class Ride {
     if (!this.envs) return; // still being built
     const { scene, lights } = this;
     scene.background = null;
-    const look = LOOKS[this.look];
+    const look = this.day;
     scene.fog = new THREE.FogExp2(look.haze, look.thin * 0.7); // for the few things without the sun in their haze
-    scene.environment = this.envs[this.look];
+    scene.environment = this.envs[(this.real ? 'real' : 'drawn') + this.look];
     scene.environmentRotation.set(0, 0, 0);
     scene.environmentIntensity = look.env;
     lights.key.intensity = look.power;
@@ -786,7 +811,7 @@ export class Ride {
     return {
       mode: { value: () => (this.sim.real ? 'real' : 'easy'), set: (v) => !this.race && this.setMode(v === 'real') },
       aids: { value: () => this.sim.aids, set: (v) => this.setAids(v) },
-      light: { value: () => this.look, set: (v) => this.setLight(v), list: () => Object.entries(LOOKS).map(([id, q]) => [id, q.name]) },
+      light: { value: () => this.looks.all[this.looks.at], set: (v) => this.setLight(v), list: () => this.looks.all.map((id) => [id, LOOKS[id].name]) },
       rider: { value: () => this.withRider, set: (v) => (this.active ? this.#setRider(v) : (this.withRider = v)) },
     };
   }
@@ -1186,7 +1211,7 @@ export class Ride {
     const [ax, az] = [Math.cos(sim.yaw) * 0.6, -Math.sin(sim.yaw) * 0.6];
     const lit = (this.casts.at(x - ax, z - az) + this.casts.at(x, z) + this.casts.at(x + ax, z + az)) / 3;
     this.lit = 0.13 + 0.87 * lit;
-    this.lights.key.intensity = LOOKS[this.look].power * this.lit;
+    this.lights.key.intensity = this.day.power * this.lit;
     air.airFix.value = 1 / this.lit;
     // tail light brightens under braking
     this.M.ledRed.emissiveIntensity = sim.brk > 0.05 ? 9 : 3;

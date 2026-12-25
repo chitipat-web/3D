@@ -19,6 +19,7 @@ const PAGES = [
       { key: 'hold', name: 'ลดความคมเองเมื่อวาดไม่ทัน', note: () => (settings.hold ? 'เฟรมนิ่งกว่า ภาพอาจนุ่มลงชั่วครู่' : 'คมคงที่ แต่เฟรมอาจตกบางช่วง') },
       { key: 'crisp', name: 'เน้นเส้นคม', of: [[0, 'ปิด'], [0.5, 'กลาง'], [1, 'มาก']] },
       { key: 'edges', name: 'ลบรอยหยักที่ขอบ', of: [[0, 'ปิด'], [2, '2×'], [4, '4×']] },
+      { key: 'scene', name: 'ผิวและท้องฟ้าของสนาม', note: (w) => (w.riding() ? 'เห็นผลเมื่อเข้าสนามครั้งหน้า' : settings.scene === 'real' ? 'สแกนและถ่ายจากของจริง' : 'ภาพวาดแบบเดิม เบาเครื่องกว่า'), of: [['real', 'สมจริง'], ['drawn', 'แบบเดิม']] },
       { key: 'detail', name: 'รายละเอียดสนาม', note: (w) => (w.riding() ? 'เห็นผลเมื่อเข้าสนามครั้งหน้า' : 'ผิวถนน เงาไม้ ต้นไม้ และหญ้า'), of: [[0, 'น้อย'], [1, 'กลาง'], [2, 'สูงสุด']] },
       { key: 'shadow', name: 'ความคมของเงารถ', of: [[0, 'น้อย'], [1, 'กลาง'], [2, 'สูงสุด']] },
       { key: 'glow', name: 'แสงฟุ้งรอบไฟและแดด' },
@@ -166,11 +167,11 @@ export class SettingsPage {
 
   #foot() {
     const { id, lines } = this.page;
-    return el('div', { className: 'set-foot' }, ...(id === 'picture' ? [el('p', { id: 'set-now' })] : []), el('button', {
+    return el('div', { className: 'set-foot' }, ...(id === 'picture' ? [el('p', { id: 'set-now' }), el('p', { textContent: 'ท้องฟ้าและผิวสนาม: ภาพถ่ายและสแกนจาก Poly Haven (CC0)' })] : []), el('button', {
       type: 'button', textContent: 'คืนค่าเริ่มต้นของหน้านี้',
       onclick: () => {
         const own = lines.map((q) => q.key).filter((k) => k[0] !== '.' && k in settings);
-        if (id === 'picture') set({ look: 'auto', fps: 'auto', crisp: 0.5 });
+        if (id === 'picture') set({ look: 'auto', fps: 'auto', crisp: 0.5, scene: 'real' });
         else reset(own);
       },
     }));

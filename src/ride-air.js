@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { edit } from './ride-mesh.js';
 import { unpack } from './ride-baked.js';
 import { noise2 } from './ride-ground.js';
-import { dropDepth } from './scrap.js';
+import { dropDepth, sent } from './scrap.js';
 
 const { cos, sin, hypot, PI, max, min } = Math;
 const smoothstep = (a, b, x) => ((t) => t * t * (3 - 2 * t))(min(1, max(0, (x - a) / (b - a))));
@@ -14,20 +14,42 @@ const rgb = (r, g, b, k = 1) => new THREE.Color(r * k, g * k, b * k);
 // strength on what it lights; sky: light from everywhere else, from above and
 // from the ground. zenith, haze, glow: the sky overhead, at the horizon, and at
 // the horizon below the sun. thin: how fast the haze thickens, per metre.
+// real: the same under the photograph of a sky, whose own light it is; warm and
+// cool: how it is graded towards the sun and away from it; disc: the sun itself.
 export const LOOKS = {
   evening: {
     name: 'เย็น', sun: [-0.93, 0.37], high: 0.3,
     key: rgb(1, 0.69, 0.38), power: 6.6, above: '#a3b4d2', below: '#8a7350', hemi: 0.75, env: 0.95,
     zenith: rgb(0.085, 0.175, 0.40), haze: rgb(0.46, 0.49, 0.58), glow: rgb(1.5, 0.84, 0.40), thin: 1 / 2300,
     cloudSun: rgb(17, 9.8, 5), cloudSky: rgb(0.56, 0.60, 0.76), low: 1, exposure: 0.92,
+    real: {
+      high: 0.27, key: rgb(1, 0.78, 0.49), power: 4.7, hemi: 0, env: 1.1, above: '#ffffff', sky: rgb(0.165, 0.18, 0.235), thin: 1 / 2600,
+      haze: rgb(0.27, 0.32, 0.38), glow: rgb(0.78, 0.58, 0.36), warm: [1.06, 0.90, 0.72], cool: [1, 1, 1], disc: rgb(1.5, 1.2, 0.8), exposure: 1.5,
+    },
   },
   day: {
     name: 'กลางวัน', sun: [-0.54, 0.84], high: 0.72,
     key: rgb(1, 0.92, 0.80), power: 6.4, above: '#a9c4ee', below: '#6f6a55', hemi: 0.7, env: 1,
     zenith: rgb(0.075, 0.19, 0.50), haze: rgb(0.56, 0.67, 0.80), glow: rgb(0.98, 0.95, 0.88), thin: 1 / 2900,
     cloudSun: rgb(14.5, 13.3, 11.4), cloudSky: rgb(0.62, 0.74, 0.95), low: 0, exposure: 0.8,
+    real: {
+      high: 0.78, key: rgb(1, 0.96, 0.88), power: 5.9, hemi: 0, env: 0.9, above: '#ffffff', sky: rgb(0.36, 0.41, 0.55), thin: 1 / 3800,
+      haze: rgb(0.36, 0.40, 0.49), glow: rgb(0.80, 0.86, 0.96), warm: [1, 0.98, 0.95], cool: [1, 1, 1], disc: rgb(1.4, 1.4, 1.3), exposure: 0.8,
+    },
+  },
+  cloudy: {
+    name: 'ครึ้ม', only: true, sun: [-0.54, 0.84], high: 0.61,
+    real: {
+      key: rgb(1, 0.97, 0.93), power: 0.35, hemi: 0, env: 1, above: '#ffffff', below: '#6f6a55', sky: rgb(1.45, 1.44, 1.46), thin: 1 / 1500,
+      haze: rgb(0.72, 0.72, 0.74), glow: rgb(0.86, 0.81, 0.76), warm: [1, 1, 1], cool: [0.98, 0.99, 1.02], disc: rgb(0, 0, 0), exposure: 0.62,
+    },
   },
 };
+
+// a look as it is with real things on the circuit, or as everything was drawn before
+const mixed = {};
+export const lookOf = (id, real) => (real ? (mixed[id] ??= { ...LOOKS[id], ...LOOKS[id].real, photo: id }) : LOOKS[id].only ? LOOKS.day : LOOKS[id]);
+export const looksFor = (real) => Object.keys(LOOKS).filter((id) => real || !LOOKS[id].only);
 
 export const SUN = new THREE.Vector3(0, 1, 0); // towards the sun
 const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -42,6 +64,7 @@ export const air = {
   airFix: { value: 1 }, // undoes the dimming of the lamp while the bike is in the shade
   airMap: { value: white }, // where sun and sky reach the ground, seen from above
   airBox: { value: new THREE.Vector4(0, 0, 1, 1) }, // its corner, and 1 / its size
+  airLow: { value: null }, // how high the ground is, over the same box
 };
 
 // colour of the haze along a ray, and how much of it there is
@@ -87,6 +110,25 @@ export function grounded(m) {
   });
 }
 
+// For what stands on the ground: little light gets to its foot.
+export function standing(m) {
+  return edit(m, 'standing', (h) => {
+    h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D airLow;\nuniform vec4 airBox;\nvarying float vOver;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 stood = vec4( transformed, 1.0 );
+      #ifdef USE_INSTANCING
+        stood = instanceMatrix * stood;
+      #endif
+      stood = modelMatrix * stood;
+      vOver = stood.y - textureLod( airLow, ( stood.xz - airBox.xy ) * airBox.zw, 0.0 ).r;`);
+    h.fragmentShader = h.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vOver;')
+      .replace('#include <aomap_fragment>', `float foot = max( 0.0, vOver );
+        float close = 0.6 * exp( - foot * 3.2 ) + 0.18 * exp( - foot * 0.55 );
+        reflectedLight.indirectDiffuse *= 1.0 - close;
+        reflectedLight.indirectSpecular *= 1.0 - close;
+        reflectedLight.directDiffuse *= 1.0 - 0.35 * close;`);
+  });
+}
+
 // ---------------------------------------------------------------- colours
 // The curve of the ride's pictures: soft shoulder and toe like film, cool in the
 // shadows and warm in the lights. In place of three.js's empty custom curve.
@@ -116,8 +158,50 @@ const sky = {
   low: { value: 0 },
   clouds: { value: white },
 };
+// The photographs, see tools/bake/skies.py: a small picture of how bright each
+// part of the sky is, and a large one of what differs from it, in doublings.
+const PHOTOS = {
+  evening: () => import('./baked/sky-evening.js'),
+  day: () => import('./baked/sky-day.js'),
+  cloudy: () => import('./baked/sky-cloudy.js'),
+};
+let photo = null;
+const real = {
+  small: { value: white },
+  large: { value: white },
+  reach: { value: 1 },
+  warm: { value: new THREE.Vector3(1, 1, 1) },
+  cool: { value: new THREE.Vector3(1, 1, 1) },
+  disc: { value: new THREE.Color() },
+  expose: { value: 1 },
+  heights: { value: new THREE.Vector2(1, 1) }, // of the sun, in the photograph and here
+};
+async function loadPhoto(id, fine) {
+  const name = id + (fine ? '+' : '');
+  if (photo?.name === name) return;
+  const { default: b } = await PHOTOS[id]();
+  const large = sent(await unpack(fine ? b.size : b.half, [], { colour: fine ? b.fine : b.rough }));
+  large.wrapS = THREE.RepeatWrapping;
+  large.generateMipmaps = false;
+  large.minFilter = THREE.LinearFilter;
+  const raw = Uint8Array.from(atob(b.base), (c) => c.charCodeAt(0));
+  const steps = new Int16Array(raw.buffer);
+  const half = new Uint16Array((steps.length / 3) * 4);
+  for (let i = 0; i < steps.length / 3; i++) for (let c = 0; c < 3; c++) half[i * 4 + c] = THREE.DataUtils.toHalfFloat(steps[i * 3 + c] / 1000);
+  const small = new THREE.DataTexture(half, ...b.small, THREE.RGBAFormat, THREE.HalfFloatType);
+  small.wrapS = THREE.RepeatWrapping;
+  small.magFilter = small.minFilter = THREE.LinearFilter;
+  small.needsUpdate = true;
+  photo?.textures.forEach((t) => t.dispose());
+  photo = { name, high: b.high, textures: [small, large] };
+  real.small.value = small;
+  real.large.value = large;
+  real.reach.value = 2 * b.reach;
+}
+
 // the clouds, once unpacked
-export async function loadSky() {
+export async function loadSky({ photo: id } = {}, fine = false) {
+  if (id) return loadPhoto(id, fine);
   if (picture) return;
   const { default: b } = await import('./baked/sky.js');
   picture = await unpack(b.size, [b.cover, b.sky, b.high, b.low]);
@@ -129,8 +213,40 @@ export async function loadSky() {
   sky.most = b.most;
 }
 
-export function createSky() {
-  const mat = new THREE.ShaderMaterial({
+// A sky from a photograph, turned so that its sun stands where the lamp is.
+const photographed = () => new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  depthWrite: false,
+  fog: false,
+  uniforms: { ...air, ...real, gain: { value: 1 }, mute: { value: 0 }, clear: { value: 1 } },
+  vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    ${AIR}
+    uniform sampler2D small, large; uniform float reach, gain, mute, clear, expose; uniform vec3 warm, cool, disc; uniform vec2 heights; varying vec3 vP;
+    void main(){
+      vec3 d = normalize(vP);
+      float up = asin(clamp(d.y, 0.0, 1.0));
+      float s = dot(d, airSun);
+      float high = up * mix(heights.x / heights.y, 1.0, smoothstep(0.6, 1.0, up / 1.5707963 / max(heights.y, 0.5)));
+      vec2 at = vec2(0.5 + (atan(d.z, d.x) - atan(airSun.z, airSun.x)) / 6.2831853, 1.0 - high / 1.5707963);
+      vec3 c = exp2(textureLod(small, at, 0.0).rgb + (textureLod(large, at, 0.0).rgb - 0.5) * reach);
+      c *= mix(cool, warm, smoothstep(-0.2, 1.0, s));
+      // what is much brighter than the rest would only be white
+      float most = max(c.r, max(c.g, c.b)) * expose;
+      c *= mix(1.0, (0.75 + 0.55 * (1.0 - exp(-(most - 0.75) / 1.6))) / max(most, 0.75), step(0.75, most) * clear);
+      c += disc * 20.0 * gain * smoothstep(0.99972, 0.99988, s);
+      // far off everything goes into the haze
+      c = mix(c, airTint(d), 0.85 * exp(-up * 15.0));
+      c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), mute);
+      gl_FragColor = vec4(c, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+
+// real: from the photograph
+export function createSky(real = false) {
+  const mat = real ? photographed() : new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
@@ -169,13 +285,14 @@ export function createSky() {
 }
 
 // Reflections for the open air: the sky above, road and grass below.
-export function outdoorEnvironment(renderer) {
+export function outdoorEnvironment(renderer, look) {
   const env = new THREE.Scene();
-  const s = createSky();
+  const s = createSky(!!look.photo);
   s.scale.setScalar(50);
   s.material.uniforms.gain.value = 0.5; // the lamp stands in for the sun itself
   s.material.uniforms.mute.value = 0.35; // full blue tints shadows and dark plastic too strongly
   s.material.toneMapped = false;
+  if (look.photo) s.material.uniforms.clear.value = 0;
   env.add(s);
   const lit = SUN.y * 1.6 + 0.25;
   for (const [r, y, col] of [[48, -1.02, [0.105, 0.12, 0.07]], [22, -1, [0.165, 0.165, 0.165]]]) {
@@ -207,6 +324,15 @@ export function setLook(look) {
   air.airGlow.value.copy(look.glow);
   air.airThin.value = look.thin;
   air.airKey.value.copy(look.key).multiplyScalar(look.power);
+  if (look.photo) {
+    air.airSky.value.copy(look.sky);
+    real.warm.value.set(...look.warm);
+    real.cool.value.set(...look.cool);
+    real.disc.value.copy(look.disc);
+    real.expose.value = look.exposure;
+    real.heights.value.set(photo.high, look.high);
+    return;
+  }
   const up = new THREE.Color(look.above);
   air.airSky.value.copy(up).multiplyScalar(look.hemi * 0.5 + 0.55 * look.env);
   sky.zenith.value.copy(look.zenith);

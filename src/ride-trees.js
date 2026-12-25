@@ -22,7 +22,8 @@ export async function loadTrees() {
 }
 
 // clear: circles [x, z, radius] with nothing in them
-export function plant(track, clear, { small = false } = {}) {
+// real: in the calmer greens of a photograph
+export function plant(track, clear, { small = false, real = false } = {}) {
   const list = []; // x, y, z, height of its card, which, mirrored, red, green, blue
   const free = (x, z) => !clear.some(([a, b, q]) => (a - x) ** 2 + (b - z) ** 2 < q * q);
   const add = (x, y, z, kind, size, tone = 1) => {
@@ -75,7 +76,7 @@ export function plant(track, clear, { small = false } = {}) {
   g.instanceCount = list.length;
   const [leaves, light] = pictures;
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...air, leaves: { value: leaves }, light: { value: light } },
+    uniforms: { ...air, leaves: { value: leaves }, light: { value: light }, calm: { value: real ? 0.62 : 1 }, shade: { value: real ? 0.8 : 1 } },
     alphaToCoverage: true,
     // the picture itself stays opaque: the page must not show through the leaves
     blending: THREE.CustomBlending,
@@ -105,7 +106,7 @@ export function plant(track, clear, { small = false } = {}) {
       }`,
     fragmentShader: `
       ${AIR}
-      uniform sampler2D leaves, light; uniform vec3 airKey, airSky;
+      uniform sampler2D leaves, light; uniform vec3 airKey, airSky; uniform float calm, shade;
       varying vec2 vUv; varying vec3 vTone, vRay; varying vec4 vFrom;
       void main() {
         vec4 c = texture2D( leaves, vUv );
@@ -119,7 +120,9 @@ export function plant(track, clear, { small = false } = {}) {
         float all = dot( k, vec4( 0.25 ) );
         // leaves with the light behind them glow yellow
         vec3 sun = airKey * dot( k, vFrom ) * mix( vec3( 1.0 ), vec3( 1.05, 1.02, 0.62 ), vFrom.w );
-        vec3 col = c.rgb * c.rgb * vTone * ( sun * vec3( 0.52, 0.56, 0.56 ) + airSky * ( 0.12 + 1.6 * all ) );
+        vec3 own = c.rgb * c.rgb * vTone * shade;
+        own = max( vec3( 0.0 ), mix( vec3( dot( own, vec3( 0.3, 0.6, 0.1 ) ) ), own, calm ) );
+        vec3 col = own * ( sun * vec3( 0.52, 0.56, 0.56 ) + airSky * ( 0.12 + 1.6 * all ) );
         gl_FragColor = vec4( airThrough( col, vRay, length( vRay ) ), min( a, 1.0 ) );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

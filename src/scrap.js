@@ -27,3 +27,14 @@ export function dropDepth(renderer, target) {
   gl.deleteRenderbuffer(own.__webglDepthbuffer);
   renderer.setRenderTarget(was);
 }
+
+// A picture made of pixels that goes to the graphics card once and stays there:
+// the page need not keep them as well. (A lost graphics card starts it anew.)
+export function sent(texture) {
+  texture.onUpdate = () => {
+    const { width, height } = texture.image;
+    texture.image = { data: null, width, height };
+    texture.onUpdate = null;
+  };
+  return texture;
+}

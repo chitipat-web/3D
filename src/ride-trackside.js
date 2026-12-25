@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from './geom.js';
 import { PIT, country, shoulder } from './ride-ground.js';
 import { box, indoors, offset, pillow, ribbon, std, tinted } from './ride-mesh.js';
+import { weathered } from './ride-scans.js';
 import { banner, canvas, concrete, crowd, garage, rnd, smooth, span, texture, tyres, wire } from './ride-textures.js';
 
 const { atan, atan2, cos, floor, hypot, max, min, PI, round, sin } = Math;
@@ -28,7 +29,8 @@ function person(x, y, z, suit, hat, turn = 0) {
 
 // Builds it all into `world`. slow: runs of samples where bikes brake.
 // Returns circles [x, z, radius] that trees keep out of.
-export function buildTrackside(track, world, { small = false, slow = [], tar = {} } = {}) {
+export function buildTrackside(track, world, { small = false, slow = [], tar = {}, real = false } = {}) {
+  const aged = (m, ...q) => (real ? weathered(m, ...q) : m);
   const { n, step } = track;
   const clear = [];
   const add = (g, m, name, { receive = false, to = world } = {}) => {
@@ -254,7 +256,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
   }
 
   // ---- stands of people. Local axes: x along the rows, z away from the road.
-  const seats = std({ map: concrete(256, 168) });
+  const seats = aged(std({ map: concrete(256, 168) }));
   const people = new THREE.MeshStandardMaterial({ map: crowd(), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide });
   const stand = (group, { L, rows, x = 0, z = 0, rise = 0.5, deep = 0.92, foot = 1.3, cellar = 0 }) => {
     const steps = [];
@@ -415,7 +417,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     // wall, with netting on top
     const W = P1 - P0;
     const cx = (P0 + P1) / 2;
-    put(mergeGeometries([box(W, 1.05, 0.34, cx, 0.52, 10.15)]), std({ map: concrete(512, 190) }), 'PitWall');
+    put(mergeGeometries([box(W, 1.05, 0.34, cx, 0.52, 10.15)]), aged(std({ map: concrete(512, 190) }), [6, 1]), 'PitWall');
     const parts = [tinted(box(W, 0.13, 0.36, cx, 1.1, 10.15), GREEN)];
     for (let x = P0; x <= P1; x += 3) parts.push(tinted(box(0.06, 1.3, 0.06, x, 1.7, 10.2), '#9aa0a4'));
     const net = plane(W, 1.25, cx, 1.72, 10.2);

@@ -224,11 +224,12 @@ export function gravel(size) {
 }
 
 // painted kerb: u across it, v along, red and white blocks
-export function kerb() {
+// real: the scan laid over it brings the marks of the years
+export function kerb(real = false) {
   const [c, g] = canvas(128, 512);
-  g.fillStyle = '#e4e2dc';
+  g.fillStyle = real ? '#d3d0c8' : '#e4e2dc';
   g.fillRect(0, 0, 128, 512);
-  g.fillStyle = '#b1261f';
+  g.fillStyle = real ? '#9c2a22' : '#b1261f';
   g.fillRect(0, 0, 128, 256);
   // shallow ribs across it
   for (let y = 0; y < 512; y += 32) {

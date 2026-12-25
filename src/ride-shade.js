@@ -13,7 +13,8 @@ const screen = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(posi
 
 export class Shade {
   // fine: 0 coarse, 1, or 2 as fine as can be
-  constructor(renderer, track, world, { fine = 2 } = {}) {
+  constructor(renderer, track, world, { fine = 2, real = false } = {}) {
+    this.real = real; // darker right at the foot of things
     const small = fine < 2;
     this.renderer = renderer;
     const [x0, x1, z0, z1] = [Math.min(...track.x), Math.max(...track.x), Math.min(...track.z), Math.max(...track.z)];
@@ -35,6 +36,7 @@ export class Shade {
 
   dispose() {
     this.map?.dispose();
+    this.low?.dispose();
   }
 
   // Draws things into a target straight from above; they place themselves.
@@ -95,7 +97,7 @@ export class Shade {
     // what stands there, thrown down along the sun, and straight down
     renderer.setClearColor(0xffffff, 1);
     const sun = target(w, h, { format: THREE.RedFormat, samples: small ? 0 : 4 });
-    const foot = target(w >> 2, h >> 2, { format: THREE.RedFormat, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true });
+    const foot = target(w >> (this.real ? 1 : 2), h >> (this.real ? 1 : 2), { format: THREE.RedFormat, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true });
     const cast = { value: new THREE.Vector2(-SUN.x / SUN.y, -SUN.z / SUN.y) };
     const throwing = new THREE.ShaderMaterial({
       uniforms: { ...at, fall: cast, lie: { value: lie.texture } }, side: THREE.DoubleSide, depthTest: false, depthWrite: false, toneMapped: false,
@@ -129,13 +131,18 @@ export class Shade {
         s += ( texture2D( sun, vUv + px * vec2( 1.1, 0.4 ) ).r + texture2D( sun, vUv + px * vec2( - 1.1, - 0.4 ) ).r + texture2D( sun, vUv + px * vec2( - 0.4, 1.1 ) ).r + texture2D( sun, vUv + px * vec2( 0.4, - 1.1 ) ).r ) * 0.16;
         float f = 0.0;
         for ( int i = 0; i < 8; i ++ ) f += textureLod( foot, vUv + px * vec2( cos( float( i ) * 0.785 ), sin( float( i ) * 0.785 ) ) * SPREAD, 2.0 ).r / 8.0;
+        #ifdef CLOSE
+        float n = 0.0;
+        for ( int i = 0; i < 8; i ++ ) n += textureLod( foot, vUv + px * vec2( cos( float( i ) * 0.785 + 0.4 ), sin( float( i ) * 0.785 + 0.4 ) ) * CLOSE, 1.0 ).r / 8.0;
+        f = f * 0.55 + n * 0.45;
+        #endif
         vec2 e = min( vUv, 1.0 - vUv ) / px;
         float inside = step( 2.0, min( e.x, e.y ) );
-        gl_FragColor = vec4( mix( 1.0, s, inside ), mix( 1.0, 0.4 + 0.6 * f, inside ), 1.0, 1.0 );
-      }`.replace('SPREAD', (small ? 3 : 6).toFixed(1));
+        gl_FragColor = vec4( mix( 1.0, s, inside ), mix( 1.0, LEAST + ( 1.0 - LEAST ) * f, inside ), 1.0, 1.0 );
+      }`.replace(/LEAST/g, this.real ? '0.22' : '0.4').replace('SPREAD', (small ? 3 : 6).toFixed(1));
     const uniforms = { sun: { value: sun.texture }, foot: { value: foot.texture }, px: { value: new THREE.Vector2(1 / w, 1 / h) } };
     this.map ??= target(w, h, { format: THREE.RGFormat, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: small ? 4 : 8 });
-    this.#pass(this.map, both, uniforms);
+    this.#pass(this.map, (this.real ? `#define CLOSE ${(small ? 1.6 : 2.4).toFixed(1)}\n` : '') + both, uniforms);
 
     // and a small one to read here
     const [sw, sh] = [1024, Math.round((1024 * h) / w)];
@@ -147,7 +154,10 @@ export class Shade {
     for (let i = 0; i < seen.length; i++) seen[i] = px[i * 4];
     this.seen = { w: sw, h: sh, d: seen };
 
-    for (const t of [lie, sun, foot, little]) t.dispose();
+    for (const t of [sun, foot, little]) t.dispose();
+    this.low?.dispose();
+    this.low = lie;
+    air.airLow.value = lie.texture;
     renderer.setRenderTarget(before.target);
     renderer.autoClear = before.auto;
     renderer.shadowMap.autoUpdate = before.shadows;

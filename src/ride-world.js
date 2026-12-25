@@ -8,8 +8,10 @@ import { REACH, bedEnd, bedStart, country, noise2, opened, runs, shoulder } from
 import { cut, glowing, layered, matte, mirrored, offset, ribbon, std, stony, upright } from './ride-mesh.js';
 import { asphalt, grass, gravel, kerb, paintedStrip, reseed, rnd, rubber, smooth, span, tuft } from './ride-textures.js';
 import { buildTrackside } from './ride-trackside.js';
-import { createHills, grounded } from './ride-air.js';
+import { createHills, grounded, standing } from './ride-air.js';
+import { covered, grained } from './ride-scans.js';
 import { plant } from './ride-trees.js';
+import { verge } from './ride-verge.js';
 
 // A crack in the road closed with tar: a thin line that wanders, with several
 // points for every step of the track so that it bends and has no corners.
@@ -42,8 +44,11 @@ function sealed(track, from, steps, at) {
   return g;
 }
 
-// small: fewer trees, tufts and corners, for a phone; fine: sharp surfaces all the same
-export function createWorld(track, { small = false, fine = !small } = {}) {
+const CALM = new THREE.Color(0.78, 0.66, 0.74); // long grass as pale as the scan next to it
+
+// small: fewer trees, tufts and corners, for a phone; fine: sharp surfaces all
+// the same; real: surfaces from scans (src/ride-scans.js) in place of painted ones
+export function createWorld(track, { small = false, fine = !small, real = false } = {}) {
   reseed(20190636);
   const world = new THREE.Group();
   world.name = 'Circuit';
@@ -59,7 +64,7 @@ export function createWorld(track, { small = false, fine = !small } = {}) {
   // ---- grass: a shoulder along both sides of the road, as it was built, and
   // the country beyond it on a grid, which dips out of sight under the shoulder
   {
-    const mat = matte(glowing(layered(offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24))));
+    const mat = matte(glowing(real ? covered(offset(std({ vertexColors: true, roughness: 1 }), 2, 24), 'grass') : layered(offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24))));
     const tone = (x, z, mown = 0) => {
       const v = (0.86 + noise2(x * 0.0021 + 11, z * 0.0021 + 4) * 0.28) * (1 + mown);
       // drier on the higher ground, greener where it was mown
@@ -147,7 +152,7 @@ export function createWorld(track, { small = false, fine = !small } = {}) {
   const driving = (i) => Math.min(1, Math.max(0, (track.lineV[track.at(i + 6)] - track.lineV[track.at(i)]) / 2)) * Math.min(1, Math.abs(track.lineK[track.at(i)]) * 90);
   const load = Float32Array.from({ length: track.n }, (_, i) => 0.2 + 0.8 * Math.min(1, Math.max(braking(i), 0.8 * driving(i), Math.min(1, Math.abs(track.lineK[i]) * 45) * 0.62)));
   const tar = asphalt(1024);
-  const mat = stony(grounded(std({ ...tar.road, roughness: 0.78, vertexColors: true })), 1.25);
+  const mat = real ? grained(grounded(std({ ...tar.road, color: '#dcdcde', roughness: 0.92, vertexColors: true })), 'tar', { lean: 1.7, tone: 1, old: 0.35 }) : stony(grounded(std({ ...tar.road, roughness: 0.78, vertexColors: true })), 1.25);
   add(ribbon(track, (i) => {
     const j = track.at(i);
     const s = j * track.step;
@@ -203,8 +208,9 @@ export function createWorld(track, { small = false, fine = !small } = {}) {
       strips.push(ribbon(track, (i) => { const f = fade(i); return mirrored(s, [[7.08, 0.006, 0], [7.08 + 1.1 * f + 0.02, 0.006, 1]]); }, { from: i0, to: i1, tile: 4 }));
     }
   }
-  add(mergeGeometries(kerbs), offset(std({ map: kerb(), roughness: 0.85 }), -1, -4), 'Kerbs', { receive: true });
-  add(mergeGeometries(strips), matte(offset(std({ map: paintedStrip(), roughness: 0.92 }), -1, -10)), 'KerbStrips', { receive: true });
+  const [red, green] = [offset(std({ map: kerb(real), roughness: 0.85 }), -1, -4), matte(offset(std({ map: paintedStrip(real ? '#3b6a3a' : undefined), roughness: 0.92 }), -1, -10))];
+  add(mergeGeometries(kerbs), real ? grained(red, 'paint', { metres: 1.3, lean: 1.2, tone: 1.6, old: 0.6, worn: [0.3, 0.29, 0.27] }) : red, 'Kerbs', { receive: true });
+  add(mergeGeometries(strips), real ? grained(green, 'tar', { lean: 0.8, tone: 0.8, old: 0.7, worn: [0.09, 0.09, 0.088] }) : green, 'KerbStrips', { receive: true });
 
   // ---- run-off outside the corners: gravel, or tarmac with painted bands
   {
@@ -232,16 +238,17 @@ export function createWorld(track, { small = false, fine = !small } = {}) {
         }
       }
     }
-    add(mergeGeometries(beds), matte(offset(std({ map: gravel(TS), roughness: 1, vertexColors: true }), -1, -8)), 'Gravel', { receive: true });
-    add(mergeGeometries(paved), stony(offset(std({ ...tar.plain, color: '#fbfbfb', roughness: 0.84, vertexColors: true }), -1, -6), 1.25), 'RunOff', { receive: true });
+    add(mergeGeometries(beds), matte(real ? covered(offset(std({ roughness: 1, vertexColors: true }), -1, -8), 'gravel', { patch: 0.9, lean: 1.3 }) : offset(std({ map: gravel(TS), roughness: 1, vertexColors: true }), -1, -8)), 'Gravel', { receive: true });
+    const plain = offset(std({ ...tar.plain, color: '#fbfbfb', roughness: 0.84, vertexColors: true }), -1, -6);
+    add(mergeGeometries(paved), real ? grained(plain, 'tar', { lean: 1.7, tone: 1, old: 0.5 }) : stony(plain, 1.25), 'RunOff', { receive: true });
     if (bands.length) add(mergeGeometries(bands), offset(std({ vertexColors: true, roughness: 0.75 }), -2, -12), 'RunOffPaint', { receive: true });
   }
 
   // ---- everything that stands along the road; it says where no trees grow
-  const clear = buildTrackside(track, world, { small, slow, tar: tar.plain });
+  const clear = buildTrackside(track, world, { small, slow, tar: tar.plain, real });
 
   // ---- woods and bushes, and where their shadows go
-  const trees = plant(track, clear, { small });
+  const trees = plant(track, clear, { small, real });
   world.add(trees.mesh, trees.far);
   world.userData.trees = trees;
 
@@ -275,19 +282,26 @@ export function createWorld(track, { small = false, fine = !small } = {}) {
       im.setMatrixAt(k, m);
       const v = span(0.85, 1.2);
       im.setColorAt(k, col.setRGB(v * span(0.95, 1.2), v, v * 0.95));
+      if (real) im.setColorAt(k, col.multiply(CALM));
     });
     im.name = 'LongGrass';
     im.frustumCulled = false;
     world.add(im);
   }
 
+  const blades = real && fine ? verge(track, world, { small }) : null;
   world.add(createHills());
-  world.userData.look = cut(world, {
+  const cells = cut(world, {
     cells: track.course.cells,
     area: [Math.min(...track.x), Math.min(...track.z), Math.max(...track.x), Math.max(...track.z)],
     far: { LongGrass: 170, AirFence: 520, MarshalPosts: 520, RailPosts: 300 },
   });
+  world.userData.look = (at) => {
+    cells(at);
+    blades?.(at);
+  };
   world.traverse((o) => {
+    if (real && o.isMesh && o.material.isMeshStandardMaterial && !o.material.edits?.some(([k]) => k === 'ground' || k === 'indoors') && !o.userData.cards) standing(o.material);
     o.matrixAutoUpdate = false;
     o.updateMatrix();
     // sharpness of the ground far ahead, one of the dearer things to draw
