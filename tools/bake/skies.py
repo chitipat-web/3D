@@ -15,6 +15,7 @@ SKIES = {
     'day': 'kloofendal_48d_partly_cloudy_puresky',
     'evening': 'table_mountain_1_puresky',
     'cloudy': 'overcast_soil_puresky',
+    'morning': 'kloofendal_28d_misty_puresky',
 }
 W, H = 4096, 1024  # once round; from the zenith down to the horizon
 BW, BH = 64, 16  # the small one

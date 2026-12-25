@@ -2,7 +2,7 @@
 // lights, who is where, and the times. The ride itself (src/ride.js) stays as it is; the room
 // on the server (server/) keeps the clock that everybody shares.
 import * as THREE from 'three';
-import { GONE, EVERY, Follow, Mileage, draft, pack, smoothS, standing, stateOf, unpack } from './net-move.js';
+import { GONE, EVERY, Follow, Mileage, draft, falling, pack, smoothS, standing, stateOf, unpack } from './net-move.js';
 import { Rival, Shadows, apart, drop, modelOf } from './rival.js';
 import { BIKE_IDS, bikeOfLook } from './bikes.js';
 import { Loan } from './loan.js';
@@ -12,6 +12,8 @@ import { Revs, heardFrom } from './crowd.js';
 
 const $ = (sel) => document.querySelector(sel);
 const { clamp } = THREE.MathUtils;
+const wheel = new THREE.Vector3();
+const way = new THREE.Vector3();
 export const COLORS = ['#ffd12e', '#4cc3ff', '#ff6b5e', '#c58bff', '#ff9f3a', '#5fe8c0', '#e8edf2', '#8fb4ff', '#ffb3c7', '#c9e265', '#d9b48a']; // by seat, then the computer riders
 export const time = (ms) => (ms > 0 ? `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, '0')}` : '–:––.––');
 
@@ -309,6 +311,19 @@ export class Race {
     apart(bikes, camera, dt);
     this.#hear(dt);
     this.shadows.update(bikes, (x, z) => ride.casts.at(x, z), world.ground);
+  }
+
+  // On a wet road: tell(key, place, velocity) for the rear tyre of the three
+  // others that are nearest to the camera.
+  wake(tell, from) {
+    const near = this.rivals.filter((r) => r.q && !falling(r.q) && r.bike.group.visible).map((r) => ({ r, d: r.bike.group.position.distanceTo(from) }));
+    near.sort((a, b) => a.d - b.d);
+    for (const { r, d } of near.slice(0, 3)) {
+      if (d > 70) break;
+      const { position: p, rotation } = r.bike.group;
+      const [c, s] = [Math.cos(rotation.y), Math.sin(rotation.y)];
+      tell(r.id, wheel.set(p.x - 0.75 * c, p.y, p.z + 0.75 * s), way.set(c * r.q.v, 0, -s * r.q.v));
+    }
   }
 
   // the engines of the others, from where the camera is

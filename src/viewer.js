@@ -1700,6 +1700,7 @@ function savePicture(again = false) {
 }
 function usePicture({ share }) {
   picture.share = share;
+  if (share < 0.72 * steps()[0]) ride.shiny = false; // what the road mirrors goes before the picture gets soft
 }
 // the garage has a glow, a shade and a mirror on top: not quite as many pixels
 const studioShare = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp })[0] * (small && settings.sharp === 'auto' ? 0.84 : 1);
@@ -1778,6 +1779,7 @@ clip = new ClipPanel({
   },
 });
 ride.bar.clip = clip;
+picture.before = (_, eye, size) => ride.reflect(eye, size);
 
 // ---------------------------------------------------------------- loop
 // Some phones now and then hand over a canvas that stays empty whatever is drawn

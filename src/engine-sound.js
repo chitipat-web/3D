@@ -208,6 +208,10 @@ export class EngineSound {
     const noise = ctx.createBufferSource();
     noise.buffer = buf;
     noise.loop = true;
+    // rain: a hiss all round, and duller on the helmet
+    this.wet = filter('bandpass', 3200, 0.35);
+    this.wetGain = gain();
+    noise.connect(this.wet).connect(this.wetGain).connect(comp);
     this.wind = filter('lowpass', 300, 0.4);
     this.windGain = gain();
     noise.connect(this.wind).connect(this.windGain).connect(comp);
@@ -320,8 +324,12 @@ export class EngineSound {
     const loud = this.levels.wind;
     this.#aim(this.windGain.gain, loud * (this.helmet ? 0.85 : 0.4) * air ** 1.7 * gust, 0.12);
     this.#aim(this.wind.frequency, (this.helmet ? 180 : 320) + 1100 * air * gust, 0.12);
-    this.#aim(this.tyreGain.gain, loud * 0.09 * air, 0.1);
-    this.#aim(this.tyre.frequency, 450 + 700 * air, 0.1);
+    // on a wet road the tyres hiss as they throw the water out
+    const rain = this.drive && !this.muted ? this.rain || 0 : 0;
+    this.#aim(this.wetGain.gain, loud * rain * (0.035 + 0.05 * air), 0.3);
+    this.#aim(this.wet.frequency, this.helmet ? 1500 : 3200, 0.2);
+    this.#aim(this.tyreGain.gain, loud * (0.09 + 0.16 * rain) * air, 0.1);
+    this.#aim(this.tyre.frequency, (450 + 700 * air) * (1 + 1.4 * rain), 0.1);
     const { squeal = 0, scrape = 0 } = this.muted ? {} : this.drive || {};
     this.#aim(this.squealGain.gain, loud * 1.5 * squeal, 0.05);
     if (squeal) {

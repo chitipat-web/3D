@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from './geom.js';
 import { PIT, country, shoulder } from './ride-ground.js';
 import { box, indoors, offset, pillow, ribbon, std, tinted } from './ride-mesh.js';
-import { weathered } from './ride-scans.js';
+import { grained, weathered } from './ride-scans.js';
+import { grounded } from './ride-air.js';
 import { banner, canvas, concrete, crowd, garage, rnd, smooth, span, texture, tyres, wire } from './ride-textures.js';
 
 const { atan, atan2, cos, floor, hypot, max, min, PI, round, sin } = Math;
@@ -31,6 +32,7 @@ function person(x, y, z, suit, hat, turn = 0) {
 // Returns circles [x, z, radius] that trees keep out of.
 export function buildTrackside(track, world, { small = false, slow = [], tar = {}, real = false } = {}) {
   const aged = (m, ...q) => (real ? weathered(m, ...q) : m);
+  const paved = (m) => (real ? grained(grounded(m), 'tar', { lean: 1.5, tone: 1, old: 0.5 }) : m);
   const { n, step } = track;
   const clear = [];
   const add = (g, m, name, { receive = false, to = world } = {}) => {
@@ -406,7 +408,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     const { from: P0, to: P1, open, close } = PIT;
     const lane = (s) => 9.9 + (FRONT + 0.6 - 9.9) * smooth(max(0, min(1, (s - open - 2) / 52, (close - 2 - s) / 56)));
     const [a, b] = [pits[0] - 3, pits[1] + 3];
-    add(ribbon(track, (i) => Array.from({ length: 9 }, (_, k) => { const d = 5.98 + ((lane(i * step) - 5.98) * k) / 8; return [d, 0.012, d / 12, 0.95 + rnd() * 0.06]; }), { from: a, to: b, tile: 12, ground: lie }), offset(std({ ...tar, bumpScale: 1.4, vertexColors: true, roughness: 0.88 }), -1, -6), 'PitLane', { receive: true });
+    add(ribbon(track, (i) => Array.from({ length: 9 }, (_, k) => { const d = 5.98 + ((lane(i * step) - 5.98) * k) / 8; return [d, 0.012, d / 12, 0.95 + rnd() * 0.06]; }), { from: a, to: b, tile: 12, ground: lie }), paved(offset(std({ ...tar, bumpScale: 1.4, vertexColors: true, roughness: 0.88 }), -1, -6)), 'PitLane', { receive: true });
     const line = (d, w, i0, i1) => ribbon(track, (i) => [[d(i * step) - w / 2, 0.017, 0], [d(i * step) + w / 2, 0.017, 1]], { from: i0, to: i1, ground: lie });
     const [e0, e1] = [round((P0 + 6) / step), round((P1 - 4) / step)];
     const marks = [line(() => 13.4, 0.14, e0, e1), line(() => 18.4, 0.14, e0, e1), line(() => 5.72, 0.16, a, b)];
@@ -526,7 +528,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
       if (k % 2 === 0) yard.push(tinted(new THREE.ConeGeometry(4.4, 1.7, 4).rotateY(PI / 4).translate(x + 7, 3.7, z - 1), '#eceeee'), ...[[-3, -3], [3, -3], [-3, 3], [3, 3]].map(([e, w]) => tinted(box(0.08, 2.9, 0.08, x + 7 + e, 1.45, z - 1 + w), '#9aa0a4')));
     }
     put(mergeGeometries(yard), std({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide }), 'Paddock');
-    put(new THREE.PlaneGeometry(196, 27).rotateX(-PI / 2).translate(10, 0.05, 49.4), offset(std({ map: tar.map?.clone(), color: '#c9c9c9' }), -1, -6), 'PaddockGround').material.map?.repeat.set(16, 2.2);
+    put(new THREE.PlaneGeometry(196, 27).rotateX(-PI / 2).translate(10, 0.05, 49.4), paved(offset(std({ map: tar.map?.clone(), color: '#c9c9c9' }), -1, -6)), 'PaddockGround').material.map?.repeat.set(16, 2.2);
   }
   return clear;
 }

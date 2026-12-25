@@ -3,7 +3,7 @@
 // how much sun reaches every leaf from the front, the left, the right and from
 // behind; which of these count depends on where the sun stands as you look.
 import * as THREE from 'three';
-import { AIR, SUN, air } from './ride-air.js';
+import { AIR, CLOUDS, SUN, air } from './ride-air.js';
 import { unpack } from './ride-baked.js';
 import { country, noise2, shoulder } from './ride-ground.js';
 import { offset } from './ride-mesh.js';
@@ -105,7 +105,7 @@ export function plant(track, clear, { small = false, real = false } = {}) {
         gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 );
       }`,
     fragmentShader: `
-      ${AIR}
+      ${AIR}${CLOUDS}
       uniform sampler2D leaves, light; uniform vec3 airKey, airSky; uniform float calm, shade;
       varying vec2 vUv; varying vec3 vTone, vRay; varying vec4 vFrom;
       void main() {
@@ -119,7 +119,7 @@ export function plant(track, clear, { small = false, real = false } = {}) {
         vec4 k = texture2D( light, vUv );
         float all = dot( k, vec4( 0.25 ) );
         // leaves with the light behind them glow yellow
-        vec3 sun = airKey * dot( k, vFrom ) * mix( vec3( 1.0 ), vec3( 1.05, 1.02, 0.62 ), vFrom.w );
+        vec3 sun = airKey * cloudAt( cameraPosition.xz + vRay.xz ) * dot( k, vFrom ) * mix( vec3( 1.0 ), vec3( 1.05, 1.02, 0.62 ), vFrom.w );
         vec3 own = c.rgb * c.rgb * vTone * shade;
         own = max( vec3( 0.0 ), mix( vec3( dot( own, vec3( 0.3, 0.6, 0.1 ) ) ), own, calm ) );
         vec3 col = own * ( sun * vec3( 0.52, 0.56, 0.56 ) + airSky * ( 0.12 + 1.6 * all ) );

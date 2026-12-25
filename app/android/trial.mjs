@@ -71,10 +71,10 @@ async function connect() {
 }
 
 setTimeout(() => { // the page may never answer
-  say('BAD  gave up after a quarter of an hour; the app: ' + alive());
+  say('BAD  gave up after 22 minutes; the app: ' + alive());
   try { picture('stuck'); } catch {}
   process.exit(1);
-}, 15 * 60000).unref();
+}, 22 * 60000).unref(); // some of GitHub's machines are half as fast as the others
 
 // a phone this slow drops a key press that waited five seconds behind the drawing
 async function back(what, done) {

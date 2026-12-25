@@ -9,7 +9,7 @@ import { cut, glowing, layered, matte, mirrored, offset, ribbon, std, stony, upr
 import { asphalt, grass, gravel, kerb, paintedStrip, reseed, rnd, rubber, smooth, span, tuft } from './ride-textures.js';
 import { buildTrackside } from './ride-trackside.js';
 import { createHills, grounded, standing } from './ride-air.js';
-import { covered, grained } from './ride-scans.js';
+import { covered, grained, soaked } from './ride-scans.js';
 import { plant } from './ride-trees.js';
 import { verge } from './ride-verge.js';
 
@@ -60,11 +60,12 @@ export function createWorld(track, { small = false, fine = !small, real = false 
     return o;
   };
   const TS = fine ? 1024 : 512;
+  const through = real ? glowing : (m) => m; // light through the blades
 
   // ---- grass: a shoulder along both sides of the road, as it was built, and
   // the country beyond it on a grid, which dips out of sight under the shoulder
   {
-    const mat = matte(glowing(real ? covered(offset(std({ vertexColors: true, roughness: 1 }), 2, 24), 'grass') : layered(offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24))));
+    const mat = matte(through(real ? covered(offset(std({ vertexColors: true, roughness: 1 }), 2, 24), 'grass') : layered(offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24))));
     const tone = (x, z, mown = 0) => {
       const v = (0.86 + noise2(x * 0.0021 + 11, z * 0.0021 + 4) * 0.28) * (1 + mown);
       // drier on the higher ground, greener where it was mown
@@ -163,7 +164,7 @@ export function createWorld(track, { small = false, fine = !small, real = false 
   add(ribbon(track, (i) => {
     const a = load[track.at(i)];
     return [[-2, 0], [-1, 0.75], [0, 1], [1, 0.75], [2, 0]].map(([d, q], k) => [d, 0.001, k / 4, [0.05, 0.05, 0.055, q * Math.min(1, 0.25 + a)]]);
-  }, { line: true, tile: 23 }), offset(std({ map: rubber(), vertexColors: true, transparent: true, depthWrite: false, roughness: 0.7 }), -2, -6), 'Rubber', { receive: true });
+  }, { line: true, tile: 23 }), soaked(offset(std({ map: rubber(), vertexColors: true, transparent: true, depthWrite: false, roughness: 0.7 }), -2, -6)), 'Rubber', { receive: true });
   // black marks where bikes brake and drive out
   const skid = [];
   const slow = runs(track, (i) => track.lineV[track.at(i + 6)] < track.lineV[i] - 0.4, 12);
@@ -174,7 +175,7 @@ export function createWorld(track, { small = false, fine = !small, real = false 
     const e = Math.min(b + 4, s + Math.round(span(8, 40)));
     if (e - s > 4) skid.push(ribbon(track, (i) => { const f = Math.min(1, (i - s) / 3, (e - i) / 6); return [[d - w, 0.002, 0, [1, 1, 1, f]], [d + w, 0.002, 1, [1, 1, 1, f]]]; }, { from: s, to: e, line: true }));
   }
-  if (skid.length) add(mergeGeometries(skid), offset(std({ color: '#0d0d0e', vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false }), -2, -8), 'SkidMarks', { receive: true });
+  if (skid.length) add(mergeGeometries(skid), soaked(offset(std({ color: '#0d0d0e', vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false }), -2, -8)), 'SkidMarks', { receive: true });
   // repairs: patches and cracks sealed with tar
   {
     const g = [];
@@ -195,7 +196,7 @@ export function createWorld(track, { small = false, fine = !small, real = false 
         }));
       }
     }
-    add(mergeGeometries(g), offset(std({ color: '#1b1b1d', vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, roughness: 0.92 }), -2, -4), 'Repairs', { receive: true });
+    add(mergeGeometries(g), soaked(offset(std({ color: '#1b1b1d', vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, roughness: 0.92 }), -2, -4)), 'Repairs', { receive: true });
   }
 
   // ---- kerbs both sides of every corner, with a green strip behind them
@@ -272,7 +273,7 @@ export function createWorld(track, { small = false, fine = !small, real = false 
     const card = mergeGeometries([0, 1].map((a) => new THREE.PlaneGeometry(1.5, 1).translate(0, 0.48, 0).rotateY(a * 1.5)));
     // lit from above, whichever way the card faces
     for (let k = 0; k < card.attributes.normal.count; k++) card.attributes.normal.setXYZ(k, 0, 1, 0);
-    const im = new THREE.InstancedMesh(card, matte(glowing(upright(grounded(std({ map: tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8)), list.length);
+    const im = new THREE.InstancedMesh(card, matte(through(upright(grounded(std({ map: tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8)), list.length);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const Y = new THREE.Vector3(0, 1, 0);

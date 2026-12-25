@@ -33,8 +33,16 @@ export const LOOKS = {
     zenith: rgb(0.075, 0.19, 0.50), haze: rgb(0.56, 0.67, 0.80), glow: rgb(0.98, 0.95, 0.88), thin: 1 / 2900,
     cloudSun: rgb(14.5, 13.3, 11.4), cloudSky: rgb(0.62, 0.74, 0.95), low: 0, exposure: 0.8,
     real: {
-      high: 0.78, key: rgb(1, 0.96, 0.88), power: 5.9, hemi: 0, env: 0.9, above: '#ffffff', sky: rgb(0.36, 0.41, 0.55), thin: 1 / 3800,
+      high: 0.78, key: rgb(1, 0.96, 0.88), power: 5.9, hemi: 0, env: 0.9, above: '#ffffff', sky: rgb(0.36, 0.41, 0.55), thin: 1 / 3800, over: 0.62,
       haze: rgb(0.36, 0.40, 0.49), glow: rgb(0.80, 0.86, 0.96), warm: [1, 0.98, 0.95], cool: [1, 1, 1], disc: rgb(1.4, 1.4, 1.3), exposure: 0.8,
+    },
+  },
+  // mist that the sun has not yet burnt away, from the other side than in the evening
+  morning: {
+    name: 'เช้าหมอก', only: true, sun: [0.86, -0.51], high: 0.42,
+    real: {
+      key: rgb(1, 0.90, 0.74), power: 2.5, hemi: 0, env: 1, above: '#ffffff', below: '#6f6a55', sky: rgb(1.08, 1.10, 1.20), thin: 1 / 700, lie: 0.0065,
+      haze: rgb(0.70, 0.72, 0.78), glow: rgb(1.75, 1.55, 1.26), warm: [1.05, 0.98, 0.88], cool: [0.97, 0.99, 1.02], disc: rgb(1.6, 1.5, 1.3), exposure: 0.62,
     },
   },
   cloudy: {
@@ -44,11 +52,19 @@ export const LOOKS = {
       haze: rgb(0.72, 0.72, 0.74), glow: rgb(0.86, 0.81, 0.76), warm: [1, 1, 1], cool: [0.98, 0.99, 1.02], disc: rgb(0, 0, 0), exposure: 0.62,
     },
   },
+  // wet: how wet everything on the ground is
+  rain: {
+    name: 'ฝนตก', only: true, wet: 1, sun: [-0.54, 0.84], high: 0.61,
+    real: {
+      photo: 'cloudy', key: rgb(1, 0.98, 0.96), power: 0.18, hemi: 0, env: 1, above: '#ffffff', below: '#6f6a55', sky: rgb(1.36, 1.40, 1.48), thin: 1 / 620,
+      haze: rgb(0.64, 0.67, 0.71), glow: rgb(0.68, 0.69, 0.71), warm: [0.93, 0.96, 1], cool: [0.90, 0.94, 1], disc: rgb(0, 0, 0), exposure: 0.52,
+    },
+  },
 };
 
 // a look as it is with real things on the circuit, or as everything was drawn before
 const mixed = {};
-export const lookOf = (id, real) => (real ? (mixed[id] ??= { ...LOOKS[id], ...LOOKS[id].real, photo: id }) : LOOKS[id].only ? LOOKS.day : LOOKS[id]);
+export const lookOf = (id, real) => (real ? (mixed[id] ??= { photo: id, ...LOOKS[id], ...LOOKS[id].real }) : LOOKS[id].only ? LOOKS.day : LOOKS[id]);
 export const looksFor = (real) => Object.keys(LOOKS).filter((id) => real || !LOOKS[id].only);
 
 export const SUN = new THREE.Vector3(0, 1, 0); // towards the sun
@@ -65,6 +81,13 @@ export const air = {
   airMap: { value: white }, // where sun and sky reach the ground, seen from above
   airBox: { value: new THREE.Vector4(0, 0, 1, 1) }, // its corner, and 1 / its size
   airLow: { value: null }, // how high the ground is, over the same box
+  airWet: { value: 0 }, // rain on the ground
+  airLie: { value: new THREE.Vector3(0, 0, 0.1) }, // mist on the ground: how thick, from what height, and 1 / how high it reaches
+  airOver: { value: new THREE.Vector3() }, // clouds before the sun: how far they have come, and how much light they take
+  airTime: { value: 0 }, // seconds, for the rings that drops make in it
+  airSeen: { value: null }, // what stands round the road, as the road mirrors it (ride-mirror.js)
+  airLook: { value: new THREE.Matrix4() }, // from a place before the camera to its place there
+  airMirror: { value: new THREE.Vector4(0, 1, 0, 0) }, // the plane it is mirrored in, before the camera; w: 1 when there is a picture
 };
 
 // colour of the haze along a ray, and how much of it there is
@@ -77,7 +100,37 @@ vec3 airTint( vec3 ray ) {
   return mix( airHaze, airGlow, close * s ) * ( 1.0 + 0.45 * pow( close, 8.0 ) );
 }
 // The air close by is clear: a long lens looks through a few hundred metres of it.
-vec3 airThrough( vec3 c, vec3 ray, float far ) { return mix( airTint( ray ), c, exp( - far * far / ( far + 420.0 ) * airThin ) ); }`;
+// Mist lies low: how much of it is along a ray that climbs by so much on its way.
+uniform vec3 airLie;
+float airMist( float climb, float far ) {
+  float over = max( - 1.0, ( cameraPosition.y - airLie.y ) * airLie.z );
+  float rise = clamp( climb * airLie.z, - 40.0, 40.0 );
+  return airLie.x * max( 0.0, far - 12.0 ) * exp( - over ) * ( abs( rise ) < 0.001 ? 1.0 : ( 1.0 - exp( - rise ) ) / rise );
+}
+vec3 airThrough( vec3 c, vec3 ray, float far ) { return mix( airTint( ray ), c, exp( - far * far / ( far + 420.0 ) * airThin - airMist( ray.y, far ) ) ); }`;
+
+// The shade of clouds that go over: the same sum in the shaders and in cloudAt.
+export const CLOUDS = `
+uniform vec3 airOver;
+float cloudAt( vec2 at ) {
+  vec2 p = at - airOver.xy;
+  float v = sin( p.x * 0.021 + 1.3 * sin( p.y * 0.013 ) ) + sin( p.y * 0.017 + 1.6 * sin( p.x * 0.011 ) ) + 0.5 * sin( p.x * 0.047 + p.y * 0.039 );
+  return 1.0 - airOver.z * smoothstep( 0.35, 1.25, v );
+}`;
+export function cloudAt(x, z) {
+  const { x: ox, y: oz, z: deep } = air.airOver.value;
+  if (!deep) return 1;
+  const [a, b] = [x - ox, z - oz];
+  const v = sin(a * 0.021 + 1.3 * sin(b * 0.013)) + sin(b * 0.017 + 1.6 * sin(a * 0.011)) + 0.5 * sin(a * 0.047 + b * 0.039);
+  return 1 - deep * smoothstep(0.35, 1.25, v);
+}
+// they drift with the wind
+export function drift(dt) {
+  const o = air.airOver.value;
+  if (!o.z) return;
+  o.x += 11 * dt;
+  o.y += 4.5 * dt;
+}
 
 // For anything made of a MeshStandardMaterial out there: haze instead of fog,
 // and the lamp at its full strength also while it is dimmed for the bike.
@@ -86,8 +139,8 @@ export function outdoors(m) {
   return edit(m, 'air', (h) => {
     Object.assign(h.uniforms, air);
     h.fragmentShader = h.fragmentShader
-      .replace('#include <common>', `#include <common>\n${AIR}\nuniform float airFix;\nfloat airLit = 1.0;`)
-      .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= airFix * airLit;'))
+      .replace('#include <common>', `#include <common>\n${AIR}${CLOUDS}\nuniform float airFix;\nfloat airLit = 1.0;`)
+      .replace('#include <lights_fragment_begin>', 'airLit *= cloudAt( cameraPosition.xz + ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xz );\n' + THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= airFix * airLit;'))
       .replace('#include <tonemapping_fragment>', `
         gl_FragColor.rgb = airThrough( gl_FragColor.rgb, ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz, length( vViewPosition ) );
         #include <tonemapping_fragment>`);
@@ -106,7 +159,7 @@ export function grounded(m) {
     h.fragmentShader = h.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vAirAt;\nuniform sampler2D airMap;\nuniform vec4 airBox;\nvec2 airShade = vec2( 1.0 );')
       .replace('#include <map_fragment>', 'airShade = texture2D( airMap, ( vAirAt - airBox.xy ) * airBox.zw ).rg;\nairLit = airShade.r;\n#include <map_fragment>')
-      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= airShade.g;\nreflectedLight.indirectSpecular *= airShade.g * ( 0.5 + 0.5 * airShade.r );');
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= airShade.g;\nreflectedLight.indirectSpecular *= airShade.g * ( 0.5 + 0.5 * airShade.r );');
   });
 }
 
@@ -164,6 +217,7 @@ const PHOTOS = {
   evening: () => import('./baked/sky-evening.js'),
   day: () => import('./baked/sky-day.js'),
   cloudy: () => import('./baked/sky-cloudy.js'),
+  morning: () => import('./baked/sky-morning.js'),
 };
 let photo = null;
 const real = {
@@ -236,7 +290,7 @@ const photographed = () => new THREE.ShaderMaterial({
       c *= mix(1.0, (0.75 + 0.55 * (1.0 - exp(-(most - 0.75) / 1.6))) / max(most, 0.75), step(0.75, most) * clear);
       c += disc * 20.0 * gain * smoothstep(0.99972, 0.99988, s);
       // far off everything goes into the haze
-      c = mix(c, airTint(d), 0.85 * exp(-up * 15.0));
+      c = mix(c, airTint(d), 1.0 - (1.0 - 0.85 * exp(-up * 15.0)) * exp(-airLie.x / airLie.z * exp(-(cameraPosition.y - airLie.y) * airLie.z) / max(d.y, 0.004)));
       c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), mute);
       gl_FragColor = vec4(c, 1.0);
       #include <tonemapping_fragment>
@@ -317,6 +371,9 @@ export function outdoorEnvironment(renderer, look) {
 
 // From now on the light is like this. Lamps and reflections are up to the ride.
 export function setLook(look) {
+  air.airWet.value = look.photo ? look.wet || 0 : 0;
+  air.airLie.value.x = look.photo ? look.lie || 0 : 0;
+  air.airOver.value.z = look.photo ? look.over || 0 : 0;
   const [x, z] = look.sun;
   const l = hypot(x, z);
   SUN.set((x / l) * cos(look.high), sin(look.high), (z / l) * cos(look.high));
@@ -383,11 +440,11 @@ export function createHills() {
     uniforms: air,
     vertexShader: `attribute vec3 color; varying vec3 vC, vN, vW;
       void main(){ vC = color; vN = normal; vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }`,
-    fragmentShader: `${AIR} uniform vec3 airKey, airSky; varying vec3 vC, vN, vW;
+    fragmentShader: `${AIR}${CLOUDS} uniform vec3 airKey, airSky; varying vec3 vC, vN, vW;
       void main(){
         vec3 n = normalize(vN); if (n.y < 0.0) n = -n;
         vec3 ray = vW - cameraPosition;
-        vec3 c = vC * (airKey * max(0.04, dot(n, airSun) * 0.8 + 0.2) * 0.32 + airSky * 0.85);
+        vec3 c = vC * (airKey * cloudAt(vW.xz) * max(0.04, dot(n, airSun) * 0.8 + 0.2) * 0.32 + airSky * 0.85);
         gl_FragColor = vec4(airThrough(c, ray, length(ray)), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

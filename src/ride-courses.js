@@ -38,7 +38,7 @@ export const COURSES = {
     post: 1400,
     bridge: 1462,
     runup: 400,
-    target: { zx6r: { real: 91.34, easy: 85.8 }, r6: { real: 91.63, easy: 86.53 }, cbr600rr: { real: 91.85, easy: 86.87 } },
+    target: { zx6r: { real: 91.34, easy: 85.8, wet: 103.17 }, r6: { real: 91.63, easy: 86.53, wet: 103.83 }, cbr600rr: { real: 91.85, easy: 86.87, wet: 103.99 } },
   },
   // 1.2 km flat out past the stands and downhill, a hard stop at the end of it,
   // long quick bends round the infield, a hairpin on top of the hill, and a
@@ -66,6 +66,6 @@ export const COURSES = {
     post: 420,
     bridge: 2080,
     runup: 1200,
-    target: { zx6r: { real: 117.57, easy: 112.67 }, r6: { real: 118.59, easy: 113.28 }, cbr600rr: { real: 119.1, easy: 113.87 } },
+    target: { zx6r: { real: 117.57, easy: 112.67, wet: 132.66 }, r6: { real: 118.59, easy: 113.28, wet: 132.71 }, cbr600rr: { real: 119.1, easy: 113.87, wet: 132.86 } },
   },
 };

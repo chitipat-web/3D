@@ -3,7 +3,7 @@
 //   node tools/check-ghost.mjs
 import { LapPath } from '../src/ghost-path.js';
 import { course, track } from './each-course.mjs';
-import { RideSim, STOCK, ROAD_HALF, stockOf } from '../src/ride-physics.js';
+import { RideSim, STOCK, ROAD_HALF, SLICK, stockOf } from '../src/ride-physics.js';
 import { BIKE_IDS } from '../src/bikes.js';
 import { pilotLap } from '../src/tuning.js';
 
@@ -63,10 +63,12 @@ for (let t = 0; t < lap.t; t += 0.05) {
 }
 ok(off < ROAD_HALF, 'an older record rides the racing line');
 // the times to beat on the title screen
-for (const id of BIKE_IDS) for (const real of [true, false]) {
-  const { t } = pilotLap(stockOf(id), track, false, real);
-  const said = course.target[id][real ? 'real' : 'easy'];
-  ok(Math.abs(t - said) < 0.006, `${id}, ${real ? 'realistic' : 'easy'} mode: the title screen says ${said} s, the stock bike does ${t.toFixed(2)} s`);
+for (const id of BIKE_IDS) for (const mode of ['real', 'easy', 'wet']) {
+  const spec = stockOf(id);
+  if (mode === 'wet') spec.grip *= SLICK;
+  const { t } = pilotLap(spec, track, false, mode !== 'easy');
+  const said = course.target[id][mode];
+  ok(Math.abs(t - said) < 0.006, `${id}, ${mode}: the title screen says ${said} s, the stock bike does ${t.toFixed(2)} s`);
 }
 console.log(bad ? `${bad} problem(s)` : 'ghost OK');
 process.exit(bad ? 1 : 0);

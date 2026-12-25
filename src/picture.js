@@ -184,6 +184,7 @@ export class Picture {
   draw(scene, camera) {
     const { renderer } = this;
     const [w, h] = this.#fit();
+    this.before?.(scene, camera, [w, h]);
     renderer.setRenderTarget(this.sheet);
     renderer.render(scene, camera);
     this.show(this.sheet.texture, w, h, ...this.size0);

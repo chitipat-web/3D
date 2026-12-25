@@ -75,9 +75,11 @@ export class Effects {
     this.group = new THREE.Group();
     this.group.name = 'RideEffects';
     this.sparks = new Pool(small ? 160 : 340, THREE.AdditiveBlending);
-    this.smoke = new Pool(small ? 100 : 200, THREE.NormalBlending);
+    this.smoke = new Pool(small ? 160 : 320, THREE.NormalBlending);
     this.group.add(this.smoke.points, this.sparks.points);
+    this.small = small;
     this.due = {};
+    this.mist = [1, 1.04, 1.1]; // colour of water in the air
     this.road = null; // height of the road at x, z
   }
 
@@ -113,6 +115,19 @@ export class Effects {
       V.copy(vel).multiplyScalar(rnd(0.45, 1)).add({ x: rnd(-1.4, 1.4), y: rnd(1, 4.6), z: rnd(-1.4, 1.4) });
       const h = rnd(0.1, 0.34);
       this.smoke.add({ x: p.x + rnd(-0.1, 0.1), y: p.y + 0.03, z: p.z + rnd(-0.1, 0.1) }, V, { life: rnd(0.4, 0.9), c: [h, h * 0.92, h * 0.78], size: rnd(0.025, 0.06), k: 1, stone: true });
+    }
+  }
+
+  // Water a tyre throws up behind it on a wet road, more of it the faster it
+  // goes. wet: 0..1
+  spray(key, p, vel, wet, dt) {
+    const v = vel.length();
+    const k = Math.min(1, Math.max(0, (v - 6) / 40)) * wet;
+    if (!k) return;
+    for (let i = this.#count(`wet ${key}`, (this.small ? 130 : 260) * k, dt); i > 0; i--) {
+      // most of it is dragged along behind the bike
+      V.copy(vel).multiplyScalar(rnd(0.5, 0.97)).add({ x: rnd(-1, 1), y: rnd(0.3, 1.2 + 2.6 * k), z: rnd(-1, 1) });
+      this.smoke.add({ x: p.x + rnd(-0.1, 0.1), y: p.y + rnd(0.03, 0.2), z: p.z + rnd(-0.1, 0.1) }, V, { life: rnd(0.25, 0.8), c: this.mist, size: rnd(0.22, 0.6), k: rnd(0.3, 0.62) * (0.35 + 0.65 * k), stone: false });
     }
   }
 

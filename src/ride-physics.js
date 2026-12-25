@@ -37,6 +37,7 @@ export const stockOf = (id) => {
   };
 };
 export const STOCK = stockOf('zx6r');
+export const SLICK = 0.72; // share of the dry grip that a road tyre keeps on wet tarmac
 const MAX_LEAN_G = Math.tan((52 * Math.PI) / 180) * G; // the steepest any of them leans
 
 // torque at the crank, Nm

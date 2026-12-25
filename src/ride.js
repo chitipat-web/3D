@@ -2,7 +2,7 @@
 // riding model (src/ride-physics.js), and runs the cameras, controls and HUD.
 import * as THREE from 'three';
 import { FA, RA, SD, PIVOT, R_FRONT, R_REAR, CHAIN_RR, steerAt } from './layout.js';
-import { Track, RideSim, keySteer, stockOf } from './ride-physics.js';
+import { Track, RideSim, keySteer, stockOf, SLICK } from './ride-physics.js';
 import { tune, setupKey, pilotLap } from './tuning.js';
 import { LapPath } from './ghost-path.js';
 import { Ghost } from './ghost.js';
@@ -12,7 +12,7 @@ import { Effects } from './ride-effects.js';
 import { Tumble } from './rider-fall.js';
 import { COURSES } from './ride-courses.js';
 import { createWorld } from './ride-world.js';
-import { LOOKS, SUN, air, createSky, loadSky, lookOf, looksFor, outdoorEnvironment, setLook } from './ride-air.js';
+import { LOOKS, SUN, air, cloudAt, createSky, drift, loadSky, lookOf, looksFor, outdoorEnvironment, setLook } from './ride-air.js';
 import { Shade } from './ride-shade.js';
 import { loadTrees } from './ride-trees.js';
 import { bodyPose, newBody } from './rider-pose.js';
@@ -22,6 +22,8 @@ import { ReplayBar } from './replay-bar.js';
 import { Hands } from './hands.js';
 import { settings, detail } from './settings.js';
 import { loadScans } from './ride-scans.js';
+import { Rain } from './ride-rain.js';
+import { Mirror } from './ride-mirror.js';
 
 const $ = (sel) => document.querySelector(sel);
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -192,6 +194,9 @@ export class Ride {
     this.tip.add(this.roll);
     this.roll.add(this.sprung);
     this.effects = new Effects({ small: this.small });
+    this.rain = new Rain({ small: this.small });
+    this.mirror = new Mirror();
+    this.shiny = true; // no trouble to keep up
     // steering head: turns about the fork's axis
     this.steerHead = new THREE.Group();
     this.steerIn = new THREE.Group();
@@ -212,7 +217,7 @@ export class Ride {
       this.rig.add(this.shade);
     }
     this.sunTarget = this.lights.key.target;
-    scene.add(this.sky, this.rig, this.effects.group);
+    scene.add(this.sky, this.rig, this.effects.group, this.rain.mesh);
   }
 
   // the parts of this bike that move, and what stands in for them at speed
@@ -352,16 +357,16 @@ export class Ride {
   get pilot() {
     const { real } = this.sim;
     const { id } = this.kind;
-    return (this.pilots[`${id} ${real}`] ??= [true, false].map((standing) => pilotLap(stockOf(id), this.track, standing, real)));
+    return (this.pilots[`${id} ${real} ${this.slick}`] ??= [true, false].map((standing) => pilotLap(this.#spec(stockOf(id)), this.track, standing, real)));
   }
 
-  // where the record of a set-up is kept: [bike:][circuit/]mode|set-up
+  // where the record of a set-up is kept: [bike:][circuit/]mode[~wet]|set-up
   #key(setup = this.setup) {
     return this.#place(this.track.course.id, this.sim.real) + setup;
   }
-  #place(course, real) {
+  #place(course, real, slick = this.slick) {
     const { id } = this.kind;
-    return `${id === 'zx6r' ? '' : `${id}:`}${course === 'hills' ? '' : `${course}/`}${real ? 'real' : 'easy'}|`; // the first bike and circuit had no names yet
+    return `${id === 'zx6r' ? '' : `${id}:`}${course === 'hills' ? '' : `${course}/`}${real ? 'real' : 'easy'}${slick ? '~wet' : ''}|`; // the first bike and circuit had no names yet
   }
 
   // On the middle grid box, with what is fitted and the mode chosen.
@@ -373,13 +378,13 @@ export class Ride {
     if (key !== this.setup || this.raced !== this.#key(key)) sim.last = null;
     this.setup = key;
     this.raced = this.#key();
-    sim.setSpec(tune(kit.on, this.kind.id));
+    sim.setSpec(this.#spec(tune(kit.on, this.kind.id)));
     sim.best = this.laps[this.#key()]?.t || null;
     this.rival = null;
     this.held = 0;
     this.#put('#ride-result', '');
     this.#put('#ride-bike', key ? `${kit.on.size} ชิ้น` : 'ไม่มี');
-    this.#put('#ride-mode-name', sim.real ? 'สมจริง' : 'ขี่ง่าย');
+    this.#put('#ride-mode-name', sim.real ? `สมจริง${this.slick ? ' (ถนนลื่น)' : ''}` : 'ขี่ง่าย');
     const old = this.kind.id === 'zx6r' && this.track.course.id === 'hills' && (this.old[this.#key()] || this.old[key]);
     for (const el of document.querySelectorAll('.ride-old')) el.hidden = !old;
     if (old) this.#put('#ride-old', clock(old));
@@ -510,6 +515,7 @@ export class Ride {
     camera.clearViewOffset();
     scene.add(this.sunTarget);
     if (this.drawnLook !== this.look) this.#light();
+    this.#weather();
     this.applyLook();
     this.rider = this.hooks.getRider();
     this.ghost.addRider(this.rider);
@@ -580,7 +586,10 @@ export class Ride {
     this.#setBlur(0);
     this.hooks.kit.steer(0);
     this.hooks.kit.park(true);
-    this.world.visible = this.sky.visible = this.rig.visible = this.ghost.group.visible = this.effects.group.visible = false;
+    this.world.visible = this.sky.visible = this.rig.visible = this.ghost.group.visible = this.effects.group.visible = this.rain.mesh.visible = false;
+    this.engine.rain = 0;
+    this.mirror.rest();
+    this.shiny = true;
     this.floor.visible = true;
     this.sunTarget.position.set(0, 0, 0);
     this.sunTarget.removeFromParent();
@@ -612,6 +621,19 @@ export class Ride {
     return { all, at: Math.max(all.indexOf(this.look), LOOKS[this.look].only ? all.indexOf('day') : 0) };
   }
 
+  // Rain on the road takes grip away, but only in realistic mode, and not in a
+  // race: there everybody has the same road, whatever weather each one sees.
+  get slick() {
+    const real = this.active || this.loading ? this.real : settings.scene === 'real';
+    const look = this.active ? this.drawnLook : this.look; // the next sky may still be on its way
+    return !!(LOOKS[look].wet && real && this.sim.real && !this.race);
+  }
+
+  // the bike as it is fitted, on the road as it is
+  #spec(spec) {
+    return this.slick ? { ...spec, grip: spec.grip * SLICK } : spec;
+  }
+
   #loadSky() {
     return loadSky(this.day, detail() > 0 && this.renderer.capabilities.maxTextureSize >= 4096);
   }
@@ -621,6 +643,7 @@ export class Ride {
     const { real, day } = this;
     this.drawnLook = this.look;
     setLook(day);
+    air.airLie.value.y = Math.min(...this.track.h);
     const kind = real ? 'real' : 'drawn';
     this.sky.clear();
     this.sky.add(this.skies[kind] ??= createSky(real));
@@ -629,6 +652,24 @@ export class Ride {
     const casts = trees.cast(this.casts);
     this.casts.draw(casts, trees.leaves);
     casts.dispose();
+  }
+
+  #weather() {
+    this.engine.rain = air.airWet.value;
+    this.rain.mesh.visible = this.engine.rain > 0;
+    if (this.rain.mesh.visible) this.mirror.leave(this.world);
+    else this.mirror.rest();
+  }
+
+  // Before each picture of the ride: what a wet road mirrors.
+  reflect(camera, size) {
+    if (!this.active || !this.rain.mesh.visible) return; // the studio draws with this as well
+    if (!detail() || !this.shiny) return this.mirror.rest();
+    const { sim, mirror, rig } = this;
+    const { x, y, z } = rig.position;
+    tmp.set((sim.rise(-1, 0) - sim.rise(1, 0)) / 2, 1, (sim.rise(0, -1) - sim.rise(0, 1)) / 2).normalize();
+    mirror.lay(x, y, z, tmp);
+    mirror.draw(this.renderer, this.scene, camera, [this.sky, this.effects.group, this.rain.mesh, this.ghost.group], size);
   }
 
   async setLight(look) {
@@ -641,8 +682,10 @@ export class Ride {
     await this.#loadSky();
     if (!this.active || this.look !== look) return; // changed again meanwhile
     this.#light();
+    this.#weather();
     this.applyLook();
     this.#put('#ride-light-name', this.day.name);
+    if (this.raced !== this.#key()) this.#grid(); // another road to ride on
   }
 
   nextLight() {
@@ -661,7 +704,7 @@ export class Ride {
     const courses = Object.keys(COURSES);
     return {
       real,
-      target: course.target[this.kind.id][real ? 'real' : 'easy'],
+      target: course.target[this.kind.id][this.slick ? 'wet' : real ? 'real' : 'easy'],
       course: { name: course.name, about: course.about, at: courses.indexOf(course.id), of: courses.length },
       best: own?.t || 0,
       mode: { name: real ? 'สมจริง' : 'ขี่ง่าย', at: real ? 0 : 1, of: 2 },
@@ -1209,7 +1252,7 @@ export class Ride {
     // into the shade of a tree and out again
     const { x, z } = this.sunTarget.position;
     const [ax, az] = [Math.cos(sim.yaw) * 0.6, -Math.sin(sim.yaw) * 0.6];
-    const lit = (this.casts.at(x - ax, z - az) + this.casts.at(x, z) + this.casts.at(x + ax, z + az)) / 3;
+    const lit = ((this.casts.at(x - ax, z - az) + this.casts.at(x, z) + this.casts.at(x + ax, z + az)) / 3) * cloudAt(x, z);
     this.lit = 0.13 + 0.87 * lit;
     this.lights.key.intensity = this.day.power * this.lit;
     air.airFix.value = 1 / this.lit;
@@ -1269,6 +1312,12 @@ export class Ride {
       if (front > 0.12) effects.rub('front', at(FA.x, 0), vel, front, 'road', dt);
       squeal = Math.max(rear, front, clamp((Math.max(L.use.f, L.use.r) - 0.9) * 2.5, 0, 0.3));
     }
+    const wet = air.airWet.value;
+    if (wet && !fall && !sim.off) {
+      effects.spray('rear', at(RA.x - 0.2, 0), vel, wet, dt);
+      effects.spray('front', at(FA.x - 0.1, 0), vel, wet * 0.4, dt);
+    }
+    if (wet) this.race?.wake((key, p, v) => effects.spray(key, p, v, wet, dt), this.camera.position);
     effects.update(dt, this.hooks.tall() / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
     this.engine.drive = { rpm: sim.rpm, load: sim.thr, speed: v, cut: sim.shiftT > 0, off: !!fall, squeal, scrape };
   }
@@ -1508,6 +1557,12 @@ export class Ride {
     if (Math.abs(camera.fov - fov) > 0.02) camera.fov = fov;
     camera.updateProjectionMatrix();
     this.sky.position.copy(pos);
+    drift(dt);
+    if (this.rain.mesh.visible) {
+      this.rain.mesh.position.copy(pos);
+      this.rain.update(pos, dt);
+      air.airTime.value = (air.airTime.value + dt) % 600;
+    }
     this.world.userData.look?.(pos);
   }
 
@@ -1575,7 +1630,7 @@ export class Ride {
   // The fastest lap of all set-ups on a circuit, for the board, with every
   // moment of it known; and how long that circuit is.
   fastest(course, real) {
-    const at = this.#place(course, real);
+    const at = this.#place(course, real, false);
     const all = Object.entries(this.laps).filter(([k, v]) => k.startsWith(at) && v.s && v.o).map(([, v]) => v);
     if (!all.length) return null;
     const lap = all.reduce((a, b) => (b.t < a.t ? b : a));
@@ -1595,7 +1650,9 @@ export class Ride {
 
   // somebody's lap from the board to ride against
   invite({ name, lap }) {
-    this.guest = { lap, on: this.#key('') };
+    // laps on the board were ridden on a dry road
+    if (this.slick) this.setLight('cloudy');
+    this.guest = { lap, on: this.#place(this.track.course.id, this.sim.real, false) };
     Object.assign(GHOSTS.guest, { name, versus: `เทียบ${name}` });
     this.pick = 'guest';
   }
