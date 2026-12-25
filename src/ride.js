@@ -99,6 +99,7 @@ function splitGeometry(geometry, test) {
 const UP = new THREE.Vector3(0, 1, 0);
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
+const middle = new THREE.Vector3();
 const clock = (t) => (t ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : '–:––.––');
 
 export class Ride {
@@ -212,6 +213,8 @@ export class Ride {
     this.behind = new RearView();
     this.shiny = true; // no trouble to keep up
     this.quick = false; // 120 pictures a second
+    this.casting = true; // the bike throws a shadow; only not while the phone is measured
+    this.shaded = false; // and did so in the last picture
     this.turn = 0;
     // steering head: turns about the fork's axis
     this.steerHead = new THREE.Group();
@@ -636,6 +639,7 @@ export class Ride {
     this.sunTarget.removeFromParent();
     this.sunTarget.updateMatrixWorld();
     this.lights.key.position.copy(this.saved.shadow);
+    this.lights.key.shadow.autoUpdate = true;
     this.lights.key.color.set(0xffffff);
     this.lights.hemi.color.set(0xffffff);
     this.lights.hemi.groundColor.set(0x404040);
@@ -716,8 +720,21 @@ export class Ride {
   reflect(camera, size) {
     if (!this.active) return; // the studio draws with this as well
     const steady = !this.tumble && !this.sim.fall;
+    this.light.from(null);
     this.#mirrored(camera, size, (eye) => this.unseen.from(eye, steady, true));
     this.unseen.from(camera, steady);
+    this.light.from(camera, size[1], middle.setFromMatrixPosition(this.rig.matrixWorld).addScaledVector(UP, 0.6));
+    this.#shade(steady);
+  }
+
+  // At 120 a second the bike's own shadow is drawn anew for every other picture. In
+  // between it moves along: nothing else throws one there, and the light goes with the bike.
+  #shade(steady) {
+    const { key } = this.lights;
+    const keep = this.quick && steady && this.shaded && this.turn % 2 === 1 && !!key.shadow.map;
+    key.shadow.autoUpdate = this.casting && !keep;
+    this.shaded = this.quick && steady && this.casting;
+    if (keep) key.shadow.updateMatrices(key);
   }
 
   #mirrored(camera, size, before) {

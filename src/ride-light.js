@@ -8,10 +8,12 @@
 import * as THREE from 'three';
 import { MeshoptSimplifier as Mo } from './vendor/meshopt_simplifier.js';
 import { isNookish, nookish, onlyNookish } from './nooks.js';
+import { shell } from './ride-lean.js';
 
 const HIDDEN = 30; // layers: the full meshes meanwhile,
 const SHADOW = 9; // and the shapes that only cast shadows
 const NEAR = 0.85; // metres from the rider's eyes: seen close up from there
+const AFAR = 0.0015; // metres that the shape may be off where that is less than a pixel
 const EYES = new THREE.Vector3(-0.1, 1.24, 0);
 const tmp = new THREE.Vector3();
 const nm = new THREE.Matrix3();
@@ -188,6 +190,27 @@ export function shave(g, error) {
   return g;
 }
 
+// The same corners in fewer triangles, for whoever looks from some metres away.
+function sketch(g) {
+  const { position, normal, uv, color } = g.attributes;
+  if (!Mo.supported || g.index.count < 600) return null;
+  const n = position.count;
+  const extra = [[normal, 0.009], [uv, 0.4], [color, 0.03]].filter(([a]) => a);
+  const wide = extra.reduce((s, [a]) => s + a.itemSize, 0);
+  const attr = new Float32Array(n * wide);
+  const weights = [];
+  for (const [a, by] of extra) {
+    const [k, at] = [a.itemSize, weights.length];
+    for (let i = 0; i < n; i++) for (let q = 0; q < k; q++) attr[i * wide + at + q] = a.array[i * k + q];
+    for (let q = 0; q < k; q++) weights.push(by);
+  }
+  const [ix] = Mo.simplifyWithAttributes(Uint32Array.from(g.index.array), position.array, 3, attr, wide, weights, null, 0, AFAR, ['ErrorAbsolute']);
+  if (ix.length > g.index.count * 0.85) return null;
+  const s = shell(g);
+  s.setIndex(new THREE.BufferAttribute(g.index.array.constructor.from(ix), 1));
+  return s;
+}
+
 // Several of those in one geometry, each placed by its own matrix.
 function join(parts, names) {
   const verts = parts.reduce((s, { g }) => s + g.position.length / 3, 0);
@@ -260,7 +283,9 @@ function dye(g, { color, roughness, metalness }) {
 export class LightBike {
   constructor() {
     this.cache = new WeakMap(); // geometry -> its lighter versions
-    this.meshes = []; // [mesh, parent], in place while riding
+    this.meshes = []; // in place while riding
+    this.far = new Map(); // those of them that have fewer triangles from afar -> [near, far]
+    this.afar = false;
     this.full = [];
     this.sheets = [];
     this.palettes = new Map();
@@ -357,7 +382,7 @@ export class LightBike {
         sets.get(key).parts.push({ g: look === m ? g : dye(g, m), matrix: own ? new THREE.Matrix4() : matrix, bone });
       }
       if (o.castShadow && !tiny.has(o)) {
-        const g = this.#thin(geometry, null, o.isSkinnedMesh ? ['skinIndex', 'skinWeight'] : [], 0.002);
+        const g = this.#thin(geometry, null, o.isSkinnedMesh ? ['skinIndex', 'skinWeight'] : [], 0.0035);
         const f = inside ? rider.group : frame;
         if (!shades.has(f)) shades.set(f, { inside, parts: [] });
         shades.get(f).parts.push({ g, matrix, bone });
@@ -382,6 +407,13 @@ export class LightBike {
       m.name = 'Light';
       m.renderOrder = order;
       m.receiveShadow = receive;
+      const far = m.material.clearcoat > 0.5 ? null : sketch(m.geometry); // what shines shows the sky's shape too
+      if (far) this.far.set(m, [m.geometry, far]);
+      if (performance.now() - pause > 40) {
+        tell(1);
+        await new Promise((r) => setTimeout(r));
+        pause = performance.now();
+      }
     }
     for (const [frame, { inside, parts }] of shades) {
       const m = put(join(parts, ['position', ...(inside ? ['skinIndex', 'skinWeight'] : [])]), this.caster, frame, inside);
@@ -398,8 +430,24 @@ export class LightBike {
     tell(1);
   }
 
+  // Before a picture of so many pixels in height from here: is it far enough away
+  // for the fewer triangles? No camera: yes, whatever this picture is, it is small.
+  from(camera, pixels, middle) {
+    let afar = true;
+    if (camera) {
+      const d = Math.max(0.1, tmp.setFromMatrixPosition(camera.matrixWorld).distanceTo(middle) - 1.1);
+      afar = ((pixels * camera.projectionMatrix.elements[5]) / 2 / d) * AFAR < 0.85;
+    }
+    if (afar === this.afar) return;
+    this.afar = afar;
+    for (const [m, two] of this.far) m.geometry = two[+afar];
+  }
+
   // back to the full bike
   hide() {
+    for (const [, two] of this.far) for (const g of two) g.dispose();
+    this.far.clear();
+    this.afar = false;
     for (const m of this.meshes) {
       m.removeFromParent();
       m.geometry.dispose();

@@ -66,7 +66,7 @@ const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && qui
 // Where that did not work, the canvas is handed over as in Safari, until there is
 // another version of the game.
 const PAIRS = 'zx6r-pairs';
-const FOUND = 58; // what this version has found out about the phone does not count for the next one
+const FOUND = 59; // what this version has found out about the phone does not count for the next one
 const pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
 const { view, paper } = canvases(wantsQuick() && !pairs);
 try {
@@ -1777,7 +1777,6 @@ async function measure(tell) {
     setPage.open('picture');
   }
   const without = new Set();
-  const { shadow } = lights.key;
   const line = ride.race?.line;
   line?.hold?.(true); // a race against computer riders waits as well
   trying = true;
@@ -1799,7 +1798,7 @@ async function measure(tell) {
         picture.k = k;
       },
       edges: (n = settings.edges) => { picture.edges = n; },
-      shadows: (on) => { shadow.autoUpdate = on; },
+      shadows: (on) => { ride.casting = on; },
       shiny: (on) => { ride.shiny = on; },
       show: (what, on) => (on ? without.delete(what) : without.add(what)),
       size: () => picture.own,
@@ -1807,7 +1806,7 @@ async function measure(tell) {
     if (found) keepTry(found, FOUND);
   } finally {
     trying = false;
-    shadow.autoUpdate = true;
+    ride.casting = true;
     picture.edges = settings.edges;
     if (ride.active) usePicture({ share: pace.share, lean: pace.lean, fast: pace.fast });
     else picture.share = studioShare();

@@ -9,6 +9,8 @@ const STEP = 0.93; // from one share of the pixels to the next, along an edge
 const NEAR = 1.3; // who asks for 120 gets what the phone can do down to 92
 const GRACE = 3; // seconds before 120 is given up: the first pictures of a ride cost the most
 const AGAIN = 20; // seconds of 60 before 120 is tried once more
+const WAITS = [3, 2, 1.4, 1]; // seconds of ease before each step up, as long as they all hold
+const PATIENT = 3; // half seconds in a row that are too slow, before 120 is given up
 const LEAST = { 120: 0.55, auto: 0.66 }; // of the sharpness there could be, before 120 is given up
 
 // The shares of the screen's own pixels to choose from, sharpest first.
@@ -48,7 +50,9 @@ export class Pace {
     this.grace = this.fast ? GRACE : 0;
     this.tries = this.fast ? 1 : 0; // that are left
     this.calm = 0;
-    this.hold = 3; // seconds of ease before trying a sharper step
+    this.hold = 0; // seconds of ease before trying a sharper step, once one did not last
+    this.climbs = 0; // steps up that did
+    this.late = 0; // times in a row that it was far too slow for 120
     this.ease = 0;
     this.stuck = 0;
     this.down = null;
@@ -86,6 +90,7 @@ export class Pace {
       this.stuck = this.grace;
       return;
     }
+    if (this.rate === 120 && this.tries && ++this.late < PATIENT) return; // a hiccup in a busy corner is no reason
     this.steady();
   }
 
@@ -141,12 +146,13 @@ export class Pace {
       this.ease = 0;
       // Came back late after a step up: wait longer before the next try.
       if (this.up && performance.now() - this.up < 8000) {
-        this.hold = Math.min(240, this.hold * 2.5);
+        this.hold = Math.min(240, (this.hold || 3) * 2.5);
         if (this.at === 0) this.top = 1; // reflections that come and go are worse than none
       }
-      this.up = 0;
+      this.up = this.climbs = 0;
       // 120 was asked for, and this is not far from it
       const near = this.rate === 120 && ms < aim * NEAR;
+      if (near) this.late = 0;
       // Some screens are held at 30 by a power saver, where fewer pixels gain
       // nothing: after two steps that made no difference, go back and stay.
       if (this.down && ms < 45 && ms > this.down.ms * 0.93) {
@@ -171,12 +177,14 @@ export class Pace {
       this.#go(to);
     } else {
       this.down = null;
+      this.late = 0;
       this.ease = ms < aim * EASY ? this.ease + this.since : 0;
       this.calm += this.since;
       this.since = 0;
       if (!this.fast && this.tries && this.calm > AGAIN && this.at < 2) return this.#again();
-      if (this.ease > this.hold && this.at > this.top) {
+      if (this.ease > (this.hold || WAITS[Math.min(this.climbs, WAITS.length - 1)]) && this.at > this.top) {
         this.ease = 0;
+        this.climbs++;
         this.up = performance.now();
         this.#go(this.at - 1);
       }

@@ -63,6 +63,54 @@ export function rank(renderer, meshes) {
 }
 export const byShader = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || (a.material.rank ?? 0) - (b.material.rank ?? 0) || a.material.id - b.material.id || a.z - b.z || a.id - b.id;
 
+// ---- three.js says again for every material what nearly all of them share: where
+// the sun's shadow is, and which pictures the sky and the air are. Those get
+// places of their own, and what has not changed since is not said again.
+const PLACES = { envMap: 15, directionalShadowMap: 14, airMap: 13, airLow: 12, airSeen: 11 };
+const PICTURES = new Set([0x8b5e, 0x8b60, 0x8b5f, 0x8b62, 0x8dc1, 0x8dc4, 0x8dca, 0x8dd2, 0x8dcf]); // kinds of samplers
+const EMPTY = new THREE.Texture();
+function sparing({ seq }) {
+  const places = seq.reduce((n, u) => n + (u.seq ? u.seq.length : PICTURES.has(u.type) ? u.size ?? 1 : 0), 0);
+  for (const u of seq) {
+    const { setValue } = u;
+    const place = PLACES[u.id];
+    if (u.id === 'directionalShadowMatrix' && u.size === 1) {
+      const last = new Float32Array(16).fill(NaN);
+      u.setValue = (gl, v, textures) => {
+        const { elements } = v[0];
+        let same = true;
+        for (let i = 0; i < 16 && same; i++) same = last[i] === Math.fround(elements[i]);
+        if (same) return;
+        last.set(elements);
+        setValue.call(u, gl, v, textures);
+      };
+    } else if (place && u.type === 0x8b5e && (u.size ?? 1) === 1 && places <= 10) {
+      let at = -1;
+      u.setValue = (gl, v, textures) => {
+        if (at !== place) gl.uniform1i(u.addr, (at = place));
+        textures.setTexture2D((Array.isArray(v) ? v[0] : v) || EMPTY, place);
+      };
+    }
+  }
+}
+let known = null; // the newest shader that has been seen to
+function spare({ info: { programs } }) {
+  if (programs.at(-1) === known) return;
+  known = programs.at(-1);
+  for (const p of programs) {
+    if (p.spared) continue;
+    p.spared = true;
+    const { getUniforms } = p;
+    let done = false;
+    p.getUniforms = () => {
+      const u = getUniforms.call(p);
+      if (!done) sparing(u);
+      done = true;
+      return u;
+    };
+  }
+}
+
 // ---- a rider's bones go over once for each picture, not once for every
 // shadow and mirror in it as well, and before any of it is drawn. In the middle
 // they are dear: a phone draws a picture in small tiles, and for a new texture it
@@ -86,6 +134,7 @@ export function once(skeleton) {
 export function feed(renderer, scene) {
   if (!drawing.live) return false;
   due = null; // of a picture that failed
+  spare(renderer);
   scene.updateMatrixWorld();
   const { properties, state } = renderer;
   const gl = renderer.getContext();
