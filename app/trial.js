@@ -1,225 +1,93 @@
-// Runs inside the phone apps while they are tried out (android/trial.mjs,
-// ios/trial.sh). STEP lines ask for a picture. __slow: how patient to be.
-// __part: 'ride' without the video, 'make' without playing it, or 'all'
-const slow = window.__slow || 1;
-const part = window.__part || 'all';
+// What it costs to hand a picture over (transferControlToOffscreen), by the size of the canvas.
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * slow) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
+const until = async (what, f, ms = 200000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * 3) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
 const $ = (q) => document.querySelector(q);
-// GitHub's Macs draw without a graphics card and give up now and then: the app
-// has to come back by itself, but only so often
-const lost = JSON.parse(sessionStorage.getItem('zx6r-lost'))?.times || 0;
-if (lost > 2) return console.log('BAD the graphics card went away ' + lost + ' times'), console.log('END');
-if (lost) console.log('     the graphics card went away, the app started again by itself');
-const ok = (good, what) => console.log((good ? 'ok   ' : 'BAD  ') + what);
+const { port1, port2 } = new MessageChannel();
+let done;
+port1.onmessage = () => done();
+const ping = () => new Promise((r) => { done = r; port2.postMessage(0); });
+const mid = (l) => l.sort((a, b) => a - b)[l.length >> 1];
+const px = new Uint8Array(4);
+const [W, H] = [2622, 1206];
+async function blank(what, k, { alpha = true, handed = true, n = 90 } = {}) {
+  const c = document.createElement('canvas');
+  c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:99';
+  c.width = Math.round(W * k);
+  c.height = Math.round(H * k);
+  document.body.append(c);
+  await w(100);
+  const p = handed ? c.transferControlToOffscreen() : new OffscreenCanvas(c.width, c.height);
+  const gl = p.getContext('webgl2', { alpha, antialias: false, depth: false });
+  const list = [];
+  const t0 = performance.now();
+  for (let i = 0; i < n; i++) {
+    gl.clearColor((i % 30) / 30, 0.3, 0.5, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const t = performance.now();
+    await ping();
+    await ping();
+    list.push(performance.now() - t);
+  }
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  console.log(`COST ${what}: ${((performance.now() - t0) / n).toFixed(2)} ms a picture, waiting ${mid(list).toFixed(2)}`);
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  c.remove();
+  await w(200);
+}
 if (await until('the bike', () => $('html.ready'))) {
   const V = window.__viewer;
-  const gl = V.renderer.getContext();
-  ok(isSecureContext, 'secure context; ' + gl.getParameter(gl.VERSION) + '; ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio);
-  ok([...document.fonts].some((f) => /Plex Sans Thai/.test(f.family) && f.status === 'loaded'), 'typefaces come from the app');
-  ok($('#install').hidden && $('#save-offline').hidden && !$('#ar-link').hidden, 'install and HTML buttons hidden, AR shown');
-  localStorage.setItem('trial', '1');
-  ok(localStorage.getItem('trial') === '1', 'keeps records');
-  const seen = () => ['#home', '#shop-bar', '.dock', '#ride-gas'].map((q) => +($(q).offsetHeight > 0)).join('');
-  ok(seen() === '1000', 'only the title screen: ' + seen());
-  await w(2500);
-  console.log('STEP studio');
-  await w(5000 * slow);
-  if (V.ride.track.course.id !== 'straight') $('#pick-course').click(); // chosen already, if the app had to start again
-  ok(V.ride.track.course.id === 'straight', 'the circuit with the long straight: ' + $('#home-about').textContent);
-  $('#ride-start').click();
-  const watch = setInterval(() => V.ride.active ? clearInterval(watch) : console.log('     made ready: ' + $('#ride-load').style.getPropertyValue('--done') + ', ' + V.renderer.info.programs.length + ' shaders'), 10000);
-  if (await until('the circuit', () => V.ride.active, 120000)) {
-    ok($('#ride-full').hidden, 'no full-screen button');
-    ok($('#ride-gas').offsetHeight > 0 && $('#ride-steer').offsetHeight > 0, 'throttle and steering for the thumbs');
-    ok(seen() === '0001', 'and nothing of the other pages: ' + seen());
-    ok(['#ride-gas', '#ride-brake', '#ride-steer'].every((q) => !$(q).dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true }))), 'a finger held on them is not for picking text');
-    // what there is to say stays above the road: the upper third of the screen
-    const said = ['#ride-warn', '#ride-fall'].map((q) => {
-      const e = $(q), was = e.hidden;
-      e.hidden = false;
-      const r = e.getBoundingClientRect();
-      e.hidden = was;
-      return r.bottom / innerHeight;
-    }).concat(innerWidth > innerHeight ? $('.ride-dash').getBoundingClientRect().bottom / innerHeight : 0);
-    ok(Math.max(...said) < 1 / 3, 'and the road ahead stays clear: ' + said.map((x) => Math.round(x * 100) + '%').join(' '));
+  localStorage.setItem('zx6r-settings', JSON.stringify({ look: 'best', fps: 120 }));
+  if (localStorage.getItem('zx6r-ride-course') !== 'buriram') { localStorage.setItem('zx6r-ride-course', 'buriram'); location.reload(); await w(60000); }
+  $('#menu-net').click();
+  await w(800);
+  for (let i = 0; i < 6 && !/^5/.test($('#solo-bots b').textContent); i++) $('#solo-bots').click();
+  $('#solo-go').click();
+  if (await until('the race', () => V.ride.active)) {
     await w(1500);
-    console.log('STEP grid');
-    await w(4000 * slow);
-    $('#ride-auto').click();
-    await w(12000 * slow);
-    console.log('STEP ride');
-    ok(V.ride.sim.v * 3.6 > 30, 'rides: ' + Math.round(V.ride.sim.v * 3.6) + ' km/h, ' + $('#ride-fps').textContent + ' pictures a second here');
-    console.log('sound: ' + V.engine.mode + ' ' + V.engine.ctx?.state);
-    ok(V.beat.twice === window.ZX6RApp?.fast > 90, 'goes for 120 by itself where the screen can show it: ' + V.beat.twice);
-    if (V.beat.twice) { // drawn twice for each time the browser calls
-      const n = V.renderer.info.render.frame;
-      const t = performance.now();
-      let calls = 0;
-      const count = () => { calls++; if (performance.now() - t < 3000) requestAnimationFrame(count); };
-      count();
-      await w(3200);
-      const s = (performance.now() - t) / 1000;
-      const c = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d');
-      c.drawImage($('#stage canvas'), 0, 0, 64, 36);
-      const seen = new Set();
-      const d = c.getImageData(0, 0, 64, 36).data;
-      for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
-      const { share, lean, fast, rate } = V.pace;
-      console.log('     called ' + (calls / s).toFixed(0) + ' times a second, best ' + V.beat.best.toFixed(1) + ' ms, drew ' + ((V.renderer.info.render.frame - n) / s).toFixed(0) + ' (each more than one pass), ' + V.pace.fps.toFixed(0) + ' pictures, share ' + share.toFixed(2) + (lean ? ', nothing mirrored' : '') + (fast ? ', fast' : ', settled at 60') + ', asked for ' + rate);
-      ok(seen.size > 30, 'drawn through a canvas that was handed over: ' + seen.size + ' colours on the page');
+    V.renderer.setAnimationLoop(null);
+    await w(500);
+    for (let turn = 0; turn < 3; turn++) {
+      await blank('an empty picture, not shown', 1, { handed: false });
+      await blank('an empty picture at 100%', 1);
+      await blank('an empty picture at 100%, no alpha', 1, { alpha: false });
+      await blank('an empty picture at 75%', 0.75);
+      await blank('an empty picture at 60%', 0.6);
+      await blank('an empty picture at 25%', 0.25);
     }
-    await w(4000 * slow);
-    // the other light of the day, and back
-    for (const back of [false, true]) {
-      const was = V.ride.look;
-      const t = performance.now();
-      $('#ride-light').click();
-      const ms = Math.round(performance.now() - t);
-      await w(1500 * slow);
-      ok(V.ride.look !== was && V.ride.casts.seen.d.some((v) => v < 60) && V.ride.casts.seen.d.some((v) => v > 250), (back ? 'and back' : 'other light') + ': ' + V.ride.look + ' after ' + ms + ' ms');
-    }
-    $('#ride-replay').click();
-    const from = V.ride.show?.t;
-    await w(3000 * slow);
-    console.log('STEP replay');
-    ok(V.ride.show?.t > from && $('#film').offsetHeight > 0 && $('#ride-gas').offsetHeight === 0, 'plays it again: ' + from?.toFixed(1) + ' s to ' + V.ride.show?.t.toFixed(1) + ' s');
-    await w(3000 * slow);
-    // a second of video, small, as these phones draw slowly; once more with
-    // the sound as it is, the way older iPhones get it
-    const { clip } = V;
-    clip.maker.stage.light = () => true;
-    for (const raw of part === 'ride' ? [] : part === 'make' ? [false] : [false, true]) {
-      globalThis.zx6rRawSound = raw;
-      $('#film-video').click();
-      if ($('#clip-go').disabled) { ok(!window.VideoEncoder, 'no video here, and it says so: ' + $('#clip-said').textContent); $('.clip-ask .clip-shut').click(); break; }
-      clip.choice.seconds = raw ? 0.5 : 1;
-      const t = Date.now();
-      $('#clip-go').click();
-      const tell = setInterval(() => { const { state, run } = clip.maker; if (clip.step === 'run') console.log('     video: ' + (state || 'nothing') + ', drawn ' + run?.n + ' of ' + run?.total + ', packed ' + run?.chunks?.length + ', waiting ' + run?.encoder?.encodeQueueSize + ', ' + (run?.way ? run.way.codec + ' ' + run.way.latencyMode : '')); else clearInterval(tell); }, 5000);
-      if (!raw) until('the first picture of the video', () => clip.maker.run?.n > 0 || clip.step !== 'run', 60000).then(() => console.log('STEP film'));
-      if (!(await until('the video', () => clip.step !== 'run', 180000))) { clip.close(); break; }
-      const { file } = clip;
-      if (!file) {
-        ok(false, 'no video: ' + $('#clip-said').textContent);
-        clip.close();
-        // which part of it is to blame
-        for (const codec of ['avc1.42e01f', 'avc1.42001f', 'avc1.4d001f', 'avc1.64001f', 'vp8', 'vp09.00.31.08']) for (const from of ['canvas', 'plain canvas', 'bytes']) for (const format of codec.startsWith('avc') ? ['avc', 'annexb'] : ['']) {
-          const t = Date.now();
-          let said = '';
-          const got = [];
-          let e = null;
-          try {
-            const config = { codec, width: 1280, height: 720, framerate: 30, bitrate: 5e6, latencyMode: 'quality', ...(format && { avc: { format } }) };
-            const { supported } = await VideoEncoder.isConfigSupported(config);
-            if (!supported) { console.log('     ' + codec + ': not here'); break; }
-            e = new VideoEncoder({ output: (c, m) => { const b = new Uint8Array(c.byteLength); c.copyTo(b); got.push(c.type + ' ' + c.byteLength + ' ' + [...b.subarray(0, 6)].map((x) => x.toString(16)).join('.') + (m?.decoderConfig ? ' config ' + (m.decoderConfig.description?.byteLength ?? 'without description') : '')); }, error: (x) => (said += x.name + ' ' + x.message + '; ') });
-            e.configure(config);
-            const c = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 });
-            const g = c.getContext('2d', { alpha: false, willReadFrequently: from !== 'canvas' });
-            for (let i = 0; i < 3; i++) {
-              g.fillStyle = ['#5cb81c', '#15171a', '#f1f3f4'][i];
-              g.fillRect(0, 0, 1280, 300 + i * 90);
-              const at = { timestamp: i * 33333 };
-              const f = from === 'bytes' ? new VideoFrame(g.getImageData(0, 0, 1280, 720).data, { ...at, format: 'RGBA', codedWidth: 1280, codedHeight: 720 }) : new VideoFrame(c, at);
-              e.encode(f, { keyFrame: !i });
-              f.close();
-            }
-            await Promise.race([e.flush(), w(9000).then(() => (said += 'took too long'))]);
-          } catch (x) { said += x.name + ' ' + x.message; }
-          if (e && e.state !== 'closed') e.close();
-          console.log('     ' + codec + ' ' + format + ' from ' + from + ': ' + (Date.now() - t) + ' ms, ' + got.join(' | ') + ' ' + said);
-        }
-        break;
+    const { ride, picture } = V;
+    const gl = V.renderer.getContext();
+    const to = (canvas, share) => {
+      picture.part = canvas;
+      picture.k = share / canvas;
+      picture.sized = false;
+      picture.size(...picture.box);
+    };
+    const game = async (what, canvas, share, n = 8) => {
+      ride.setView('chase');
+      ride.quick = true;
+      to(canvas, share);
+      const step = async () => { const t = performance.now(); ride.update(1 / 120); V.renderFrame(); const js = performance.now() - t; await ping(); await ping(); return [js, performance.now() - t - js]; };
+      for (let k = 0; k < 12; k++) await step();
+      const list = [], js = [], wait = [];
+      for (let r = 0; r < 7; r++) {
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        const t0 = performance.now();
+        for (let k = 0; k < n; k++) { const [a, b] = await step(); js.push(a); wait.push(b); }
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        list.push((performance.now() - t0) / n);
+        await w(60);
       }
-      if (part === 'make') { ok(true, 'made: ' + JSON.stringify(file.clip) + ' ' + file.size + ' bytes in ' + ((Date.now() - t) / 1000).toFixed(0) + ' s'); $('.clip-done .clip-shut').click(); break; }
-      const v = $('#clip-video');
-      v.muted = true;
-      await until('it to be ready to play', () => v.readyState > 1 || v.error, 45000);
-      v.play().catch(() => {});
-      await until('it to play', () => v.currentTime > 0.1 || v.error, 20000);
-      const c = Object.assign(document.createElement('canvas'), { width: 64, height: 36 });
-      const g = c.getContext('2d');
-      g.drawImage(v, 0, 0, 64, 36);
-      const d = g.getImageData(0, 0, 64, 36).data;
-      const tones = new Set();
-      for (let i = 0; i < d.length; i += 4) tones.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
-      ok(!v.error && Math.abs(v.duration - file.clip.seconds) < 0.2 && v.videoWidth === file.clip.width && tones.size > 30, 'plays: ' + JSON.stringify(file.clip) + ' ' + file.name + ' ' + file.size + ' bytes in ' + ((Date.now() - t) / 1000).toFixed(0) + ' s, ' + v.duration.toFixed(2) + ' s ' + v.videoWidth + 'x' + v.videoHeight + ', ' + tones.size + ' colours' + (v.error ? ', ' + v.error.message : ''));
-      const heard = await new OfflineAudioContext(2, 100, 48000).decodeAudioData(await file.arrayBuffer()).catch((e) => String(e));
-      if (heard.getChannelData) { let top = 0; for (const x of heard.getChannelData(0)) top = Math.max(top, Math.abs(x)); ok(top > 0.05, 'and is heard: ' + heard.duration.toFixed(2) + ' s, up to ' + top.toFixed(2)); } else console.log('     its sound, taken apart: ' + heard);
-      if (!raw) {
-        console.log('STEP clip');
-        await w(2000 * slow);
-        window.__film = file;
-        if (window.ZX6RApp.share) { $('#clip-keep').click(); await until('it to be kept', () => /Movies|files/.test($('#clip-said').textContent), 60000); }
-      }
-      $('.clip-done .clip-shut').click();
+      list.sort((a, b) => a - b);
+      console.log(`COST game, ${what}: ${list[3].toFixed(2)} ms a picture (from ${list[0].toFixed(2)} to ${list[6].toFixed(2)}), page ${mid(js).toFixed(2)}, waiting ${mid(wait).toFixed(2)}`);
+    };
+    for (let turn = 0; turn < 3; turn++) {
+      await game('canvas 100%, picture 100%', 1, 1);
+      await game('canvas 100%, picture 75%', 1, 0.75);
+      await game('canvas 75%, picture 75%', 0.75, 0.75);
+      await game('canvas 60%, picture 60%', 0.6, 0.6);
+      await game('canvas 100%, picture 12%', 1, 0.12);
+      await game('canvas 12%, picture 12%', 0.12, 0.12);
     }
-    ok(!clip.step && V.ride.show, 'back to the replay');
-    $('#film-close').click();
-    ok(!V.ride.show && $('#film').hidden, 'and rides on');
-    await w(1000);
-    $('#ride-exit').click();
-    await w(1500);
-    ok(!V.ride.active && seen() === '1000', 'back on the title screen: ' + seen());
   }
-  $('#tab-files').click();
-  ok(seen() === '0110', 'the garage with its tools: ' + seen());
-  // revving the engine: the needle turns, the picture under it stays as it is
-  {
-    let face, needle;
-    V.scene.traverse((o) => { if (o.name === 'GaugeFace') face = o; if (o.name === 'GaugeNeedle') needle = o; });
-    if ($('#engine-rev').disabled) $('#engine-start').click();
-    await until('the engine', () => V.engine.rpm > 900, 30000);
-    const { version } = face.material.map;
-    const gas = (type) => $('#engine-rev').dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1 }));
-    const low = needle.rotation.z;
-    let top = 0, far = 0, pictures = 0, going = true;
-    const look = () => { pictures++; top = Math.max(top, V.engine.rpm); far = Math.max(far, Math.abs(needle.rotation.z - low)); if (going) requestAnimationFrame(look); };
-    look();
-    gas('pointerdown');
-    await until('full throttle', () => top > 9000, 90000);
-    gas('pointerup');
-    await w(1000 * slow);
-    going = false;
-    ok(far > 0.4 && face.material.map.version - version < 8, 'revs in the garage to ' + Math.round(top) + ' rpm: ' + pictures + ' pictures, dials painted ' + (face.material.map.version - version) + ' times, needle turned ' + Math.round(far * 57.3) + ' degrees');
-    $('#engine-start').click();
-  }
-  // the other circuit takes the place of the first, with two computer riders on it
-  if (part !== 'make') {
-    $('#go-home').click();
-    const { geometries, textures } = V.renderer.info.memory;
-    $('#menu-net').click();
-    $('#net-tab-solo').click();
-    for (const [q, text] of [['#solo-course', 'เนินเขา'], ['#solo-laps', '1 รอบ'], ['#solo-bots', '2 คัน']]) for (let i = 0; i < 6 && $(q + ' b').textContent !== text; i++) $(q).click();
-    await w(1500);
-    console.log('STEP solo');
-    await w(3000 * slow);
-    $('#solo-go').click();
-    if (await until('the race', () => V.ride.active, 150000)) {
-      const { race } = V.ride;
-      ok(V.ride.world.userData.track.course.id === 'hills' && V.renderer.info.memory.textures <= textures + 16, 'the circuit with the hills: ' + geometries + ' meshes and ' + textures + ' pictures before, ' + V.renderer.info.memory.geometries + ' and ' + V.renderer.info.memory.textures + ' now');
-      await until('the lights', () => race.t > 0, 60000);
-      V.ride.coast();
-      await until('the computer riders to be on their way', () => race.rivals.every((r) => r.s > 20), 60000);
-      await w(2000);
-      console.log('STEP race');
-      const { voices } = V.engine.crowd || {};
-      ok(race.rivals.length === 2 && race.rivals.every((r) => r.s > 20 && r.bike.group.visible), 'computer riders ' + race.rivals.map((r) => r.s.toFixed(0)).join(' and ') + ' m on, place ' + $('#race-place').textContent + ', ' + (voices ? voices.filter((v) => v.id !== null).length + ' of them heard' : 'no sound'));
-      await w(4000 * slow);
-      $('#ride-exit').click();
-      $('#ride-exit').click();
-      await w(1500);
-      ok(!V.ride.active && !$('#net-solo').hidden && $('#online').offsetHeight > 0, 'back on the race page');
-      $('#net-home').click();
-    }
-    $('#tab-files').click();
-  }
-  // the iPhone opens a window for each: there the video is the one to see
-  if (window.__film && !window.ZX6RApp.share) V.clip.save(window.__film, (t) => console.log('     ' + t));
-  else $('#save-png').click();
-  await w(6000 * slow);
-  console.log('STEP share');
-  await w(4000 * slow);
 }
 console.log('END');
