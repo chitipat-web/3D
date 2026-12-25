@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { grounded, outdoors } from './ride-air.js';
 import { ROAD_TILE, grit } from './ride-textures.js';
-import { shell } from './ride-lean.js';
+import { inParts, shell } from './ride-lean.js';
 
 // Strip along the track. rows: across it, [offset, height above the ground, u,
 // colour], or a function of the sample index that gives them. Colour, if any,
@@ -131,7 +131,7 @@ export const layered = (m, near = 3.7, far = 0.083) => edit(m, 'layered' + near 
     diffuseColor.rgb *= mix( mean, c0.rgb, exp( - away * 0.007 ) ) * mix( vec3( 1.0 ), c1 / mean, 0.25 + 0.6 * close ) * mix( vec3( 1.0 ), c2 / mean, 0.75 );`);
 });
 // Grass lets light through: seen against the sun it glows.
-export const glowing = (m, k = 0.5) => edit(m, 'glowing' + k, (h) => {
+export const glowing = (m, k = 0.2) => edit(m, 'glowing' + k, (h) => {
   h.fragmentShader = h.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
     {
       vec3 ray = normalize( ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz );
@@ -153,17 +153,17 @@ export const stony = (m, tile, k = 0.55) => edit(m, 'stony' + tile + k, (h) => {
 });
 let stones = null;
 
-// Cuts what runs right round the circuit into nine squares, so that what is
-// behind the camera need not be drawn. The small things named in `far` also go
-// out of sight beyond that many metres. area: x and z of two corners of the
+// Cuts what runs right round the circuit into squares, so that what is behind
+// the camera need not be drawn: small ones where that takes no more commands.
+// The small things named in `far` also go out of sight beyond that many metres. area: x and z of two corners of the
 // circuit. Returns a function to call with the place of the camera.
-export function cut(world, { area: [x0, z0, x1, z1], cells: [nx, nz] = [3, 3], far = {}, least = 16000 }) {
+export function cut(world, { area: [x0, z0, x1, z1], cells: [nx, nz] = [3, 3], far = {}, least = 5000 }) {
   const cells = [];
   const c = new THREE.Vector3();
   const v = new THREE.Vector3();
   const m = new THREE.Matrix4();
   const part = (k, n) => Math.min(n - 1, Math.max(0, Math.floor(k * n)));
-  const cell = (x, z) => part((x - x0) / (x1 - x0), nx) * nz + part((z - z0) / (z1 - z0), nz);
+  const cell = (x, z, k = 1) => part((x - x0) / (x1 - x0), nx * k) * nz * k + part((z - z0) / (z1 - z0), nz * k);
   const sort = (n, where) => {
     const map = new Map();
     for (let i = 0; i < n; i++) {
@@ -171,7 +171,7 @@ export function cut(world, { area: [x0, z0, x1, z1], cells: [nx, nz] = [3, 3], f
       if (!map.has(k)) map.set(k, []);
       map.get(k).push(i);
     }
-    return [...map.values()];
+    return [...map].sort(([a], [b]) => a - b).map(([, list]) => list);
   };
   const swap = (o, list) => {
     for (const q of list) {
@@ -211,20 +211,20 @@ export function cut(world, { area: [x0, z0, x1, z1], cells: [nx, nz] = [3, 3], f
       const parts = sort(array.length / 3, (i) => {
         c.set(0, 0, 0);
         for (let k = 0; k < 3; k++) c.add(v.fromBufferAttribute(p, array[i * 3 + k]));
-        return cell(c.x / 3, c.z / 3);
+        return cell(c.x / 3, c.z / 3, 3);
       });
-      swap(o, parts.map((ids) => {
-        const part = new THREE.BufferGeometry();
-        for (const [k, a] of Object.entries(g.attributes)) part.setAttribute(k, a);
-        const index = new array.constructor(ids.length * 3);
-        ids.forEach((i, j) => { for (let k = 0; k < 3; k++) index[j * 3 + k] = array[i * 3 + k]; });
-        part.setIndex(new THREE.BufferAttribute(index, 1));
+      const index = new array.constructor(array.length);
+      let at = 0;
+      inParts(o, parts.map((ids) => {
+        const start = at;
         const box = new THREE.Box3();
-        for (const i of index) box.expandByPoint(v.fromBufferAttribute(p, i));
-        part.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-        part.boundingBox = box;
-        return new THREE.Mesh(part, o.material);
+        for (const i of ids) for (let k = 0; k < 3; k++) {
+          index[at++] = array[i * 3 + k];
+          box.expandByPoint(v.fromBufferAttribute(p, array[i * 3 + k]));
+        }
+        return { ball: box.getBoundingSphere(new THREE.Sphere()), start, count: at - start };
       }));
+      g.setIndex(new THREE.BufferAttribute(index, 1));
     }
   }
   return (at) => {

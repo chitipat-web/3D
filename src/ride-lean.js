@@ -16,6 +16,47 @@ export function shell(g) {
   return s;
 }
 
+// ---- what runs right round the circuit stays one thing with one list of corners,
+// sorted by where they are: only the stretches that the camera sees are drawn,
+// all of them with one command. parts: { ball, start, count }, one after the other
+const sight = new THREE.Frustum();
+const seen = new THREE.Matrix4();
+let due = null; // stretches for the next draw
+export function inParts(o, parts) {
+  const size = o.geometry.index.array.BYTES_PER_ELEMENT;
+  const starts = new Int32Array(parts.length);
+  const counts = new Int32Array(parts.length);
+  o.onBeforeRender = (renderer, scene, camera, g) => {
+    due = null;
+    sight.setFromProjectionMatrix(seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), renderer.coordinateSystem);
+    let n = 0;
+    let end = -1;
+    for (const { ball, start, count } of parts) {
+      if (!sight.intersectsSphere(ball)) continue;
+      if (start === end) counts[n - 1] += count;
+      else {
+        starts[n] = start * size;
+        counts[n++] = count;
+      }
+      end = start + count;
+    }
+    const gl = renderer.getContext();
+    g.setDrawRange(starts[0] / size, n && counts[0]);
+    if (n < 2) return;
+    if (!gl.inParts) {
+      const { drawElements } = gl;
+      gl.inParts = true;
+      gl.drawElements = (mode, count, type, at) => {
+        if (!due) drawElements.call(gl, mode, count, type, at);
+        else if (due.many) due.many.multiDrawElementsWEBGL(mode, due.counts, 0, type, due.starts, 0, due.n);
+        else for (let i = 0; i < due.n; i++) drawElements.call(gl, mode, due.counts[i], type, due.starts[i]);
+      };
+    }
+    due = { many: renderer.extensions.get('WEBGL_multi_draw'), starts, counts, n };
+  };
+  o.onAfterRender = () => { due = null; };
+}
+
 // ---- what is solid in the order of the shaders, not of the materials
 export function rank(renderer, meshes) {
   for (const o of meshes) for (const m of [o.material ?? []].flat()) m.rank = renderer.properties.get(m).currentProgram?.id ?? 0;
@@ -44,11 +85,30 @@ export function once(skeleton) {
 // Before a picture of the ride: true if the places of all things are known now.
 export function feed(renderer, scene) {
   if (!drawing.live) return false;
+  due = null; // of a picture that failed
   scene.updateMatrixWorld();
+  const { properties, state } = renderer;
+  const gl = renderer.getContext();
+  let ready = false;
   for (const [skeleton, fresh] of drawn) {
-    if (!skeleton.boneTexture) continue;
+    const t = skeleton.boneTexture;
+    if (!t) continue;
     fresh();
-    renderer.initTexture(skeleton.boneTexture);
+    const [mine, source] = [properties.get(t), properties.get(t.source)];
+    if (!mine.__webglTexture || source.__version === undefined) renderer.initTexture(t);
+    else if (mine.__version !== t.version) {
+      // only the numbers: three.js would say all over again what kind of picture it is
+      if (!ready) {
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        ready = true;
+      }
+      state.bindTexture(gl.TEXTURE_2D, mine.__webglTexture);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, t.image.width, t.image.height, gl.RGBA, gl.FLOAT, t.image.data);
+      mine.__version = t.version;
+      source.__version = t.source.version;
+    }
   }
   drawn.clear();
   return true;

@@ -35,6 +35,7 @@ import { PICTURE, startAgain } from './lost.js';
 import { dropDepth } from './scrap.js';
 import { byShader, drawing, feed, rank } from './ride-lean.js';
 import { SettingsPage } from './settings-page.js';
+import { keepTry, lastTry, tryPhone } from './try-phone.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -810,6 +811,7 @@ const FIGURES = [
 ];
 let stockFigures = null;
 let home = null; // the title screen, set up with ride mode
+let start = null; // into a ride, set up with it
 function showFigures() {
   if (!ride) return; // the track is not laid out yet
   stockFigures ??= bench(tune([], kind.id), ride.track);
@@ -1661,7 +1663,7 @@ const WARM = 29; // a layer for what is being made ready
   home.show();
   let starting = false;
   // race: against friends, or null
-  const start = (race = null) => {
+  start = (race = null) => {
     if (ride.active || ride.loading || starting) return null;
     starting = true;
     // the engine first: browsers allow sound only straight from the click
@@ -1715,7 +1717,7 @@ async function askSaver() {
 const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp, hold: settings.hold });
 // how sharp the last ride could be: the next one begins there. Not what an older
 // version of the game found out, which had more to draw.
-const FOUND = 55;
+const FOUND = 56;
 function savedPicture() {
   try {
     const s = JSON.parse(localStorage.getItem(PICTURE));
@@ -1727,6 +1729,58 @@ function savePicture() {
   try {
     localStorage.setItem(PICTURE, JSON.stringify({ share: +pace.share.toFixed(3), by: FOUND }));
   } catch {}
+}
+// What this very phone can do, measured on the circuit (try-phone.js). The ride
+// does not go on meanwhile.
+let trying = false;
+async function measure(tell) {
+  if (!ride.active) {
+    setPage.close();
+    await start();
+    if (!ride.active) return;
+    setPage.open('picture');
+  }
+  const without = new Set();
+  const { shadow } = lights.key;
+  const line = ride.race?.line;
+  line?.hold?.(true); // a race against computer riders waits as well
+  trying = true;
+  try {
+    const found = await tryPhone({
+      gl: renderer.getContext(),
+      over: () => !ride.active || !setPage.on || document.hidden || renderer.getContext().isContextLost(),
+      draw() {
+        ride.update(0);
+        const gone = [...without].flatMap((what) => (what === 'mine' ? [ride.rig] : what === 'world' ? [ride.world] : ride.race?.rivals.map((r) => r.bike.group) ?? [])).filter((o) => o.visible);
+        for (const o of gone) o.visible = false;
+        renderFrame();
+        for (const o of gone) o.visible = true;
+      },
+      share: (k) => { picture.share = k; },
+      edges: (n = settings.edges) => { picture.edges = n; },
+      shadows: (on) => { shadow.autoUpdate = on; },
+      shiny: (on) => { ride.shiny = on; },
+      show: (what, on) => (on ? without.delete(what) : without.add(what)),
+      size: () => picture.own,
+    }, tell);
+    if (found) keepTry(found, FOUND);
+  } finally {
+    trying = false;
+    shadow.autoUpdate = true;
+    picture.edges = settings.edges;
+    if (ride.active) usePicture({ share: pace.share, lean: pace.lean, fast: pace.fast });
+    else picture.share = studioShare();
+    line?.hold?.(document.hidden);
+    clock.getDelta();
+  }
+}
+function chooseFor(fps, share) {
+  const top = steps()[0];
+  set({ fps, hold: true, ...(share > top + 0.01 ? { sharp: 'auto' } : {}) });
+  try {
+    localStorage.setItem(PICTURE, JSON.stringify({ share: +share.toFixed(3), by: FOUND }));
+  } catch {}
+  if (ride.active) pace.load(steps(), { share, rate: rate() });
 }
 function usePicture({ share, lean, fast }) {
   picture.share = share;
@@ -1893,6 +1947,7 @@ function frame(t) {
     engine.update(dt);
     return;
   }
+  if (trying) return;
   if (clip.filming) {
     clip.maker.step();
     clip.tell();
@@ -1999,6 +2054,14 @@ const setPage = new SettingsPage({
   riding: () => ride.active,
   quickScreen,
   tired: () => tired,
+  trial: {
+    by: FOUND,
+    can: () => !ride.race?.friends && !ride.show && !ride.loading,
+    last: () => lastTry(FOUND),
+    rates: () => (quickScreen || beat.native ? [120, 60] : [60]),
+    run: measure,
+    choose: chooseFor,
+  },
   game: ride.options(),
   opened(on) {
     root.classList.toggle('settings-open', on);

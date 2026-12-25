@@ -22,6 +22,7 @@ const OWN = {
   look: 'auto', // one of LOOKS, or 'own' for a mix of one's own
   fps: 'auto', // 30, 60, 120, or 'auto'
   crisp: 0.5,
+  rush: true, // the ground close by drawn out by the speed
   scene: 'real', // the circuit from scans and photographs, or 'drawn' as it was before them
   // controls on the screen
   steer: 'pad', // 'pad': slide a finger, 'keys': two buttons

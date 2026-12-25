@@ -793,6 +793,16 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .set-looks b { display: block; font: 700 15.5px/1.35 var(--font-body); }
 .set-looks small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: #aab2b8; }
 #settings .set-looks button[aria-pressed="true"] { border-color: #7cd335; background: rgba(124, 211, 53, 0.16); }
+.set-trial { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0 4px; padding: 11px 13px; border-radius: 13px; background: rgba(124, 211, 53, 0.1); }
+.set-trial > span { flex: 1 1 55%; min-width: 0; }
+.set-trial b { display: block; font: 600 14.5px/1.4 var(--font-body); }
+.set-trial small { display: block; font-size: 12.5px; line-height: 1.45; color: #aab2b8; }
+.set-trial p { flex: 1 0 100%; margin: 0; font: 400 11px/1.5 var(--font-mono); color: #aab2b8; -webkit-user-select: text; user-select: text; }
+#settings #set-try { padding: 0 16px; background: #7cd335; color: #0e1a05; font-weight: 600; font-variant-numeric: tabular-nums; }
+#settings .set-trial button:disabled { opacity: 0.5; }
+.set-offers { flex: 1 0 100%; display: flex; gap: 8px; }
+#settings .set-offers button { flex: 1; display: block; padding: 9px 12px; background: rgba(255, 255, 255, 0.08); }
+#settings .set-offers button[aria-pressed="true"] { border-color: #7cd335; }
 .set-line { display: flex; align-items: center; gap: 10px 16px; min-height: 58px; padding: 8px 0; box-sizing: border-box; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
 .set-line > span:first-child { flex: 1 1 0; min-width: 0; }
 .set-line b { display: block; font: 600 14.5px/1.4 var(--font-body); }

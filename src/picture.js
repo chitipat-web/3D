@@ -16,9 +16,11 @@ const store = (w, h, more = {}) => {
   return t;
 };
 
-// Laid over the canvas: the four nearest rows and columns make a pixel, so that
-// it stays crisp when there are fewer of them than on the screen; then what
-// differs from its neighbours is lifted, never beyond them.
+// Laid over the canvas. With as many pixels as the screen, each is taken as it
+// is. With fewer, twelve around it make a pixel: which way an edge runs there is
+// looked up first, and along the edge more is taken than across it, so that lines
+// stay clean and crisp (after EASU in AMD's FidelityFX Super Resolution 1, MIT licence).
+// Then what differs from its neighbours is lifted, never beyond them.
 const SHOW = `
 uniform sampler2D map;
 uniform sampler2D glow;
@@ -27,30 +29,74 @@ uniform vec2 part;
 uniform vec2 last;
 uniform float crisp;
 uniform float shine;
+uniform bool same;
 varying vec2 vUv;
-vec3 at( vec2 p ) { return textureLod( map, clamp( p, 0.5 * px, last ), 0.0 ).rgb; }
+ivec2 at0, end;
+vec3 at( int x, int y ) { return texelFetch( map, clamp( at0 + ivec2( x, y ), ivec2( 0 ), end ), 0 ).rgb; }
+float grey( vec3 c ) { return c.g + 0.5 * ( c.r + c.b ); }
+// which way an edge runs at one of the four middle pixels, and how plain it is
+void look( inout vec3 edge, float w, float up, float le, float mid, float ri, float lo ) {
+  vec2 d = vec2( ri - le, lo - up );
+  vec2 most = max( max( abs( vec2( ri, lo ) - mid ), abs( mid - vec2( le, up ) ) ), 1e-4 );
+  vec2 l = min( abs( d ) / most, 1.0 );
+  edge += vec3( d, dot( l, l ) ) * w;
+}
+void take( inout vec4 sum, vec2 off, vec2 way, vec2 len, float lob, vec3 c ) {
+  vec2 v = vec2( dot( off, way ), dot( off, vec2( -way.y, way.x ) ) ) * len;
+  float d = min( dot( v, v ), 1.0 / lob );
+  float b = 0.4 * d - 1.0, a = lob * d - 1.0;
+  sum += vec4( c, 1.0 ) * ( 1.5625 * b * b - 0.5625 ) * a * a;
+}
 void main() {
-  vec2 uv = vUv * part;
-  vec2 pos = uv / px;
-  vec2 mid = floor( pos - 0.5 ) + 0.5;
-  vec2 f = pos - mid;
-  vec2 w0 = f * ( -0.5 + f * ( 1.0 - 0.5 * f ) );
-  vec2 w1 = 1.0 + f * f * ( -2.5 + 1.5 * f );
-  vec2 w2 = f * ( 0.5 + f * ( 2.0 - 1.5 * f ) );
-  vec2 w3 = f * f * ( -0.5 + 0.5 * f );
-  vec2 w12 = w1 + w2;
-  vec2 p0 = ( mid - 1.0 ) * px;
-  vec2 p12 = ( mid + w2 / w12 ) * px;
-  vec2 p3 = ( mid + 2.0 ) * px;
-  float a = w12.x * w0.y, b = w0.x * w12.y, c = w12.x * w12.y, d = w3.x * w12.y, e = w12.x * w3.y;
-  vec3 col = ( at( vec2( p12.x, p0.y ) ) * a + at( vec2( p0.x, p12.y ) ) * b + at( p12 ) * c + at( vec2( p3.x, p12.y ) ) * d + at( vec2( p12.x, p3.y ) ) * e ) / ( a + b + c + d + e );
-  vec3 n = at( uv + vec2( 0.0, px.y ) ), s = at( uv - vec2( 0.0, px.y ) ), w = at( uv - vec2( px.x, 0.0 ) ), o = at( uv + vec2( px.x, 0.0 ) );
-  vec3 low = min( col, min( min( n, s ), min( w, o ) ) );
-  vec3 high = max( col, max( max( n, s ), max( w, o ) ) );
+  end = ivec2( last / px );
+  vec2 pos = vUv * part / px - 0.5;
+  vec3 col, low, high, near;
+  if ( same ) {
+    at0 = ivec2( pos + 0.5 );
+    col = at( 0, 0 );
+    vec3 n = at( 0, 1 ), s = at( 0, -1 ), w = at( -1, 0 ), o = at( 1, 0 );
+    low = min( col, min( min( n, s ), min( w, o ) ) );
+    high = max( col, max( max( n, s ), max( w, o ) ) );
+    near = n + s + w + o;
+  } else {
+    vec2 f0 = floor( pos );
+    vec2 p = pos - f0;
+    at0 = ivec2( f0 );
+    vec3 b = at( 0, -1 ), c = at( 1, -1 ), e = at( -1, 0 ), f = at( 0, 0 ), g = at( 1, 0 ), h = at( 2, 0 );
+    vec3 i = at( -1, 1 ), j = at( 0, 1 ), k = at( 1, 1 ), l = at( 2, 1 ), n = at( 0, 2 ), m = at( 1, 2 );
+    float F = grey( f ), G = grey( g ), J = grey( j ), K = grey( k );
+    vec3 edge = vec3( 0.0 );
+    look( edge, ( 1.0 - p.x ) * ( 1.0 - p.y ), grey( b ), grey( e ), F, G, J );
+    look( edge, p.x * ( 1.0 - p.y ), grey( c ), F, G, grey( h ), K );
+    look( edge, ( 1.0 - p.x ) * p.y, F, grey( i ), J, K, grey( n ) );
+    look( edge, p.x * p.y, G, J, K, grey( l ), grey( m ) );
+    float d2 = dot( edge.xy, edge.xy );
+    vec2 way = d2 < 3e-5 ? vec2( 1.0, 0.0 ) : edge.xy / sqrt( d2 );
+    float plain = 0.25 * edge.z * edge.z;
+    vec2 len = vec2( 1.0 + ( 1.0 / max( abs( way.x ), abs( way.y ) ) - 1.0 ) * plain, 1.0 - 0.5 * plain );
+    float lob = 0.5 - 0.29 * plain;
+    vec4 sum = vec4( 0.0 );
+    take( sum, vec2( 0.0, -1.0 ) - p, way, len, lob, b );
+    take( sum, vec2( 1.0, -1.0 ) - p, way, len, lob, c );
+    take( sum, vec2( -1.0, 0.0 ) - p, way, len, lob, e );
+    take( sum, -p, way, len, lob, f );
+    take( sum, vec2( 1.0, 0.0 ) - p, way, len, lob, g );
+    take( sum, vec2( 2.0, 0.0 ) - p, way, len, lob, h );
+    take( sum, vec2( -1.0, 1.0 ) - p, way, len, lob, i );
+    take( sum, vec2( 0.0, 1.0 ) - p, way, len, lob, j );
+    take( sum, vec2( 1.0, 1.0 ) - p, way, len, lob, k );
+    take( sum, vec2( 2.0, 1.0 ) - p, way, len, lob, l );
+    take( sum, vec2( 0.0, 2.0 ) - p, way, len, lob, n );
+    take( sum, vec2( 1.0, 2.0 ) - p, way, len, lob, m );
+    low = min( min( f, g ), min( j, k ) );
+    high = max( max( f, g ), max( j, k ) );
+    col = clamp( sum.rgb / sum.a, low, high );
+    near = mix( b, n, p.y ) + mix( c, m, p.y ) + mix( e, h, p.x ) + mix( i, l, p.x );
+  }
   // less where it is close to black or white already, so that nothing rings
   vec3 room = sqrt( clamp( min( low, 1.0 - high ) / max( high, 0.004 ), 0.0, 1.0 ) );
   vec3 k = -room * crisp * 0.2;
-  col = clamp( ( ( n + s + w + o ) * k + col ) / ( 1.0 + 4.0 * k ), low, high );
+  col = clamp( ( near * k + col ) / ( 1.0 + 4.0 * k ), low, high );
   if ( shine > 0.0 ) col += textureLod( glow, vUv, 0.0 ).rgb * shine * ( 1.0 - 0.6 * col );
   gl_FragColor = vec4( col, 1.0 );
 }`;
@@ -97,7 +143,7 @@ export class Picture {
     this.glow = false;
     this.own = [4, 4]; // the canvas, in pixels
     const at = { px: { value: new THREE.Vector2() }, part: { value: new THREE.Vector2(1, 1) }, last: { value: new THREE.Vector2(1, 1) } };
-    this.last = pass(SHOW, { map: { value: null }, glow: { value: null }, crisp: { value: 0 }, shine: { value: 0 }, ...at });
+    this.last = pass(SHOW, { map: { value: null }, glow: { value: null }, crisp: { value: 0 }, shine: { value: 0 }, same: { value: true }, ...at });
     this.bright = pass(BRIGHT, { map: { value: null }, ...at });
     this.down = pass(DOWN, { map: { value: null }, px: { value: new THREE.Vector2() } });
     this.up = pass(UP, { map: { value: null }, px: { value: new THREE.Vector2() }, much: { value: 1 } }, { blending: THREE.AdditiveBlending, transparent: true });
@@ -217,6 +263,7 @@ export class Picture {
     const u = last.material.uniforms;
     u.map.value = texture;
     u.crisp.value = this.crisp;
+    u.same.value = w === this.own[0] && h === this.own[1];
     u.shine.value = 0;
     if (this.glow) {
       u.glow.value = this.#halo(texture);

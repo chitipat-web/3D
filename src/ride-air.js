@@ -84,6 +84,7 @@ export const air = {
   airWet: { value: 0 }, // rain on the ground
   airLie: { value: new THREE.Vector3(0, 0, 0.1) }, // mist on the ground: how thick, from what height, and 1 / how high it reaches
   airOver: { value: new THREE.Vector3() }, // clouds before the sun: how far they have come, and how much light they take
+  airGo: { value: new THREE.Vector3(1, 0, 0) }, // which way over the ground the camera goes, x and z, and how far while a picture is taken
   airTime: { value: 0 }, // seconds, for the rings that drops make in it
   airSeen: { value: null }, // what stands round the road, as the road mirrors it (ride-mirror.js)
   airLook: { value: new THREE.Matrix4() }, // from a place before the camera to its place there
@@ -133,6 +134,30 @@ export function drift(dt) {
   o.x += 11 * dt;
   o.y += 4.5 * dt;
 }
+
+// A camera at speed does not catch single stones: what goes by close to it is
+// drawn out into streaks. at: where it is now.
+const OPEN = 1 / 90; // seconds a picture takes
+const was = new THREE.Vector3();
+let gone = 0;
+export function rush(at, dt, much = 1) {
+  if (!(dt > 0)) return;
+  const [x, z] = [at.x - was.x, at.z - was.z];
+  was.copy(at);
+  const v = hypot(x, z) / dt;
+  if (v > 140) return; // another camera
+  gone += (v - gone) * min(1, dt * 12);
+  const go = air.airGo.value;
+  if (v > 1) go.set(x / (v * dt), z / (v * dt), 0);
+  go.z = max(0, gone - 6) * OPEN * much;
+}
+// how much of a grain so wide (metres) goes that way, 0 to 1
+export const SMEAR = `
+uniform vec3 airGo;
+float smearAt( vec2 p, float grain ) {
+  float wide = abs( dot( dFdx( p ), airGo.xy ) ) + abs( dot( dFdy( p ), airGo.xy ) );
+  return airGo.z / ( airGo.z + 4.0 * max( wide, grain ) + 0.05 );
+}`;
 
 // For anything made of a MeshStandardMaterial out there: haze instead of fog,
 // and the lamp at its full strength also while it is dimmed for the bike.

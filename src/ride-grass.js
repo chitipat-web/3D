@@ -43,11 +43,21 @@ export function fineEdges(m, [w, h]) {
   });
 }
 
+// Wet blades are darker, as the ground under them is, and little light gets down
+// to their feet. foot: where that is in the picture, 0 to 1 from the tips down.
+export const wetted = (m, foot = '0.0') => edit(m, `wetted ${foot}`, (s) => {
+  s.uniforms.airWet = air.airWet;
+  if (!s.fragmentShader.includes('uniform float airWet')) s.fragmentShader = `uniform float airWet;\n${s.fragmentShader}`;
+  s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      diffuseColor.rgb *= ( 1.0 - 0.42 * airWet ) * ( 1.0 - 0.45 * ${foot} );`);
+});
+
 // m: a material as other cards have it. Returns it with the pictures, one of
 // them for every instance ('cell'), swaying a little.
 export function dressed(m) {
   m.map = made.sheet;
   fineEdges(m, [1024, 1024]);
+  wetted(m);
   return edit(m, 'grassCells', (s) => {
     s.uniforms.airTime = air.airTime;
     if (!s.vertexShader.includes('uniform float airTime')) s.vertexShader = `uniform float airTime;\n${s.vertexShader}`;

@@ -1,6 +1,7 @@
 // The settings, over the title page or beside the ride, where each choice shows
 // at once: picture, controls, sound and game.
 import { settings, set, reset, onSet, LOOKS } from './settings.js';
+import { figures } from './try-phone.js';
 
 const $ = (sel) => document.querySelector(sel);
 const el = (tag, more = {}, ...kids) => {
@@ -23,6 +24,7 @@ const PAGES = [
       { key: 'detail', name: 'รายละเอียดสนาม', note: (w) => (w.riding() ? 'เห็นผลเมื่อเข้าสนามครั้งหน้า' : 'ผิวถนน เงาไม้ ต้นไม้ และหญ้า'), of: [[0, 'น้อย'], [1, 'กลาง'], [2, 'สูงสุด']] },
       { key: 'shadow', name: 'ความคมของเงารถ', of: [[0, 'น้อย'], [1, 'กลาง'], [2, 'สูงสุด']] },
       { key: 'glow', name: 'แสงฟุ้งรอบไฟและแดด' },
+      { key: 'rush', name: 'พื้นเบลอตามความเร็ว', note: () => (settings.rush ? 'ถนนใกล้ตัวลู่เป็นเส้นเหมือนถ่ายจากรถจริง' : 'เห็นเม็ดหินชัดทุกเฟรม') },
     ],
   },
   {
@@ -106,7 +108,7 @@ export class SettingsPage {
     this.page = PAGES.find((p) => p.id === id);
     for (const b of $('#set-tabs').children) b.setAttribute('aria-selected', String(b.id === 'set-tab-' + id));
     const list = $('#set-list');
-    list.replaceChildren(...(id === 'picture' ? [this.#looks()] : id === 'hands' ? [this.#hands()] : []), ...this.page.lines.map((q) => this.#line(q)), this.#foot());
+    list.replaceChildren(...(id === 'picture' ? [this.#looks(), this.#trial()] : id === 'hands' ? [this.#hands()] : []), ...this.page.lines.map((q) => this.#line(q)), this.#foot());
     list.scrollTop = 0;
     this.#show();
   }
@@ -159,6 +161,30 @@ export class SettingsPage {
     }));
   }
 
+  // measures this phone, and then offers what it can do
+  #trial() {
+    const { trial } = this.ways;
+    const box = el('div', { className: 'set-trial' });
+    const show = (busy = null) => {
+      const r = trial.last();
+      const go = el('button', { type: 'button', id: 'set-try', textContent: busy !== null ? `กำลังวัด ${Math.round(busy * 100)}%` : r ? 'วัดใหม่' : 'เริ่มวัด', disabled: busy !== null || !trial.can(), onclick: () => trial.run((k) => this.trial(k)).finally(() => this.trial()) });
+      const words = el('span', {}, el('b', { textContent: 'วัดความแรงของเครื่องนี้' }), el('small', { textContent: !trial.can() ? 'วัดได้เมื่อไม่ได้แข่งกับเพื่อนหรือดูรีเพลย์' : r ? 'เลือกแบบที่ชอบ เกมจะตั้งค่าให้' : 'ลองวาดฉากจริงราว 5 วินาที แล้วบอกว่าภาพคมได้แค่ไหนที่ 60 และ 120 เฟรม ระหว่างนั้นรถจะหยุดนิ่ง' }));
+      box.replaceChildren(words, go);
+      if (!r || busy !== null) return;
+      const offer = (rate) => {
+        const sharp = Math.floor(r.best[rate] * 20) * 5;
+        const b = el('button', { type: 'button', disabled: sharp < 50, onclick: () => trial.choose(rate, r.best[rate]) }, el('b', { textContent: `${rate} เฟรม` }), el('small', { textContent: sharp < 50 ? 'เครื่องวาดไม่ทัน' : sharp >= 100 ? 'คมเต็มจอ' : `คมราว ${sharp}%` }));
+        b.dataset.rate = rate;
+        b.setAttribute('aria-pressed', String(settings.fps === rate));
+        return b;
+      };
+      box.append(el('div', { className: 'set-offers' }, ...trial.rates().map(offer)), el('p', { textContent: figures(r, trial.by) }));
+    };
+    this.trial = show; // the one that is on the page now
+    show();
+    return box;
+  }
+
   // the buttons as they will be, where the real ones cannot be seen
   #hands() {
     const v = el('div', { className: 'set-hands', ariaHidden: 'true' }, el('i', { className: 'pad' }, el('s')), el('i', { className: 'two' }, el('s'), el('s')));
@@ -171,7 +197,7 @@ export class SettingsPage {
       type: 'button', textContent: 'คืนค่าเริ่มต้นของหน้านี้',
       onclick: () => {
         const own = lines.map((q) => q.key).filter((k) => k[0] !== '.' && k in settings);
-        if (id === 'picture') set({ look: 'auto', fps: 'auto', crisp: 0.5, scene: 'real' });
+        if (id === 'picture') set({ look: 'auto', fps: 'auto', crisp: 0.5, rush: true, scene: 'real' });
         else reset(own);
       },
     }));
@@ -192,6 +218,7 @@ export class SettingsPage {
       }
     }
     for (const b of $('#set-list').querySelectorAll('[data-look]')) b.setAttribute('aria-pressed', String(b.dataset.look === settings.look));
+    for (const b of $('#set-list').querySelectorAll('[data-rate]')) b.setAttribute('aria-pressed', String(+b.dataset.rate === settings.fps));
     const hands = $('#set-list .set-hands');
     if (hands) {
       hands.style.setProperty('--hand', settings.size);

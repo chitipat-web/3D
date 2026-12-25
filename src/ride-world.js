@@ -67,7 +67,7 @@ export function createWorld(track, { small = false, fine = !small, real = false,
   // ---- grass: a shoulder along both sides of the road, as it was built, and
   // the country beyond it on a grid, which dips out of sight under the shoulder
   {
-    const mat = matte(through(real ? covered(offset(std({ vertexColors: true, roughness: 1 }), 2, 24), 'grass') : layered(offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24))));
+    const mat = matte(through(real ? covered(offset(std({ vertexColors: true, roughness: 1 }), 2, 24), 'grass', { rim: true }) : layered(offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24))));
     const { lake } = track.course;
     const tone = (x, z, mown = 0) => {
       const v = (0.86 + noise2(x * 0.0021 + 11, z * 0.0021 + 4) * 0.28) * (1 + mown);
@@ -82,9 +82,11 @@ export function createWorld(track, { small = false, fine = !small, real = false,
       const pos = [];
       const uv = [];
       const c = [];
+      const rim = [];
       const idx = [];
       for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++) {
-        const [x, y, z, mown] = at(r, q);
+        const [x, y, z, mown, off = 99] = at(r, q);
+        rim.push(off);
         pos.push(x, y, z);
         uv.push(x / 4, z / 4);
         c.push(...tone(x, z, mown));
@@ -93,7 +95,8 @@ export function createWorld(track, { small = false, fine = !small, real = false,
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      if (real) g.setAttribute('rim', new THREE.Float32BufferAttribute(rim, 1));
+      else g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
       g.setIndex(idx);
       if (normal) g.setAttribute('normal', new THREE.Float32BufferAttribute(Array.from({ length: rows * cols }, (_, k) => normal(Math.floor(k / cols), k % cols)).flat(), 3));
@@ -114,7 +117,7 @@ export function createWorld(track, { small = false, fine = !small, real = false,
         // short of the middle of a tight corner, seen from its inside
         const d = side * Math.min(out(w)[c], 0.93 / Math.max(1e-6, track.k[track.at(i)] * side));
         const [x, z] = track.point(i, d);
-        return [x, shoulder(track, i, d) - (c < 1 ? 0.04 : c === last ? 0.5 : 0.004), z, c > 1 && c < 3 + MOWN ? (c % 2 ? 0.055 : -0.045) : 0];
+        return [x, shoulder(track, i, d) - (c < 1 ? 0.04 : c === last ? 0.5 : 0.004), z, c > 1 && c < 3 + MOWN ? (c % 2 ? 0.055 : -0.045) : 0, Math.abs(d)];
       };
       const g = sheet(Math.ceil(track.n / step) + 1, last + 1, at);
       // the hem is lit like the grass next to it
@@ -161,7 +164,7 @@ export function createWorld(track, { small = false, fine = !small, real = false,
   const driving = (i) => Math.min(1, Math.max(0, (track.lineV[track.at(i + 6)] - track.lineV[track.at(i)]) / 2)) * Math.min(1, Math.abs(track.lineK[track.at(i)]) * 90);
   const load = Float32Array.from({ length: track.n }, (_, i) => 0.2 + 0.8 * Math.min(1, Math.max(braking(i), 0.8 * driving(i), Math.min(1, Math.abs(track.lineK[i]) * 45) * 0.62)));
   const tar = asphalt(1024);
-  const mat = real ? grained(grounded(std({ ...tar.road, color: '#dcdcde', roughness: 0.92, vertexColors: true })), 'tar', { lean: 1.7, tone: 1, old: 0.35 }) : stony(grounded(std({ ...tar.road, roughness: 0.78, vertexColors: true })), 1.25);
+  const mat = real ? grained(grounded(std({ ...tar.road, color: '#dcdcde', roughness: 0.92, vertexColors: true })), 'tar', { lean: 1.7, tone: 1, old: 0.35, road: true }) : stony(grounded(std({ ...tar.road, roughness: 0.78, vertexColors: true })), 1.25);
   add(ribbon(track, (i) => {
     const j = track.at(i);
     const s = j * track.step;
@@ -172,7 +175,7 @@ export function createWorld(track, { small = false, fine = !small, real = false,
   add(ribbon(track, (i) => {
     const a = load[track.at(i)];
     return [[-2, 0], [-1, 0.75], [0, 1], [1, 0.75], [2, 0]].map(([d, q], k) => [d, 0.001, k / 4, [0.05, 0.05, 0.055, q * Math.min(1, 0.25 + a)]]);
-  }, { line: true, tile: 23 }), soaked(offset(std({ map: rubber(), vertexColors: true, transparent: true, depthWrite: false, roughness: 0.7 }), -2, -6)), 'Rubber', { receive: true });
+  }, { line: true, tile: 23 }), soaked(offset(std({ map: rubber(), vertexColors: true, transparent: true, depthWrite: false, roughness: 0.7 }), -2, -6)), 'Rubber', { receive: true }).renderOrder = -2;
   // black marks where bikes brake and drive out
   const skid = [];
   const slow = runs(track, (i) => track.lineV[track.at(i + 6)] < track.lineV[i] - 0.4, 12);
@@ -183,7 +186,7 @@ export function createWorld(track, { small = false, fine = !small, real = false,
     const e = Math.min(b + 4, s + Math.round(span(8, 40)));
     if (e - s > 4) skid.push(ribbon(track, (i) => { const f = Math.min(1, (i - s) / 3, (e - i) / 6); return [[d - w, 0.002, 0, [1, 1, 1, f]], [d + w, 0.002, 1, [1, 1, 1, f]]]; }, { from: s, to: e, line: true }));
   }
-  if (skid.length) add(mergeGeometries(skid), soaked(offset(std({ color: '#0d0d0e', vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false }), -2, -8)), 'SkidMarks', { receive: true });
+  if (skid.length) add(mergeGeometries(skid), soaked(offset(std({ color: '#0d0d0e', vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false }), -2, -8)), 'SkidMarks', { receive: true }).renderOrder = -1;
   // repairs: patches and cracks sealed with tar
   {
     const g = [];
@@ -204,7 +207,7 @@ export function createWorld(track, { small = false, fine = !small, real = false,
         }));
       }
     }
-    add(mergeGeometries(g), soaked(offset(std({ color: '#1b1b1d', vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, roughness: 0.92 }), -2, -4)), 'Repairs', { receive: true });
+    add(mergeGeometries(g), soaked(offset(std({ color: '#1b1b1d', vertexColors: true, transparent: true, opacity: 0.62, depthWrite: false, roughness: 0.92 }), -2, -4)), 'Repairs', { receive: true }).renderOrder = -2.5;
   }
 
   // ---- kerbs both sides of every corner, with a green strip behind them

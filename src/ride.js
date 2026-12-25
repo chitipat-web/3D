@@ -12,7 +12,7 @@ import { Effects } from './ride-effects.js';
 import { Tumble } from './rider-fall.js';
 import { COURSES } from './ride-courses.js';
 import { createWorld } from './ride-world.js';
-import { LOOKS, SUN, air, cloudAt, createSky, drift, loadSky, lookOf, looksFor, outdoorEnvironment, setLook } from './ride-air.js';
+import { LOOKS, SUN, air, cloudAt, createSky, drift, loadSky, lookOf, looksFor, outdoorEnvironment, rush, setLook } from './ride-air.js';
 import { Shade } from './ride-shade.js';
 import { loadTrees } from './ride-trees.js';
 import { loadNear } from './ride-trees3.js';
@@ -1644,6 +1644,7 @@ export class Ride {
     camera.updateProjectionMatrix();
     this.sky.position.copy(pos);
     drift(dt);
+    rush(pos, dt, settings.rush ? 1 : 0);
     if (this.rain.mesh.visible) {
       this.rain.mesh.position.copy(pos);
       this.rain.update(pos, dt);

@@ -9,20 +9,23 @@ export class Solo {
     this.open = true;
     this.away = 0; // ms the page was out of sight: the race waits
     this.gone = null;
-    this.look = () => {
-      if (document.hidden) this.gone ??= performance.now();
-      else if (this.gone !== null) {
-        this.away += performance.now() - this.gone;
-        this.gone = null;
-        this.#check();
-      }
-    };
+    this.look = () => this.hold(document.hidden);
     document.addEventListener('visibilitychange', this.look);
     this.room = new Room({
       send: (id, m) => Promise.resolve().then(() => this.over || (m.t === 'room' && this.on.room(m))),
       drop() {},
     });
     this.room.join({ key: 'me', make: true, can: 1, ...me }, this.now());
+  }
+
+  // the race waits
+  hold(on) {
+    if (on) this.gone ??= performance.now();
+    else if (this.gone !== null) {
+      this.away += performance.now() - this.gone;
+      this.gone = null;
+      this.#check();
+    }
   }
 
   now() {

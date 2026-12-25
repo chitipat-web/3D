@@ -4,6 +4,7 @@
 // and gravel have one of their colours as well. Laid on by metres.
 import * as THREE from 'three';
 import { unpack } from './ride-baked.js';
+import { SMEAR } from './ride-air.js';
 import { edit } from './ride-mesh.js';
 import { sent } from './scrap.js';
 
@@ -106,40 +107,58 @@ const MIRRORED = `#include <colorspace_fragment>
         gl_FragColor.rgb = sqrt( gl_FragColor.rgb * gl_FragColor.rgb + mirrored.rgb * back );
       }`;
 
+const EARTH = 'vec3( 0.150, 0.118, 0.080 )'; // bare, dry
 // Grass and gravel: the scan is the colour. Laid on once more at a larger size
 // and turned, so that it does not repeat, and in patches as wide as a field.
 // blur: how far to blur those two, where single stones would grow into slabs.
-export const covered = (m, name, { lean = 1, patch = 0.7, blur = 0, metres = scans[name].metres } = {}) => edit(m, `covered ${name} ${lean} ${patch} ${blur} ${metres}`, (h) => {
+// rim: it has `rim`, how far from the middle of the road it is, and at the road's
+// edge grows thinner and gives way to bare earth.
+export const covered = (m, name, { lean = 1, patch = 0.7, blur = 0, metres = scans[name].metres, rim = false } = {}) => edit(m, `covered ${name} ${lean} ${patch} ${blur} ${metres} ${rim}`, (h) => {
   lay(h, name);
+  if (rim) h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nattribute float rim;\nvarying float vRim;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRim = rim;');
   h.fragmentShader = h.fragmentShader
-    .replace('#include <common>', '#include <common>\nuniform sampler2D scan, scanColour;\nuniform vec3 scanMean;\nuniform float airWet;\nvec4 scanned;')
+    .replace('#include <common>', `#include <common>\nuniform sampler2D scan, scanColour;\nuniform vec3 scanMean;\nuniform float airWet;\nvec4 scanned;${rim ? `\nvarying float vRim;${SMEAR}` : ''}`)
     .replace('#include <map_fragment>', `
       vec2 on = vAirAt * ${(1 / metres).toFixed(4)};
       float away = length( vViewPosition );
       scanned = texture2D( scan, on );
       vec3 c1 = texture2D( scanColour, mat2( 0.8, 0.6, -0.6, 0.8 ) * on * 0.31 + 0.37, ${blur.toFixed(1)} ).rgb / scanMean;
       vec3 c2 = texture2D( scanColour, mat2( 0.28, -0.96, 0.96, 0.28 ) * on * 0.023 + 0.11, ${blur.toFixed(1)} ).rgb / scanMean;
-      diffuseColor.rgb *= mix( scanMean, texture2D( scanColour, on ).rgb, 0.35 + 0.65 * exp( - away * 0.03 ) );
+      vec3 c0 = texture2D( scanColour, on ).rgb;${rim ? `
+      float smear = vRim < 40.0 ? 0.85 * smearAt( vAirAt, 0.03 ) : 0.0;
+      if ( smear > 0.02 ) {
+        c0 = mix( c0, texture2D( scanColour, vec2( vRim * ${(1 / metres).toFixed(4)}, dot( vAirAt, vec2( 0.0021, 0.0034 ) ) ) ).rgb, smear );
+        scanned = mix( scanned, vec4( 0.5 ), smear );
+      }` : ''}
+      diffuseColor.rgb *= mix( scanMean, c0, 0.35 + 0.65 * exp( - away * 0.03 ) );
       diffuseColor.rgb *= mix( vec3( 1.0 ), c1, 0.55 ) * mix( vec3( 1.0 ), c2, ${patch.toFixed(2)} );
       diffuseColor.rgb *= 1.0 - 0.34 * airWet;
       // little light gets down between the blades and the stones
-      diffuseColor.rgb *= mix( 1.0, 0.45 + 0.9 * scanned.a, exp( - away * 0.05 ) );`)
+      diffuseColor.rgb *= mix( 1.0, 0.45 + 0.9 * scanned.a, exp( - away * 0.05 ) );${rim ? `
+      float bare = 1.0 - smoothstep( 0.02, 0.62, vRim - 6.0 + ( scanned.a - 0.5 ) * 0.7 - ( c1.g - 0.9 ) * 0.4 );
+      diffuseColor.rgb = mix( diffuseColor.rgb, ${EARTH} * ( 0.55 + 0.9 * scanned.a ) * ( 1.0 - 0.4 * airWet ), bare * 0.92 );` : ''}`)
     .replace('#include <normal_fragment_maps>', LEAN(lean));
 });
 
 // Tarmac and concrete under paint of their own: the scan gives the grain, and
 // at a much larger size what years have done to it. worn: where the paint has
 // come off, down to this colour.
-export const grained = (m, name, { lean = 1, tone = 1, old = 0.5, metres = scans[name].metres, worn = null } = {}) => edit(m, `grained ${name} ${lean} ${tone} ${old} ${metres} ${worn}`, (h) => {
+// road: it is the road itself, 12 m from edge to edge of its picture.
+export const grained = (m, name, { lean = 1, tone = 1, old = 0.5, metres = scans[name].metres, worn = null, road = false } = {}) => edit(m, `grained ${name} ${lean} ${tone} ${old} ${metres} ${worn} ${road}`, (h) => {
   lay(h, name);
   h.fragmentShader = h.fragmentShader
-    .replace('#include <common>', `#include <common>\nuniform sampler2D scan;\nvec4 scanned;${WET}`)
+    .replace('#include <common>', `#include <common>\nuniform sampler2D scan;\nvec4 scanned;${WET}${road ? SMEAR : ''}`)
     .replace('#include <map_fragment>', `#include <map_fragment>
       vec2 on = vAirAt * ${(1 / metres).toFixed(4)};
       scanned = texture2D( scan, on );
-      float years = texture2D( scan, mat2( 0.6, 0.8, -0.8, 0.6 ) * on * 0.071 ).a - 0.5;
+      float years = texture2D( scan, mat2( 0.6, 0.8, -0.8, 0.6 ) * on * 0.071 ).a - 0.5;${road ? `
+      float smear = smearAt( vAirAt, 0.02 );
+      if ( smear > 0.02 ) scanned = mix( scanned, vec4( 0.5, 0.5, mix( 0.5, texture2D( scan, vec2( vMapUv.x * ${(12 / metres).toFixed(3)}, vMapUv.y * 0.05 ) ).b, 0.55 ), 0.5 ), smear );` : ''}
       ${worn ? `diffuseColor.rgb = mix( diffuseColor.rgb, vec3( ${worn.join()} ), 0.85 * smoothstep( 0.66, 0.78, scanned.a * 0.5 + texture2D( scan, on.yx * 0.23 ).a * 0.5 ) );` : ''}
-      diffuseColor.rgb *= max( 0.0, 1.0 + ( scanned.b * 2.0 - 1.0 ) * ${tone.toFixed(2)} ) * ( 1.0 + years * ${old.toFixed(2)} );${SOAK}`)
+      diffuseColor.rgb *= max( 0.0, 1.0 + ( scanned.b * 2.0 - 1.0 ) * ${tone.toFixed(2)} ) * ( 1.0 + years * ${old.toFixed(2)} );${road ? `
+      // earth and dust that lie along the edge
+      float dust = 1.0 - smoothstep( 0.0, 0.2, 6.0 - abs( vMapUv.x * 12.0 - 6.0 ) + ( scanned.a - 0.5 ) * 0.3 + years * 0.35 );
+      diffuseColor.rgb = mix( diffuseColor.rgb, ${EARTH} * ( 0.6 + 0.8 * scanned.a ), dust * 0.8 );` : ''}${SOAK}`)
     .replace('#include <normal_fragment_maps>', LEAN(lean, ' * ( 1.0 - airWet * ( 0.45 + 0.52 * pool ) ) + ( viewMatrix * vec4( rings.x, 0.0, rings.y, 0.0 ) ).xyz * ( 0.05 + 0.2 * pool )'))
     // against a low sun the stones stand in each other's way
     .replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.directSpecular *= 0.55;${SHEEN}`)

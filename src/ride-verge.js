@@ -7,7 +7,7 @@ import { edit, glowing, matte, std, upright } from './ride-mesh.js';
 import { grounded } from './ride-air.js';
 import { rnd, span } from './ride-textures.js';
 import { meanOf } from './ride-scans.js';
-import { fineEdges, shortRow } from './ride-grass.js';
+import { fineEdges, shortRow, wetted } from './ride-grass.js';
 
 const FAR = 62; // metres
 const LONG = 48; // of the circuit in one piece, in metres
@@ -20,8 +20,9 @@ export function verge(track, world, { small = false } = {}) {
   for (const c of track.corners) for (let i = c.a - 12; i <= c.b + 6; i++) beds.set(track.at(i) * 2 + (c.out > 0 ? 1 : 0), c.apron ? 7.4 : bedStart(c, i) - 0.5);
   const kerbs = new Set(track.kerbs.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => track.at(a + k))));
   const [r, g, b] = meanOf('grass').toArray();
-  const mat = matte(glowing(upright(grounded(std({ map: shortRow(), color: new THREE.Color(r * 5.6, g * 5.6, b * 5.6), side: THREE.DoubleSide, roughness: 1 }))), 0.7));
+  const mat = matte(glowing(upright(grounded(std({ map: shortRow(), color: new THREE.Color(r * 5.6, g * 5.6, b * 5.6), side: THREE.DoubleSide, roughness: 1 }))), 0.3));
   fineEdges(mat, [1024, 128]);
+  wetted(mat, 'vMapUv.y');
   edit(mat, 'verge', (h) => {
     // what is far off sinks into the ground; the top of each row sways a little
     h.vertexShader = h.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
