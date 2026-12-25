@@ -26,8 +26,14 @@ vec3 aroundBike( vec3 sky, vec3 way, float rough ) {
   return mix( sky, c, k.a * uAroundIs.x );
 }
 `;
-const chunk = () => THREE.ShaderChunk.envmap_physical_pars_fragment.replace('vec3 getIBLRadiance(', `${LOOK_UP}\nvec3 getIBLRadiance(`)
-  .replace('vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );\n\n\t\t\treturn envMapColor.rgb * envMapIntensity;', 'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * reflectVec, roughness );\n\n\t\t\treturn aroundBike( envMapColor.rgb * envMapIntensity, reflectVec, roughness );');
+// puts it into three.js's own text; a piece that is not there any more must not go unnoticed
+const swap = (text, was, is) => {
+  if (!text.includes(was)) throw new Error(`three.js has changed: ${was}`);
+  return text.replace(was, is);
+};
+const chunk = () => swap(swap(THREE.ShaderChunk.envmap_physical_pars_fragment,
+  'vec3 getIBLRadiance(', `${LOOK_UP}\nvec3 getIBLRadiance(`),
+  'return envMapColor.rgb * envMapIntensity;', 'return aroundBike( envMapColor.rgb * envMapIntensity, reflectVec, roughness );');
 
 // adds it to the program of a material that is being made
 export function withAround(sh) {
