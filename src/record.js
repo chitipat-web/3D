@@ -184,7 +184,15 @@ export class Recorder {
       else if (fine) gl.readPixels(x, y, w, h, 0x1908, 0x140b, (out = new Uint16Array(n)));
       else gl.readPixels(x, y, w, h, 0x1908, 0x1401, (out = new Uint8Array(n)));
       out = new Uint8Array(out.buffer);
-      if (few > 1) out = Uint8Array.from({ length: out.length / few }, (_, i) => out[few === 4 ? i * 4 : (i >> 1) * 4 + (i & 1)]);
+      if (few > 1) {
+        const all = out;
+        out = new Uint8Array(n / few);
+        if (few === 4) for (let i = 0; i < out.length; i++) out[i] = all[i * 4];
+        else for (let i = 0, k = 0; i < n; i += 4) {
+          out[k++] = all[i];
+          out[k++] = all[i + 1];
+        }
+      }
     }
     gl.framebufferTexture2D(0x8ca8, 0x8ce0, 0xde1, null, 0);
     own.bindFramebuffer(0x8ca8, was);
@@ -197,7 +205,7 @@ export class Recorder {
       const info = texts.get(t);
       if (!info) {
         this.#strange('a texture nobody knows');
-        return { format: 'rgba8', w: 1, h: 1, d: 1, kind: 0xde1, levels: 1, wrap: [0, 0, 0], min: 0, mag: 0, fine: 1, at: this.#keep(new Uint8Array(16))[0] };
+        return { format: 'rgba8', w: 1, h: 1, d: 1, kind: 0xde1, levels: 1, wrap: [0, 0, 0], min: 0, mag: 0, fine: 1, made: false, live: false, drawn: false, at: this.#keep(new Uint8Array(16))[0] };
       }
       const { gl } = this;
       const one = { kind: info.target, format: FORMATS[info.format] ?? info.format, w: info.w, h: info.h, d: info.target === 0x8513 ? 6 : info.d, levels: info.levels, made: info.made, live: false, drawn: false, at: -1 };
@@ -264,7 +272,7 @@ export class Recorder {
         const at = gl.getAttribLocation(p, called);
         if (at >= 0) inputs.push([called, at, { 0x8b5a: 2, 0x8b5b: 3, 0x8b5c: 4 }[type] ?? 1]); // a matrix takes a place for each of its columns
       }
-      const one = { name, inputs, block: known?.block ?? 0, start: 0 };
+      const one = { name, inputs: Object.fromEntries(inputs.map(([called, ...where]) => [called, where])), block: known?.block ?? 0, start: 0 };
       Object.defineProperty(one, 'live', { value: { values, samplers, units, first } });
       return one;
     });
@@ -307,19 +315,23 @@ export class Recorder {
       const g = (p) => gl.getFramebufferAttachmentParameter(0x8ca9, at, p);
       const type = g(0x8cd0);
       if (!type) return null;
-      if (type === 0x8d41) return ['store', this.#store(g(0x8cd1)), 0, 0];
+      if (type === 0x8d41) return [0, this.#store(g(0x8cd1)), 0, 0]; // a store
       const face = g(0x8cd3);
-      return ['texture', this.#texture(g(0x8cd1)), g(0x8cd2), face ? face - 0x8515 : g(0x8cd4)];
+      return [1, this.#texture(g(0x8cd1)), g(0x8cd2), face ? face - 0x8515 : g(0x8cd4)]; // a texture: which, level, face
     };
     const color = part(0x8ce0);
     const depth = part(0x8d00);
     this.own.bindFramebuffer(0x8ca9, was);
     return this.#no('targets', JSON.stringify([color, depth]), () => {
-      const of = (p) => p && (p[0] === 'store' ? this.head.stores[p[1]] : this.head.textures[p[1]]);
-      for (const p of [color, depth]) if (p?.[0] === 'texture') of(p).drawn = true;
+      const of = (p) => p && this.head[p[0] ? 'textures' : 'stores'][p[1]];
+      for (const p of [color, depth]) if (p?.[0]) {
+        const one = of(p);
+        if (one.at < 0 && one.used && !one.drawn) one.at = this.#keep(this.#pixels(one))[0]; // looked at before it is drawn anew
+        one.drawn = true;
+      }
       const a = of(color) ?? of(depth);
       const level = (color ?? depth)?.[2] ?? 0;
-      return { color, depth, w: Math.max(1, a.w >> level), h: Math.max(1, a.h >> level), format: of(color)?.format ?? null, samples: a.samples ?? 0 };
+      return { color, depth, screen: false, w: Math.max(1, a.w >> level), h: Math.max(1, a.h >> level), format: of(color)?.format ?? null, samples: a.samples ?? 0 };
     });
   }
 
@@ -463,6 +475,15 @@ export class Recorder {
     }
   }
 
+  // what is on the screen
+  look(x, y, w, h, into) {
+    const { gl, own } = this;
+    const was = gl.getParameter(0x8caa);
+    own.bindFramebuffer(0x8ca8, null);
+    gl.readPixels(x, y, w, h, 0x1908, 0x1401, into);
+    own.bindFramebuffer(0x8ca8, was);
+  }
+
   stop() {
     this.undo.reverse().forEach((f) => f());
     this.undo = [];
@@ -540,12 +561,12 @@ export class Recorder {
     const vao = this.#layout(s.vao);
     const into = this.#target(s.into);
     const target = this.head.targets[into];
-    const attrs = vao.attrs.filter(([i]) => program.inputs.some(([, at, wide]) => i >= at && i < at + wide));
+    const attrs = vao.attrs.filter(([i]) => Object.values(program.inputs).some(([at, wide]) => i >= at && i < at + wide));
     const shape = this.#no('shapes', JSON.stringify([attrs, type ? vao.index : -1, type]), () => ({ attrs, index: type ? vao.index : -1, type }));
     const look = {
       program: p, mode, attrs: attrs.map(([i, , ...rest]) => [i, ...rest]), blend: s.on[0xbe2] ? [...s.blend] : null, mask: [...s.mask],
       depth: s.on[0xb71] ? [...s.depth] : null, side: s.on[0xb44] ? s.side : 0, front: s.front, push: s.on[0x8037] ? [...s.push] : null, cover: s.on[0x809e],
-      format: target.format, samples: target.samples, deep: target.screen ? false : !!target.depth,
+      format: target.format, samples: target.samples, deep: !target.screen && !!target.depth, screen: !!target.screen,
     };
     // the offsets are the shape's own
     look.attrs = attrs.map(([i, , size, t, norm, stride, , divisor, whole]) => [i, size, t, norm, stride, divisor, whole]);
@@ -555,9 +576,10 @@ export class Recorder {
       const type = program.live.units.get(name);
       const t = s.maps[unit].get({ 0x8b5e: 0xde1, 0x8b60: 0x8513, 0x8b5f: 0x806f, 0x8dc1: 0x8c1a, 0x8b62: 0xde1 }[type] ?? 0xde1);
       const n = t ? this.#texture(t) : -1;
+      if (n >= 0) this.head.textures[n].used = true;
       maps.push([name.replace(/\[0\]$/, ''), n]);
     }
-    const set = this.#no('maps', JSON.stringify([p, maps]), () => ({ program: p, maps }));
+    const set = this.#no('maps', JSON.stringify([p, maps]), () => ({ program: p, maps: Object.fromEntries(maps) }));
     this.events.push({ draw: [count, type ? first / (type === 0x1405 ? 4 : type === 0x1403 ? 2 : 1) : first, times], into, pipe, shape, set, view: [...s.view], cut: s.on[0xc11] ? [...s.cut] : null });
   }
 
@@ -610,7 +632,7 @@ export class Recorder {
       } else if (e.blit) {
         const from = passes.findLast((p) => p.into === e.from);
         const to = head.targets[e.into];
-        if (from && head.targets[e.from].samples && to.color?.[0] === 'texture') from.put = e.into;
+        if (from && head.targets[e.from].samples && to.color?.[0]) from.put = e.into;
         else this.#strange('a copy that is no putting together');
         pass = null;
       } else if (e.value !== undefined || e.bytes !== undefined) {
@@ -669,15 +691,12 @@ export class Recorder {
 
   // The whole file, piece by piece: a phone has no room for all of it at once.
   // What never changed is only read now. how(share): how far it is
-  async *file(more = {}, how = () => {}) {
+  // shot: { frame, pixels } one of the pictures as it was on the screen here
+  async *file(more = {}, shot = null, how = () => {}) {
     const { head } = this;
     const rest = [...head.buffers, ...head.textures].filter((one) => one.at < 0 && !one.drawn);
-    let gone = 0;
     const give = function* (list) {
-      for (const p of list.splice(0)) {
-        gone += p.byteLength;
-        yield p;
-      }
+      yield* list.splice(0);
     };
     yield* give(this.store);
     for (const [i, one] of rest.entries()) {
@@ -689,8 +708,10 @@ export class Recorder {
     this.eye = null;
     const at = this.#keep(new Uint8Array(this.tape.buffer, 0, this.at * 4))[0];
     yield* give(this.store);
-    const plain = ({ t, b, ...one }) => one;
-    const text = new TextEncoder().encode(JSON.stringify({ ...head, ...more, buffers: head.buffers.map(plain), textures: head.textures.map(plain), tape: [at, this.at] }));
+    const at2 = shot ? this.#keep(shot.pixels)[0] : -1;
+    yield* give(this.store);
+    const plain = ({ t, b, used, ...one }) => one;
+    const text = new TextEncoder().encode(JSON.stringify({ ...head, ...more, buffers: head.buffers.map(plain), textures: head.textures.map(plain), tape: [at, this.at], shot: shot ? [shot.frame, at2] : null }));
     yield text;
     const end = new Uint8Array(8);
     new DataView(end.buffer).setUint32(0, text.length, true);

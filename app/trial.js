@@ -3,6 +3,8 @@
 // __part: 'ride' without the video, 'make' without playing it, or 'all'
 const slow = window.__slow || 1;
 const part = window.__part || 'all';
+// the trial of drawing without the browser: the app says how it goes (RideController.swift)
+if (part === 'metal') return location.pathname === '/index.html' && !location.search && window.ZX6RApp.metal();
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * slow) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
 const $ = (q) => document.querySelector(q);

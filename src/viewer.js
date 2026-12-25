@@ -1,5 +1,6 @@
 // Interactive viewer for the procedural models of three 600s: Kawasaki Ninja
 // ZX-6R (2019), Yamaha YZF-R6 (2017) and Honda CBR600RR (2021).
+import { record, recording } from './metal-trial.js'; // before anything that reads the settings
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -1694,6 +1695,13 @@ const WARM = 29; // a layer for what is being made ready
   online = new Online({ ride, start, open: openPage, look: () => ride.hooks.look(), sound: () => engine.unlock(), busy: () => starting });
   if (Online.on) root.dataset.net = 'on';
   if (online.invited) openPage('online');
+  if (recording) {
+    online.alone();
+    record({ ride, renderer, picture, draw: renderFrame, app: phoneApp, stop: () => renderer.setAnimationLoop(null) }).catch((e) => {
+      console.error(e);
+      phoneApp.play(String(e?.message ?? e)); // back to the game
+    });
+  }
   const button = $('#ride-full');
   button.hidden = !canFill();
   button.addEventListener('click', () => {
@@ -2115,6 +2123,7 @@ const setPage = new SettingsPage({
     rates: () => (quickScreen || beat.native ? [120, 60] : [60]),
     run: measure,
     choose: chooseFor,
+    metal: phoneApp?.metal, // the app can draw by itself, to compare
   },
   game: ride.options(),
   opened(on) {

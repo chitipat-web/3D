@@ -1,18 +1,21 @@
 // Turns the ride's shaders, as three.js hands them to WebGL, into Metal's own
 // language, for the trial of drawing without the browser (src/record.js).
-//   node tools/metal-shaders.mjs <shaders.json> <library.json>
-// shaders.json: { name: [corners, pixels] }, as the recorder finds them. The library
-// is added to, never emptied. Needs glslangValidator and spirv-cross (apt install
-// glslang-tools spirv-cross).
+//   node tools/metal-shaders.mjs <shaders.json> app/ios/metal.json [check.json]
+// shaders.json: { name: [corners, pixels] }, as the recorder finds them, added to
+// those that are there already. Needs glslangValidator and spirv-cross (apt install
+// glslang-tools spirv-cross). check.json: the same ones turned back into WebGL's
+// language, to see in a browser that nothing got lost on the way.
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 const run = promisify(execFile);
-const [from, to] = process.argv.slice(2);
+const [from, to, check] = process.argv.slice(2);
 const room = mkdtempSync(join(tmpdir(), 'shaders-'));
-const library = existsSync(to) ? JSON.parse(readFileSync(to, 'utf8')) : {};
+const read = (f) => (f && existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {});
+const library = read(to);
+const back = read(check);
 const SLOTS = { mat2: 2, mat3: 3, mat4: 4 };
 
 // What goes in and out gets numbers by its name, the same in both halves.
@@ -46,7 +49,7 @@ const flat = (types, members, prefix, base, out) => {
 };
 
 const MSL = ['--msl', '--msl-version', '20300', '--msl-ios', '--msl-decoration-binding', '--flip-vert-y', '--fixup-clipspace'];
-const ESSL = ['--es', '--version', '300']; // the same shaders back again, for tools/check-record.mjs
+const ESSL = ['--es', '--version', '300'];
 async function translate(name, [corners, pixels]) {
   const cwd = join(room, name);
   mkdirSync(cwd);
@@ -64,9 +67,10 @@ async function translate(name, [corners, pixels]) {
   writeFileSync(join(cwd, 'b.vert'), v);
   writeFileSync(join(cwd, 'b.frag'), f);
   await does('glslangValidator', '-V', '-R', '-l', '--aml', '--amb', 'b.vert', 'b.frag');
-  // block: bytes of all the values, the same for both halves; maps: [name, which halves (1, 2 or both), number]
-  const one = { inputs: Object.fromEntries(inputs), block: 0, uses: 0, values: [], maps: [], metal: [], essl: [] };
-  const maps = new Map();
+  // block: bytes of all the values, the same for both halves; maps: { name: [which halves (1, 2 or both), number] }
+  const one = { inputs: Object.fromEntries(inputs), block: 0, uses: 0, values: [], maps: {}, metal: [] };
+  const { maps } = one;
+  const essl = [];
   for (const [stage, end] of ['vert', 'frag'].entries()) {
     const j = JSON.parse(await does('spirv-cross', `${end}.spv`, '--reflect'));
     for (const i of j.inputs ?? []) if (!(stage ? between : inputs).has(i.name)) throw new Error(`${name}: ${i.name} has no number`);
@@ -77,22 +81,23 @@ async function translate(name, [corners, pixels]) {
       Object.assign(one, { block: size, uses: one.uses | (1 << stage), values });
     }
     for (const t of j.textures ?? []) {
-      const m = maps.get(t.name) ?? [t.name, 0, t.binding];
-      if (m[2] !== t.binding) throw new Error(`${name}: ${t.name} is in two places`);
-      m[1] |= 1 << stage;
-      maps.set(t.name, m);
+      const m = (maps[t.name] ??= [0, t.binding]);
+      if (m[1] !== t.binding) throw new Error(`${name}: ${t.name} is in two places`);
+      m[0] |= 1 << stage;
     }
     one.metal.push(await does('spirv-cross', `${end}.spv`, ...MSL));
-    one.essl.push(await does('spirv-cross', `${end}.spv`, ...ESSL));
+    if (check) essl.push(await does('spirv-cross', `${end}.spv`, ...ESSL));
   }
-  one.maps = [...maps.values()];
   library[name] = one;
+  if (check) back[name] = essl;
 }
 
-const wanted = Object.entries(JSON.parse(readFileSync(from, 'utf8'))).filter(([name]) => !library[name]);
+const wanted = Object.entries(JSON.parse(readFileSync(from, 'utf8'))).filter(([name]) => !library[name] || (check && !back[name]));
 const bad = [];
 for (let i = 0; i < wanted.length; i += 4) await Promise.all(wanted.slice(i, i + 4).map((w) => translate(...w).catch((e) => bad.push(e.message))));
-writeFileSync(to, JSON.stringify(library));
+const lines = Object.keys(library).sort().map((name) => `${JSON.stringify(name)}:${JSON.stringify(library[name])}`);
+writeFileSync(to, `{\n${lines.join(',\n')}\n}\n`);
+if (check) writeFileSync(check, JSON.stringify(back));
 console.log(`${wanted.length - bad.length} of ${wanted.length} translated, ${Object.keys(library).length} in the library`);
 for (const b of bad) console.log(b.slice(0, 900));
 process.exit(bad.length ? 1 : 0);

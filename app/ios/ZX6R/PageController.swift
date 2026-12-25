@@ -13,6 +13,7 @@ final class PageController: UIViewController {
     private var saving: (file: FileHandle, at: URL)?
     private var shown: URL? // the model in the AR view
     private let turns = Turns()
+    private var playing = false // the trial
 
     override func loadView() {
         let c = WKWebViewConfiguration()
@@ -42,6 +43,8 @@ final class PageController: UIViewController {
                 state: () => ask('state'),
                 shown: () => ask('shown'),
                 invite: (text) => { ask('invite', text); },
+                metal: () => { ask('metal'); },
+                play: (why) => ask('play', why),
               };
             })();
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -101,6 +104,41 @@ final class PageController: UIViewController {
         present(sheet, animated: true)
     }
 
+    // ---- a trial: the same race, drawn by the app itself (src/metal-trial.js)
+    private func trial() {
+        var many = ""
+        #if DEBUG
+        many = ProcessInfo.processInfo.environment["ZX6R_PICTURES"] ?? ""
+        #endif
+        web.load(URLRequest(url: URL(string: "zx6r://app/index.html?record=" + many)!))
+    }
+
+    /// The page has written it all down. It makes room for the trial, and comes back afterwards.
+    private func play(_ why: String?) -> Bool {
+        let taken = saving
+        saving = nil
+        try? taken?.file.close()
+        guard why == nil, let at = taken?.at else {
+            if let at = taken?.at { try? FileManager.default.removeItem(at: at) }
+            #if DEBUG
+            print("BAD ride: \(why ?? "no file")")
+            #endif
+            web.load(URLRequest(url: Self.home))
+            return false
+        }
+        playing = true
+        web.load(URLRequest(url: URL(string: "about:blank")!))
+        UIApplication.shared.isIdleTimerDisabled = true
+        present(RideController(at) { [weak self] in
+            guard let self else { return }
+            playing = false
+            UIApplication.shared.isIdleTimerDisabled = false
+            try? FileManager.default.removeItem(at: at)
+            web.load(URLRequest(url: Self.home))
+        }, animated: false)
+        return true
+    }
+
     // ---- the bike in the room, in Apple's own AR view
     private func showAR() async -> Bool {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -137,6 +175,10 @@ extension PageController: WKScriptMessageHandlerWithReply {
         case "ar": return (await showAR(), nil)
         case "state": // what holds the screen at 60
             return (["low": ProcessInfo.processInfo.isLowPowerModeEnabled, "heat": ProcessInfo.processInfo.thermalState.rawValue], nil)
+        case "metal":
+            trial()
+            return (true, nil)
+        case "play": return (play(text), nil)
         case "invite": // a few words to a friend
             share(text ?? "")
             return (true, nil)
@@ -163,6 +205,7 @@ extension PageController: WKNavigationDelegate {
         #if DEBUG
         print("PAGE ended by the system")
         #endif
+        guard !playing else { return }
         webView.load(URLRequest(url: Self.home))
     }
 
