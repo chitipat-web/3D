@@ -9,6 +9,7 @@ const STEP = 0.93; // from one share of the pixels to the next, along an edge
 const NEAR = 1.3; // who asks for 120 gets what the phone can do down to 92
 const GRACE = 3; // seconds before 120 is given up: the first pictures of a ride cost the most
 const AGAIN = 20; // seconds of 60 before 120 is tried once more
+const LEAST = { 120: 0.55, auto: 0.66 }; // of the sharpness there could be, before 120 is given up
 
 // The shares of the screen's own pixels to choose from, sharpest first.
 // sharp: 'auto', or the share asked for; hold: may go lower when it cannot keep up
@@ -45,7 +46,7 @@ export class Pace {
     this.rate = rate;
     this.fast = rate === 120 || rate === 'auto';
     this.grace = this.fast ? GRACE : 0;
-    this.tries = rate === 120 ? 1 : 0; // that are left
+    this.tries = this.fast ? 1 : 0; // that are left
     this.calm = 0;
     this.hold = 3; // seconds of ease before trying a sharper step
     this.ease = 0;
@@ -79,12 +80,18 @@ export class Pace {
   }
 
   // Not quick enough for 120: evenly 60 instead. A rate that goes up and down is
-  // worse than either, so 120 has one more try, and only if it was asked for.
+  // worse than either, so 120 has one more try only.
   #settle() {
     if (this.grace > 0) {
       this.stuck = this.grace;
       return;
     }
+    this.steady();
+  }
+
+  // no more than 60 from now on: too slow, or the screen shows no more
+  steady() {
+    if (!this.fast) return;
     this.fast = false;
     this.calm = 0;
     this.down = null;
@@ -155,7 +162,7 @@ export class Pace {
       let to = Math.min(last, this.at + (ms > aim * 2.4 ? 6 : ms > aim * 1.5 ? 3 : 2));
       // 120 only as long as the picture stays about as sharp as it could be
       if (this.fast) {
-        const least = this.steps[0] * (this.rate === 120 ? 0.6 : 0.78);
+        const least = this.steps[0] * LEAST[this.rate];
         if (near) while (to > this.at && this.rungs[to].share < least) to--;
         else if (to === this.at || this.rungs[to].share < least) return this.#settle();
       }

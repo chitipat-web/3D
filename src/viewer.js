@@ -62,7 +62,13 @@ let renderer;
 // view: the canvas on the page; paper: the same, or its inside where it was handed over
 const quickScreen = phoneApp?.fast > 90; // the iPhone app knows its screen
 const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && quickScreen);
-const { view, paper } = canvases(wantsQuick());
+// The app can show two pictures of one canvas in turn, which costs the least.
+// Where that did not work, the canvas is handed over as in Safari, until there is
+// another version of the game.
+const PAIRS = 'zx6r-pairs';
+const FOUND = 57; // what this version has found out about the phone does not count for the next one
+const pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
+const { view, paper } = canvases(wantsQuick() && !pairs);
 try {
   // (edges are made smooth in the picture itself, see picture.js, and nothing
   // solid is ever drawn straight onto the canvas)
@@ -1638,6 +1644,7 @@ const WARM = 29; // a layer for what is being made ready
         controls.enabled = true;
         beam.visible = true;
         savePicture();
+        picture.slim = false;
         picture.share = before.share;
         setLights(before.lights);
         if (ignition && !idling) toggleEngine();
@@ -1703,12 +1710,41 @@ const beat = new Beat({
   draw: frame,
   pace: () => (clip.filming ? 'free' : settings.fps === 30 ? 'slow' : ride.active && pace.fast ? 'quick' : 'steady'),
   twice: paper !== view,
+  pair: pairs,
   stuck: startAgain,
 });
 let tired = false; // 120 was too much; asked for, it is tried again with every ride, else when the game is opened again
 const rate = () => (settings.fps !== 'auto' ? settings.fps : !tired && (beat.native || (beat.twice && quickScreen)) ? 'auto' : 60);
 // The settings say so, and the line with the frame rate: nothing in the way of the road.
-const tooSlow = (slow) => (tired = slow);
+function tooSlow(slow) {
+  if (slow && !tired) why ||= work * 2 > 13 ? 'หน้าเกมช้า' : 'การ์ดจอไม่ทัน';
+  tired = slow;
+  if (!slow) why = '';
+}
+// What really gets to the screen: the iPhone app counts its beats, and which of
+// our pictures were seen. { rate, seen } a second, or nothing where it cannot say.
+let glass = null;
+let odd = 0; // seconds that something was not as it should be
+let why = ''; // 120 was given up
+async function lookAtGlass() {
+  const [s, beats, upper, lower] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
+  if (!(s > 0.5 && s < 3) || !ride.active || !pace.fast) return;
+  glass = { rate: Math.round(beats / s), seen: Math.round((upper + lower) / s) };
+  if (!picture.pair || document.hidden) return;
+  const held = glass.rate < 100; // a power saver, heat, or as set for the whole phone
+  odd = held || !lower ? odd + 1 : 0;
+  if (odd < 4) return;
+  odd = 0;
+  if (!held) keep(PAIRS, `no ${FOUND}`); // the app does not find the canvas: the other way from the next start on
+  why = held ? `จอให้แค่ ${glass.rate} Hz` : 'แอปสลับภาพไม่ได้';
+  pace.steady();
+}
+function figuresLine() {
+  const fps = Math.round((picture.pair && glass?.seen) || pace.fps);
+  if (!fps) return '';
+  const screen = glass && pace.fast ? ` · จอ ${glass.rate} Hz` : '';
+  return `v${FOUND} · ${fps} fps${screen} · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${tired ? ` · 120 ไม่ไหว: ${why}` : ''}`;
+}
 // a power saver holds the screen of an iPhone at 60, whatever is drawn
 async function askSaver() {
   const { low } = (wantsQuick() && (await phoneApp?.state?.().catch(() => null))) || {};
@@ -1717,7 +1753,6 @@ async function askSaver() {
 const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp, hold: settings.hold });
 // how sharp the last ride could be: the next one begins there. Not what an older
 // version of the game found out, which had more to draw.
-const FOUND = 56;
 function savedPicture() {
   try {
     const s = JSON.parse(localStorage.getItem(PICTURE));
@@ -1733,6 +1768,7 @@ function savePicture() {
 // What this very phone can do, measured on the circuit (try-phone.js). The ride
 // does not go on meanwhile.
 let trying = false;
+const kindOf = ({ name }) => (/^(Road|Hills|Country|Shoulder|RunOff|Kerbs|Gravel|Rubber|Water|Puddles)/.test(name) ? 'ground' : /Tree|Grass|Bush/.test(name) ? 'green' : 'things');
 async function measure(tell) {
   if (!ride.active) {
     setPage.close();
@@ -1745,18 +1781,23 @@ async function measure(tell) {
   const line = ride.race?.line;
   line?.hold?.(true); // a race against computer riders waits as well
   trying = true;
+  pairUp(false);
   try {
     const found = await tryPhone({
       gl: renderer.getContext(),
       over: () => !ride.active || !setPage.on || document.hidden || renderer.getContext().isContextLost(),
       draw() {
         ride.update(0);
-        const gone = [...without].flatMap((what) => (what === 'mine' ? [ride.rig] : what === 'world' ? [ride.world] : ride.race?.rivals.map((r) => r.bike.group) ?? [])).filter((o) => o.visible);
+        const gone = [...without].flatMap((what) => (what === 'mine' ? [ride.rig] : what === 'world' ? [ride.world] : what === 'others' ? ride.race?.rivals.map((r) => r.bike.group) ?? [] : ride.world.children.filter((o) => kindOf(o) === what))).filter((o) => o.visible);
         for (const o of gone) o.visible = false;
         renderFrame();
         for (const o of gone) o.visible = true;
       },
-      share: (k) => { picture.share = k; },
+      alone: paper !== view,
+      share(k) { // the canvas stays as it is
+        picture.share = 1;
+        picture.k = k;
+      },
       edges: (n = settings.edges) => { picture.edges = n; },
       shadows: (on) => { shadow.autoUpdate = on; },
       shiny: (on) => { ride.shiny = on; },
@@ -1783,6 +1824,7 @@ function chooseFor(fps, share) {
   if (ride.active) pace.load(steps(), { share, rate: rate() });
 }
 function usePicture({ share, lean, fast }) {
+  picture.slim = paper !== view;
   picture.share = share;
   ride.shiny = !lean; // what is mirrored goes before the picture gets soft
   ride.quick = fast;
@@ -1842,6 +1884,7 @@ paper.addEventListener('webglcontextlost', () => engine.ctx?.suspend());
 // ---- a video of the replay: the picture gets the size of the video meanwhile
 // and every pixel of it, whatever the ride can afford
 function sizeTo(w, h) {
+  picture.pair = picture.slim = false;
   picture.share = 1;
   picture.size(w, h, 1);
   camera.aspect = w / h;
@@ -1855,6 +1898,7 @@ clip = new ClipPanel({
     size(w, h) {
       if (w) sizeTo(w, h);
       else {
+        picture.slim = paper !== view && ride.active;
         picture.share = pace.share;
         resize();
       }
@@ -1880,7 +1924,7 @@ function lookForEmpty() { // straight after drawing
   const gl = renderer.getContext();
   if (emptied > 4 || gl.isContextLost()) return;
   renderer.setRenderTarget(null);
-  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  gl.readPixels(0, picture.pair && !picture.low ? picture.own[1] : 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
   if (pixel[0] || pixel[1] || pixel[2] || pixel[3]) return;
   emptied++;
   console.warn('the canvas stayed empty: asking for another');
@@ -1938,7 +1982,17 @@ let lastQualityCheck = 0;
 let shown = 0; // when the frame rate was last written out
 let work = 0; // ms the page itself is busy with a picture
 renderer.setAnimationLoop((t) => beat.call(t));
-function frame(t) {
+// The canvas has room for two pictures only as long as both are drawn. Changed
+// before drawing: what it held is gone then.
+function pairUp(on) {
+  if (picture.pair === on) return;
+  picture.pair = on;
+  picture.size(...picture.box);
+  sinceResize = 0;
+}
+function frame(t, low) {
+  pairUp(low !== undefined && ride.active && !clip.filming);
+  picture.low = low ?? null;
   const raw = clock.getDelta();
   const even = beat.even(t); // steadier than when each one happened to be drawn
   const dt = Math.min(0.05, raw);
@@ -1968,8 +2022,9 @@ function frame(t) {
     if (now - shown > 1000) {
       shown = now;
       if (rate() !== pace.rate) pace.load(steps(), { rate: rate() }); // the screen turned out to be quicker
-      askScreen(pace.fast);
-      if (settings.count) $('#ride-fps').textContent = pace.fps ? `${Math.round(pace.fps)} fps · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${tired ? ' · 120 ไม่ทัน ใช้ 60' : ''}` : '';
+      askScreen(pace.fast || picture.pair);
+      if (picture.pair) lookAtGlass();
+      if (settings.count) $('#ride-fps').textContent = figuresLine();
     }
     return;
   }
@@ -2053,7 +2108,7 @@ const setPage = new SettingsPage({
   touch: hasTouch,
   riding: () => ride.active,
   quickScreen,
-  tired: () => tired,
+  tired: () => tired && why,
   trial: {
     by: FOUND,
     can: () => !ride.race?.friends && !ride.show && !ride.loading,

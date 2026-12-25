@@ -61,13 +61,29 @@ if (await until('the bike', () => $('html.ready'))) {
       await w(3200);
       const s = (performance.now() - t) / 1000;
       const c = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d');
-      c.drawImage($('#stage canvas'), 0, 0, 64, 36);
+      // straight after drawing: an ordinary canvas is empty again later on
+      await new Promise((r) => requestAnimationFrame(() => r(c.drawImage($('#stage canvas'), 0, 0, 64, 36))));
       const seen = new Set();
       const d = c.getImageData(0, 0, 64, 36).data;
       for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
       const { share, lean, fast, rate } = V.pace;
       console.log('     called ' + (calls / s).toFixed(0) + ' times a second, best ' + V.beat.best.toFixed(1) + ' ms, drew ' + ((V.renderer.info.render.frame - n) / s).toFixed(0) + ' (each more than one pass), ' + V.pace.fps.toFixed(0) + ' pictures, share ' + share.toFixed(2) + (lean ? ', nothing mirrored' : '') + (fast ? ', fast' : ', settled at 60') + ', asked for ' + rate);
-      ok(seen.size > 30, 'drawn through a canvas that was handed over: ' + seen.size + ' colours on the page');
+      ok(seen.size > 30, (V.beat.pair ? 'two pictures in one canvas: ' : 'drawn through a canvas that was handed over: ') + seen.size + ' colours on the page');
+      if (V.beat.pair) { // the app moves the lower one up in time; a simulated screen shows only 60, where the page gives up after a while
+        const app = window.ZX6RApp;
+        const { shown } = app;
+        const all = [0, 0, 0, 0, 0];
+        app.shown = async () => { const l = await shown(); l.forEach((v, i) => { all[i] += v; }); return l; };
+        const { frame } = V.pace;
+        V.pace.frame = () => {};
+        V.pace.fast = true;
+        await w(3400);
+        const { pair } = V.picture;
+        await app.shown();
+        app.shown = shown;
+        V.pace.frame = frame;
+        ok(pair && all[2] > 3 && Math.abs(all[2] - all[3]) <= Math.max(2, all[2] * 0.2), 'the app shows both of them: ' + all.map((v) => +v.toFixed(1)).join(' '));
+      }
     }
     await w(4000 * slow);
     // the other light of the day, and back

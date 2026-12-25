@@ -961,6 +961,8 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .ride-grip em { top: calc(100% + 5px); bottom: auto; width: 42px; box-sizing: border-box; padding: 3px 0; font-size: 10.5px; }
   #ride-near { position: absolute; top: calc(100% + 5px); left: 0; right: 0; margin: 0; font-size: 12px; text-shadow: 0 0 3px #0b0d0f, 0 1px 6px #0b0d0f; }
   #ride-warn, #ride-result, #ride-fall, #ride-hint { top: calc(var(--top) + 70px); }
+  /* in a race the names of the two nearest are there already */
+  #ride[data-race] #ride-warn, #ride[data-race] #ride-result, #ride[data-race] #ride-fall, #ride[data-race] #ride-hint { top: calc(var(--top) + 90px); }
   #ride-fall { max-width: calc(100vw - 2 * var(--side) - 270px); }
   #ride .pedal.held { opacity: 0.85; }
   #ride-warn:not([hidden]) ~ .ride-dash #ride-near, #ride-fall:not([hidden]) ~ .ride-dash #ride-near, #ride-result:not(:empty) ~ .ride-dash #ride-near, #ride-hint:not(.gone) ~ .ride-dash #ride-near { visibility: hidden; }
