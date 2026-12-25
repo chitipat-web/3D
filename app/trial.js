@@ -44,47 +44,11 @@ if (await until('the bike', () => $('html.ready'))) {
       console.log(`COST ${what}: ${list[3][0].toFixed(2)} ms a picture (from ${list[0][0].toFixed(2)} to ${list[6][0].toFixed(2)}), page ${list[3][1].toFixed(2)} ms` + (count ? `, ${(cmds / (7 * n)).toFixed(0)} commands` : ''));
     };
 
-    const no = () => {};
-    const swap = (o, k, v) => { const own = Object.prototype.hasOwnProperty.call(o, k); const was = o[k]; o[k] = v; return () => { if (own) o[k] = was; else delete o[k]; }; };
-    const hide = (...l) => { const off = l.filter((o) => o && o.visible); for (const o of off) o.visible = false; return () => { for (const o of off) o.visible = true; }; };
-    const world = (re) => { const l = []; ride.world.traverse((o) => o.isMesh && re.test(o.name) && l.push(o)); return hide(...l); };
-    const pass = (what, share, n, on) => cost(what, share, 'chase', n, {}).catch((e) => console.log('BAD ' + e)).finally(on);
-    const tests = {
-      'as it is': () => no,
-      'bones in the middle': () => swap(V.drawing, 'early', false),
-      'no rider': () => hide(ride.rider.group),
-      'no rivals': () => hide(...ride.race.rivals.map((r) => r.bike.group)),
-      'no own bike and rider': () => hide(ride.rig),
-      'no world': () => hide(ride.world),
-      'no sky': () => hide(ride.sky),
-      'no shadow': () => swap(V.renderer.shadowMap, 'render', no),
-      'no cube': () => swap(ride.around, 'draw', no),
-      'no trees and grass': () => world(/Tree|Grass|Bush|Country|Hills/),
-      'no fences and rails': () => world(/Fence|Rail|Wire|Shoulder|Posts/),
-      'no pits and crowd': () => world(/Pit|Garage|Crowd|Stand/),
-      'three corners a draw': () => { const a = ['drawElements', 'drawElementsInstanced'].map((k) => { const f = P[k]; P[k] = function (m, c, t, o, i) { return k === 'drawElements' ? f.call(this, m, Math.min(c, 3), t, o) : f.call(this, m, Math.min(c, 3), t, o, 1); }; return () => (P[k] = f); }); return () => a.forEach((f) => f()); },
-      'as it is, again': () => no,
-    };
-    const keep = PART === 'ride' ? 1 : 0;
-    if (PART === 'ride') {
-      for (const [k, f] of Object.entries(tests)) await pass(k, 0.12, 14, f());
-      await cost('from the saddle', 0.12, 'rider', 14);
-    } else {
-      const { invalidateFramebuffer } = P;
-      for (let t = 0; t < 3; t++) {
-        await cost('at 100%', 1, 'chase', 8);
-        P.invalidateFramebuffer = no;
-        await cost('at 100%, samples kept', 1, 'chase', 8);
-        P.invalidateFramebuffer = invalidateFramebuffer;
-        V.drawing.early = false;
-        await cost('at 100%, bones in the middle', 1, 'chase', 8);
-        V.drawing.early = true;
-        V.picture.edges = 1;
-        await cost('at 100%, one sample', 1, 'chase', 8);
-        V.picture.edges = 4;
-        await cost('at 60%', 0.6, 'chase', 8);
-      }
-      console.log('     ' + gl.getSupportedExtensions().join(' '));
+    for (let turn = 0; turn < 3; turn++) {
+      await cost('hardly any pixels', 0.12, 'chase', 14);
+      await cost('at 60%', 0.6, 'chase', 10);
+      await cost('at 100%', 1, 'chase', 8);
+      await cost('from the saddle at 60%', 0.6, 'rider', 10);
     }
     await cost('count', 0.12, 'chase', 4, { count: true });
   }

@@ -22,7 +22,7 @@ jobs:
         # xcode-27: what goes to TestFlight is built there too, and tried as if
         # its screen showed 120 pictures a second. The older Macs and iPhones:
         # macos-15-intel only when asked for from the Actions tab
-        include: [{"mac":"xcode-27","part":"ride"},{"mac":"xcode-27","part":"again"}]
+        include: [{"mac":"xcode-27","part":"both"}]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,23 +39,19 @@ jobs:
       - run: npm ci --ignore-scripts
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      - run: node node_modules/esbuild/install.js && node tools/app-page.mjs app/ios/page
-      - name: Build for the simulator
-        run: |
-          xcodebuild -version
-          xcodebuild -project app/ios/ZX6R.xcodeproj -scheme ZX6R -configuration Debug -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO -quiet build
-      - uses: actions/upload-artifact@v4
-        if: matrix.part == 'all'
-        with:
-          name: ipa-${{ matrix.mac }}
-          path: out/zx6r-2019-unsigned.ipa
-      - name: Try it on a simulated iPhone
+      - run: |
+          node node_modules/esbuild/install.js
+          mkdir old && git fetch -q --depth 1 origin main && git archive FETCH_HEAD src assets app tools index.html package.json server | tar x -C old && ln -s "$PWD/node_modules" old/node_modules
+          cp app/trial.js old/app/trial.js
+          for d in old .; do (cd $d && node tools/app-page.mjs app/ios/page && xcodebuild -project app/ios/ZX6R.xcodeproj -scheme ZX6R -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO -quiet build); done
+      - name: Both on one simulated iPhone
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for pro in (0, 1) for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone') and ('Pro' in x['name']) >= pro][-1])")
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b
-          PART=${{ matrix.part }} SLOW=3 app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
+          sysctl -n machdep.cpu.brand_string
+          for n in 1 2; do for d in old .; do SLOW=3 PATIENCE=420 app/ios/trial.sh $d/build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial/$([ $d = old ] && echo old || echo new)$n || true; done; done
+          grep -a COST out/trial/*/trial.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
