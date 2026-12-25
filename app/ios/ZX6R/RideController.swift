@@ -17,7 +17,7 @@ final class RideController: UIViewController {
     private let again = UIButton(type: .system)
     private let share = UIButton(type: .system)
     private var link: CADisplayLink?
-    private var next = 0 // the picture to come
+    private var coming = 0 // the picture to come
     private var tick: CFTimeInterval = 1.0 / 60 // from one beat of the screen to the next
     private var pace = RidePlayer.Pace()
     private var same: Double?
@@ -167,7 +167,7 @@ final class RideController: UIViewController {
 
     private func show(_ best: RidePlayer.Pace) {
         pace = best
-        next = 0
+        coming = 0
         figures.begin()
         told = CACurrentMediaTime()
         again.isHidden = false
@@ -194,7 +194,7 @@ final class RideController: UIViewController {
                     return
                 }
                 let t = CACurrentMediaTime()
-                player.draw(next, on: drawable.texture, with: commands)
+                player.draw(coming, on: drawable.texture, with: commands)
                 let (figures, under) = (self.figures, self.under)
                 drawable.addPresentedHandler { figures.shown($0.presentedTime) }
                 commands.addCompletedHandler { c in
@@ -204,7 +204,7 @@ final class RideController: UIViewController {
                 commands.present(drawable)
                 commands.commit()
                 figures.own(CACurrentMediaTime() - t)
-                next = (next + 1) % player.ride.frames.count
+                coming = (coming + 1) % player.ride.frames.count
             }
         }
         if link.timestamp - told > 0.5 {
