@@ -150,8 +150,12 @@ export class Beat {
     }
     this.gaps.push(gap);
     if (this.gaps.length < 40) return;
+    const mean = this.gaps.reduce((s, x) => s + x) / this.gaps.length;
     this.gaps.sort((a, b) => a - b);
     this.lately = nice(this.gaps[10]);
+    // A busy iPhone calls late, and then the next time all the sooner: 22 ms, 11,
+    // 22, 11. That is still 60 a second, unless all of them together are quicker.
+    if (webkit && this.lately < 15 && mean > 13) this.lately = SIXTY;
     // Where calls come with the beat of the screen, a few close together tell
     // how quick it is, however long the pictures between take. An iPhone's do not.
     this.gap = Math.min(this.gap, webkit ? this.lately : nice(this.gaps[3]));

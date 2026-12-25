@@ -82,7 +82,7 @@ if (await until('the bike', () => $('html.ready'))) {
         await app.shown();
         app.shown = shown;
         V.pace.frame = frame;
-        ok(pair && all[2] > 3 && Math.abs(all[2] - all[3]) <= Math.max(2, all[2] * 0.2), 'the app shows both of them: ' + all.map((v) => +v.toFixed(1)).join(' '));
+        ok(pair && all[2] > 3 && Math.abs(all[2] - all[3]) <= Math.max(2, all[2] * 0.2), 'the app shows both of them: ' + all.map((v) => +v.toFixed(1)).join(' ') + (pair ? '' : ', but there were not two') + (V.beat.native ? ', called quickly already' : ''));
       }
     }
     await w(4000 * slow);

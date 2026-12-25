@@ -246,4 +246,22 @@ for (const [name, o] of Object.entries({ 'iPhone, 60 calls in whole ms': { hz: 6
   console.error = error;
   ok(told === 1 && said === 4, `all of them fail: told ${told} time, ${said - 1} errors written`);
 }
+// How often does an iPhone call? The app shows two pictures for each call, unless
+// the calls themselves are quick already; a busy one's uneven calls are not.
+Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' }, configurable: true });
+const { Beat: Theirs } = await import('../src/beat.js?iphone');
+for (const [what, gaps, native] of [
+  ['even at 60', [16.7], false],
+  ['late and early in turn', [22.2, 11.1], false],
+  ['now and then two beats late', [33.3, 11, 12, 11, 16.3], false],
+  ['busy, then even at 60', [...Array(80).fill([24, 9.3]).flat(), 16.7], false],
+  ['at 120 by itself', [8.3], true],
+  ['at 120 by itself, sometimes late', [8.3, 8.3, 8.3, 8.3, 16.7], true],
+]) {
+  const b = new Theirs({ draw() {}, pace: () => 'quick', pair: true, stuck() {} });
+  let t = 1000;
+  for (let i = 0; i < 400; i++) b.call((t += gaps[Math.min(i, gaps.length > 9 ? gaps.length - 1 : Infinity) % gaps.length]));
+  ok(b.native === native && b.half() === !native && Math.abs(b.best - 1000 / 120) < 0.4, `calls ${what}: ${native ? 'quick already' : 'two pictures for each'}, best ${b.best.toFixed(1)} ms`);
+}
+
 process.exit(bad ? 1 : 0);

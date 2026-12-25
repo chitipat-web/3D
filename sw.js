@@ -39,7 +39,7 @@ const FILES = {
  "src/baked/sky.js": "c89fdfef8d0bc0390b9e",
  "src/baked/trees.js": "0d584b43b21e4f17a69e",
  "src/baked/trees3.js": "ef16504a9881346de76f",
- "src/beat.js": "b2df030ba8d693294ba8",
+ "src/beat.js": "d1f7894d3fc81b86b26c",
  "src/bike-pages.js": "f25d2043b2c2f56af9ce",
  "src/bike-sounds.js": "2824c0fb03b71a7f7d58",
  "src/bikes.js": "324132aee90d9a313f1d",
