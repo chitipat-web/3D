@@ -141,6 +141,7 @@ final class RidePlayer: @unchecked Sendable {
         }
         var anew: [[Int]: Int] = [:]
         var forms: [Shape] = []
+        let (raw, buffers) = (file.bytes, ride.buffers) // not all of this object is there yet
         for s in ride.shapes {
             let corners: [Corner] = s.attrs.map { a in
                 let (place, b, offset) = (a[0], a[1], a[6])
@@ -152,7 +153,7 @@ final class RidePlayer: @unchecked Sendable {
                 guard how.anew else { return Corner(slot: Self.first + place, live: -1, at: places[b] + offset) }
                 let key = [b, a[2], a[3], a[4], a[5], offset]
                 if anew[key] == nil {
-                    let new = Self.floats(file.bytes + ride.buffers[b].at + offset, ride.buffers[b].size - offset, a[2], a[3], a[4], a[5])
+                    let new = Self.floats(raw + buffers[b].at + offset, buffers[b].size - offset, a[2], a[3], a[4], a[5])
                     anew[key] = new.withUnsafeBytes { put($0.baseAddress!, $0.count) }
                 }
                 return Corner(slot: Self.first + place, live: -1, at: anew[key]!)
