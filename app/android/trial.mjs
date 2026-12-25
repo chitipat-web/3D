@@ -92,7 +92,7 @@ try {
   await tryFor('the home screen', () => /launcher/i.test(front()), 40);
   // drawn without a graphics card one frame takes seconds, which Android would
   // take for a hang: it does not watch the clock on an app being debugged
-  adb('shell', 'am', 'set-debug-app', APP);
+  adb('shell', 'am', 'set-debug-app', '--persistent', APP); // also after the phone restarts it
   adb('shell', 'am', 'start', '-W', '-n', APP + '/.MainActivity');
   await connect();
   let was = '';
