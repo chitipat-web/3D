@@ -9,9 +9,9 @@ import { air } from './ride-air.js';
 
 // lies on the ground, is too thin to matter, or (the country) would come up
 // before the road where that dips
-const FLAT = /^(Country|Road|Kerbs|KerbStrips|Rubber|Repairs|SkidMarks|RunOff|RunOffPaint|Gravel|Shoulder|GridBoxes|StartLine|PitLane|PitMarks|PaddockGround|TreeShadows|LongGrass|Verge|GarageInside|PitRooms|PitGlass|PitNet|Water)$/;
+const FLAT = /^(Country|Road|Kerbs|KerbStrips|Rubber|Repairs|SkidMarks|RunOff|RunOffPaint|Gravel|Shoulder|GridBoxes|StartLine|PitLane|PitMarks|PaddockGround|TreeShadows|LongGrass|Verge|Garage(?:Inside|Bikes|Screens|Numbers)|Pit(?:Rooms|Things)|PitGlass|PitNet|Water)$/;
 // and what does not show in the lake: the banks do
-const DROWNED = /^(Water|KerbStrips|Rubber|Repairs|SkidMarks|RunOffPaint|GridBoxes|StartLine|PitMarks|LongGrass|Verge|GarageInside|PitRooms)$/;
+const DROWNED = /^(Water|KerbStrips|Rubber|Repairs|SkidMarks|RunOffPaint|GridBoxes|StartLine|PitMarks|LongGrass|Verge|Garage(?:Inside|Bikes|Screens|Numbers)|Pit(?:Rooms|Things))$/;
 const LOW = -0.02; // the cut goes this far below the plane, so that no gap shows under the tyres
 
 export class Mirror {
@@ -20,6 +20,7 @@ export class Mirror {
     this.to = seen || { mirror: air.airMirror, look: air.airLook, seen: air.airSeen };
     this.not = seen ? DROWNED : FLAT;
     this.camera = new THREE.PerspectiveCamera();
+    this.camera.userData.apart = true;
     this.plane = new THREE.Plane();
     this.at = new THREE.Vector3();
     this.up = new THREE.Vector3(0, 1, 0);

@@ -9,7 +9,8 @@ import { cut, glowing, layered, matte, mirrored, offset, ribbon, std, stony, upr
 import { asphalt, grass, gravel, kerb, paintedStrip, reseed, rnd, rubber, smooth, span, tuft } from './ride-textures.js';
 import { buildTrackside } from './ride-trackside.js';
 import { createHills, grounded, standing } from './ride-air.js';
-import { covered, grained, soaked } from './ride-scans.js';
+import { covered, grained, meanOf, soaked } from './ride-scans.js';
+import { dressed, hasGrass, pick } from './ride-grass.js';
 import { plant } from './ride-trees.js';
 import { verge } from './ride-verge.js';
 import { createWater } from './ride-water.js';
@@ -48,8 +49,8 @@ function sealed(track, from, steps, at) {
 const CALM = new THREE.Color(0.78, 0.66, 0.74); // long grass as pale as the scan next to it
 
 // small: fewer trees, tufts and corners, for a phone; fine: sharp surfaces all
-// the same; real: surfaces from scans (src/ride-scans.js) in place of painted ones
-export function createWorld(track, { small = false, fine = !small, real = false } = {}) {
+// the same; round: so far off trees stand in the round, m; real: surfaces from scans (src/ride-scans.js) in place of painted ones
+export function createWorld(track, { small = false, fine = !small, real = false, round = 0 } = {}) {
   reseed(20190636);
   const world = new THREE.Group();
   world.name = 'Circuit';
@@ -253,11 +254,11 @@ export function createWorld(track, { small = false, fine = !small, real = false 
   }
 
   // ---- everything that stands along the road; it says where no trees grow
-  const clear = buildTrackside(track, world, { small, slow, tar: tar.plain, real });
+  const clear = buildTrackside(track, world, { small, slow, tar: tar.plain, real, rich: real && fine });
 
   // ---- woods and bushes, and where their shadows go
-  const trees = plant(track, clear, { small, real });
-  world.add(trees.mesh, trees.far);
+  const trees = plant(track, clear, { small, real, round });
+  world.add(trees.mesh, trees.far, ...(trees.near?.meshes ?? []));
   world.userData.trees = trees;
 
   // ---- longer grass along the barriers, where no mower gets
@@ -277,22 +278,30 @@ export function createWorld(track, { small = false, fine = !small, real = false 
       const [x, z] = track.point(j, d);
       list.push([x + Math.cos(track.yaw[j]) * (i - j) * track.step, shoulder(track, j, d) + (i - j) * track.step * track.climb[j], z - Math.sin(track.yaw[j]) * (i - j) * track.step, close < 0.93 ? span(0.22, 0.55) : span(0.07, 0.13)]);
     }
-    const card = mergeGeometries([0, 1].map((a) => new THREE.PlaneGeometry(1.5, 1).translate(0, 0.48, 0).rotateY(a * 1.5)));
+    const scanned = real && hasGrass();
+    const card = mergeGeometries([0, 1].map((a) => new THREE.PlaneGeometry(scanned ? 2 : 1.5, 1).translate(0, 0.48, 0).rotateY(a * 1.5)));
     // lit from above, whichever way the card faces
     for (let k = 0; k < card.attributes.normal.count; k++) card.attributes.normal.setXYZ(k, 0, 1, 0);
-    const blade = matte(through(upright(grounded(std({ map: tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8));
+    const blade = matte(through(upright(grounded(std({ map: scanned ? null : tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8));
+    if (scanned) dressed(blade);
+    // the pictures are all equally light: as light as the lawn, and a little of its green
+    const lawn = scanned ? new THREE.Color(...meanOf('grass').toArray()) : null;
+    const light = lawn ? lawn.r * 0.3 + lawn.g * 0.6 + lawn.b * 0.1 : 1;
+    lawn?.multiplyScalar(1 / light).lerp(new THREE.Color(0.92, 1, 0.94), 0.72).multiplyScalar((light / 0.17) * 0.92);
     const lay = (list, name, tall = 1, tint = [1, 1, 1]) => {
-      const im = new THREE.InstancedMesh(card, blade, list.length);
+      const im = new THREE.InstancedMesh(scanned ? card.clone() : card, blade, list.length);
+      if (scanned) im.geometry.setAttribute('cell', new THREE.InstancedBufferAttribute(Float32Array.from(list, ([, , , h]) => pick(rnd(), { warm: track.course.woods.warm, short: h < 0.15 })), 1));
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const Y = new THREE.Vector3(0, 1, 0);
       const col = new THREE.Color();
       list.forEach(([x, y, z, h], k) => {
-        m.compose(new THREE.Vector3(x, y - 0.02, z), q.setFromAxisAngle(Y, rnd() * 3.2), new THREE.Vector3(h * span(0.9, 1.7) * tall, h, h * tall));
+        m.compose(new THREE.Vector3(x, y - 0.02, z), q.setFromAxisAngle(Y, rnd() * 3.2), new THREE.Vector3(h * span(0.9, scanned ? 1.35 : 1.7) * tall, h, h * tall));
         im.setMatrixAt(k, m);
         const v = span(0.85, 1.2);
         im.setColorAt(k, col.setRGB(v * span(0.95, 1.2), v, v * 0.95));
-        if (real) im.setColorAt(k, col.multiply(CALM));
+        if (scanned) im.setColorAt(k, col.multiply(lawn));
+        else if (real) im.setColorAt(k, col.multiply(CALM));
         if (tall !== 1) im.setColorAt(k, col.setRGB(col.r * tint[0], col.g * tint[1], col.b * tint[2]));
       });
       im.name = name;
@@ -317,12 +326,14 @@ export function createWorld(track, { small = false, fine = !small, real = false 
   const cells = cut(world, {
     cells: track.course.cells,
     area: [Math.min(...track.x), Math.min(...track.z), Math.max(...track.x), Math.max(...track.z)],
-    far: { LongGrass: 170, Reeds: 260, AirFence: 520, MarshalPosts: 520, RailPosts: 300 },
+    far: { LongGrass: 170, Reeds: 260, AirFence: 520, MarshalPosts: 520, RailPosts: 300, PitThings: 170, PitFront: 260, GarageScreens: 200 },
   });
   if (track.course.lake) world.add((world.userData.water = createWater(track, { real })));
   world.userData.look = (at) => {
     cells(at);
     blades?.(at);
+    trees.near?.look(at);
+    for (const f of clear.near) f(at);
   };
   world.traverse((o) => {
     if (real && o.isMesh && o.material.isMeshStandardMaterial && !o.material.edits?.some(([k]) => k === 'ground' || k === 'indoors') && !o.userData.cards) standing(o.material);

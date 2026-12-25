@@ -11,6 +11,7 @@ const FAR = 9000; // the sky is that far
 export class RearView {
   constructor() {
     this.camera = new THREE.PerspectiveCamera();
+    this.camera.userData.apart = true;
     this.camera.near = NEAR;
     this.camera.far = FAR;
     // back, and only as high and low as the glasses show

@@ -135,7 +135,7 @@ if (await until('the bike', () => $('html.ready'))) {
       if (part === 'make') { ok(true, 'made: ' + JSON.stringify(file.clip) + ' ' + file.size + ' bytes in ' + ((Date.now() - t) / 1000).toFixed(0) + ' s'); $('.clip-done .clip-shut').click(); break; }
       const v = $('#clip-video');
       v.muted = true;
-      await until('it to be ready to play', () => v.readyState > 1 || v.error, 20000);
+      await until('it to be ready to play', () => v.readyState > 1 || v.error, 45000);
       v.play().catch(() => {});
       await until('it to play', () => v.currentTime > 0.1 || v.error, 20000);
       const c = Object.assign(document.createElement('canvas'), { width: 64, height: 36 });
@@ -201,7 +201,8 @@ if (await until('the bike', () => $('html.ready'))) {
       ok(V.ride.world.userData.track.course.id === 'hills' && V.renderer.info.memory.textures <= textures + 16, 'the circuit with the hills: ' + geometries + ' meshes and ' + textures + ' pictures before, ' + V.renderer.info.memory.geometries + ' and ' + V.renderer.info.memory.textures + ' now');
       await until('the lights', () => race.t > 0, 60000);
       V.ride.coast();
-      await w(9000 * slow);
+      await until('the computer riders to be on their way', () => race.rivals.every((r) => r.s > 20), 60000);
+      await w(2000);
       console.log('STEP race');
       const { voices } = V.engine.crowd || {};
       ok(race.rivals.length === 2 && race.rivals.every((r) => r.s > 20 && r.bike.group.visible), 'computer riders ' + race.rivals.map((r) => r.s.toFixed(0)).join(' and ') + ' m on, place ' + $('#race-place').textContent + ', ' + (voices ? voices.filter((v) => v.id !== null).length + ' of them heard' : 'no sound'));

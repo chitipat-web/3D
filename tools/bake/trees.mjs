@@ -14,7 +14,7 @@ const SS = 3; // drawn this much larger first
 export const KINDS = ['oak', 'lime', 'poplar', 'spruce', 'pine', 'birch', 'bush', 'hedge'];
 
 const { PI, cos, sin, sqrt, abs, min, max, hypot, floor, exp, random } = Math;
-function random32(seed) {
+export function random32(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -26,7 +26,7 @@ function random32(seed) {
 }
 
 // ---------------------------------------------------------------- growing
-class Tree {
+export class Tree {
   constructor(seed) {
     this.rnd = random32(seed);
     this.wood = []; // [x0,y0,z0, x1,y1,z1, r0,r1, shade]
@@ -147,7 +147,7 @@ function crown(t, { n, y, rx, ry, size, want, shell = 0.72, squash = 0.8 }) {
 }
 
 const srgb = (r, g, b) => [r, g, b].map((v) => (v / 255) ** 2.2);
-const make = {
+export const make = {
   oak(t) {
     // heavy lobes with gaps between them, on limbs that part low down
     const g = t.grow({ lobes: crown(t, { n: 15, y: 5.5, rx: 4, ry: 3.7, size: 1.55, want: 5200, shell: 0.8, squash: 0.68 }), trunk: 1.3, step: 0.17, kill: 0.36 });
@@ -251,7 +251,7 @@ Tree.prototype.bough = function (y, a, long, sag, up) {
 
 // ---------------------------------------------------------------- drawing
 // Straight down -w with u to the right and v up. Keeps the nearest thing.
-function draw(tree, [u, v, w], size, [W, H], [cu, cv]) {
+export function draw(tree, [u, v, w], size, [W, H], [cu, cv]) {
   const z = new Float32Array(W * H).fill(-1e9);
   const id = new Int32Array(W * H).fill(-1);
   const scale = H / size;
@@ -308,9 +308,16 @@ function draw(tree, [u, v, w], size, [W, H], [cu, cv]) {
   return { z, id, px, py, W, H, scale };
 }
 
-function picture(kind) {
+export function grown(kind) {
   const tree = new Tree(1000 + KINDS.indexOf(kind) * 77);
   make[kind](tree);
+  return tree;
+}
+
+const picture = (kind) => ({ kind, ...photo(grown(kind)) });
+// what is seen of it from the front, `whole` metres of it if that is given;
+// dim: how fast light fades on its way through the leaves, by the metre
+export function photo(tree, [cw, ch] = CELL, whole = 0, dim = 0.95) {
   // its extent, from the front
   let [x0, x1, y1] = [0, 0, 0];
   for (const l of tree.leaf) {
@@ -318,9 +325,8 @@ function picture(kind) {
     x1 = max(x1, l[0]);
     y1 = max(y1, l[1]);
   }
-  const [cw, ch] = CELL;
   const wide = 2 * max(-x0, x1) + 0.2;
-  const size = max(y1 + 0.15, (wide * ch) / cw); // metres over the height of the picture
+  const size = whole || max(y1 + 0.15, (wide * ch) / cw); // metres over the height of the picture
   const [W, H] = [cw * SS, ch * SS];
   const eye = draw(tree, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], size, [W, H], [0, size / 2]);
   // the sun a third of the way up, from four sides
@@ -372,7 +378,7 @@ function picture(kind) {
         const gx = min(N - 1, max(0, floor(mx + (rnd() - 0.5) * 7)));
         const gy = min(N - 1, max(0, floor(my + (rnd() - 0.5) * 7)));
         // light gets some way into the leaves
-        s += exp(-max(0, m.z[gy * N + gx] - md - 0.06) * 0.95);
+        s += exp(-max(0, m.z[gy * N + gx] - md - 0.06) * dim);
       }
       lit[q][c] += (on * s) / 3;
     });
@@ -419,7 +425,7 @@ function picture(kind) {
     for (let q = 0; q < 3; q++) col[c * 3 + q] = mc[q] / sum;
     for (let q = 0; q < 4; q++) lit[q][c] = ml[q] / sum;
   }
-  return { kind, size, leaves: tree.leaf.length, wood: tree.wood.length, light: ml.map((v) => +(v / sum).toFixed(3)), cover, col, lit };
+  return { size, leaves: tree.leaf.length, wood: tree.wood.length, light: ml.map((v) => +(v / sum).toFixed(3)), cover, col, lit };
 }
 
 if (!isMainThread && workerData?.trees) {

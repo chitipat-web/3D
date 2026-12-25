@@ -15,6 +15,7 @@ import { createWorld } from './ride-world.js';
 import { LOOKS, SUN, air, cloudAt, createSky, drift, loadSky, lookOf, looksFor, outdoorEnvironment, setLook } from './ride-air.js';
 import { Shade } from './ride-shade.js';
 import { loadTrees } from './ride-trees.js';
+import { loadNear } from './ride-trees3.js';
 import { bodyPose, newBody } from './rider-pose.js';
 import { chainLinks } from './frame.js';
 import { GEARING } from './accessory-extras.js';
@@ -23,6 +24,8 @@ import { ReplayBar } from './replay-bar.js';
 import { Hands } from './hands.js';
 import { settings, detail } from './settings.js';
 import { loadPeople } from './ride-people.js';
+import { loadBikes } from './ride-garage.js';
+import { loadGrass } from './ride-grass.js';
 import { loadScans } from './ride-scans.js';
 import { Rain } from './ride-rain.js';
 import { Around } from './ride-around.js';
@@ -163,10 +166,10 @@ export class Ride {
       old.traverse((o) => {
         o.geometry?.dispose();
         if (o.isInstancedMesh) o.dispose();
-        for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture) t.dispose();
+        for (const m of [o.material ?? []].flat()) for (const t of Object.values(m)) if (t?.isTexture && !t.userData.kept) t.dispose();
       });
     }
-    this.world = createWorld(this.track, { small: fine < 2, fine: fine > 0, real });
+    this.world = createWorld(this.track, { small: fine < 2, fine: fine > 0, real, round: real ? [0, 55, 80][fine] : 0 });
     Object.assign(this.world.userData, { track: this.track, fine, real });
     this.casts = new Shade(this.renderer, this.track, this.world, { fine, real });
     this.drawnLook = null;
@@ -479,7 +482,7 @@ export class Ride {
     cover.hidden = false;
     document.documentElement.classList.add('loading-ride');
     this.real = settings.scene === 'real';
-    await Promise.all([paint(), ready(), this.#loadSky(), loadTrees(), this.real && loadScans(detail() > 0), this.real && loadPeople()]);
+    await Promise.all([paint(), ready(), this.#loadSky(), loadTrees(), this.real && detail() > 0 && loadNear(), this.real && loadGrass(), this.real && detail() > 0 && loadBikes(), this.real && loadScans(detail() > 0), this.real && loadPeople()]);
     this.hooks.onEnter();
     await this.hooks.shade();
     const old = this.#build();

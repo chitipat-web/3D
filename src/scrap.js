@@ -30,7 +30,9 @@ export function dropDepth(renderer, target) {
 
 // A picture made of pixels that goes to the graphics card once and stays there:
 // the page need not keep them as well. (A lost graphics card starts it anew.)
+// It must not be thrown away with the circuit that shows it: see `kept`.
 export function sent(texture) {
+  texture.userData.kept = true;
   texture.onUpdate = () => {
     const { width, height } = texture.image;
     texture.image = { data: null, width, height };

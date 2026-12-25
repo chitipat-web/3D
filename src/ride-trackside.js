@@ -7,7 +7,10 @@ import { box, indoors, mirrored, offset, pillow, ribbon, std, tinted } from './r
 import { grained, weathered } from './ride-scans.js';
 import { grounded } from './ride-air.js';
 import { crowd as seated, people as spectators } from './ride-people.js';
+import { human } from './ride-crew.js';
+import { dressFront, fitGarages, lounge, pane } from './ride-garage.js';
 import { mainStand } from './ride-mainstand.js';
+import { layThings, marshalPost, nearby, tyreStacks } from './ride-objects.js';
 import { banner, canvas, concrete, crowd, garage, rnd, smooth, span, texture, tyres, wire } from './ride-textures.js';
 
 const { atan, atan2, cos, floor, hypot, max, min, PI, round, sin } = Math;
@@ -32,11 +35,14 @@ function person(x, y, z, suit, hat, turn = 0) {
 }
 
 // Builds it all into `world`. slow: runs of samples where bikes brake.
-// Returns circles [x, z, radius] that trees keep out of.
-export function buildTrackside(track, world, { small = false, slow = [], tar = {}, real = false } = {}) {
+// rich: with everything that only shows from close by.
+// Returns circles [x, z, radius] that trees keep out of, and `near`: what to
+// call with the place of the camera.
+export function buildTrackside(track, world, { small = false, slow = [], tar = {}, real = false, rich = false } = {}) {
   const aged = (m, ...q) => (real ? weathered(m, ...q) : m);
   const paved = (m) => (real ? grained(grounded(m), 'tar', { lean: 1.5, tone: 1, old: 0.5 }) : m);
   const { n, step } = track;
+  const near = [];
   const clear = [];
   const add = (g, m, name, { receive = false, to = world } = {}) => {
     const o = new THREE.Mesh(g, m);
@@ -140,7 +146,9 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
         g.push(c.rotateY(track.yaw[track.at(i)] + PI / 2).translate(x, lie(i, s * front(i)), z));
       }
     }
-    add(mergeGeometries(g), std({ map: tyres(), roughness: 0.82, side: THREE.DoubleSide }), 'TyreWalls', { receive: true });
+    const rubber = std({ map: tyres(), roughness: 0.82, side: THREE.DoubleSide });
+    add(mergeGeometries(g), rubber, 'TyreWalls', { receive: true });
+    if (rich) near.push(tyreStacks(track, walls, { map: rubber.map, front: (i, s) => rail(i, s) - 1.04, lie, world }));
     const spots = walls.flatMap(({ side: s, a2, b2 }) => along((i) => s * (track.wall(i, s) + 0.44), a2, b2, 3.02));
     instances(pillow(2.98, 1.2, 0.94, 0.2).translate(0, 0.52, 0), std({ roughness: 0.5 }), spots, 'AirFence', (o, k) => o.setColorAt(k, C.set(['#e4e3de', '#e4e3de', GREEN, '#1c1e21'][k % 4]))).receiveShadow = true;
   }
@@ -157,57 +165,12 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     for (const s of [-1, 1]) instances(post(s), std({ color: '#8d9398', roughness: 0.55, metalness: 0.5 }), fences.filter((f) => f[0] === s).flatMap(([, a, b]) => along((i) => d(i, s), a, b, 4)), s < 0 ? 'FencePostsLeft' : 'FencePostsRight');
   }
 
-  // ---- boards behind the barrier, in rows of the same one
-  {
-    const kinds = [banner('NINJA ZX-6R', GREEN, '#ffffff'), banner('Kawasaki', '#14161a', '#f2f1ec'), banner('YAMAHA YZF-R6', '#1533ad', '#ffffff'), banner('KRT', '#17191c', '#6fce22'), banner('HONDA CBR600RR', '#f0efea', '#c4141c')];
-    const lists = kinds.map(() => []);
-    const legs = [];
-    let k = 0;
-    for (const [s, a, b] of RUNS) {
-      const spots = along((i) => s * (rail(i, s) + 0.62), a + 6, b - 6, 9.3, 4);
-      spots.forEach((q, j) => {
-        const row = floor(j / 4);
-        const w = q.i * step;
-        // gaps between the rows, and none in front of the stands and the bridge
-        if ((row * 7 + (s > 0 ? 3 : 0)) % 5 > 2 || j % 4 === 3) return;
-        if (!over && s < 0 && (w < 92 || w > track.length - 80)) return;
-        if (hides(track, q.x, q.z)) return;
-        k = (row * 3 + (s > 0 ? 1 : 0)) % kinds.length;
-        const board = () => new THREE.PlaneGeometry(9, 1.06);
-        const stand = (g) => g.rotateZ(-s * q.pitch).rotateY(q.yaw + (s > 0 ? PI : 0)).translate(q.x, q.y + 1.72, q.z);
-        lists[k].push(stand(board()));
-        legs.push(stand(board().rotateY(PI))); // bare from behind
-        for (const e of [-3.6, 3.6]) legs.push(new THREE.BoxGeometry(0.08, 2.3, 0.08).translate(q.x + cos(q.yaw) * e + sin(q.yaw) * s * 0.06, q.y + 1.05 + e * sin(q.pitch), q.z - sin(q.yaw) * e + cos(q.yaw) * s * 0.06));
-      });
-    }
-    lists.forEach((l, j) => l.length && add(mergeGeometries(l), std({ map: kinds[j], roughness: 0.65 }), 'Boards' + j));
-    // distance to the corner, where bikes brake hard
-    for (const d of [300, 200, 150, 100, 50]) {
-      const g = [];
-      for (const [k, c] of track.corners.entries()) {
-        const i = track.at(c.a - round(d / step));
-        const on = slow.find(([a, b]) => a < c.a && b > c.a - 6);
-        // only where it brakes hard, and not before the last corner is over
-        if (!on || track.lineV[track.at(on[0])] - track.lineV[track.at(on[1])] < 12 || (k && i < track.corners[k - 1].b + 5)) continue;
-        if (d > 200 && track.lineV[track.at(on[0])] < 70) continue; // only where bikes come in at 250 km/h
-        for (const s of [-1, 1]) {
-          const o = s * (rail(i, s) + 0.3);
-          const [x, z] = track.point(i, o);
-          const y = lie(i, o);
-          const sign = (turn) => new THREE.PlaneGeometry(1.2, 0.86).rotateY(track.yaw[i] - PI / 2 + turn).translate(x, y + 2.8, z);
-          legs.push(sign(PI));
-          g.push(sign(0), new THREE.BoxGeometry(0.07, 3, 0.07).translate(x + cos(track.yaw[i]) * 0.05, y + 1.4, z - sin(track.yaw[i]) * 0.05));
-        }
-      }
-      if (g.length) add(mergeGeometries(g), std({ map: banner(String(d), '#f1f0ea', '#15171a', 256, 192), roughness: 0.7 }), 'Distance' + d);
-    }
-    add(mergeGeometries(legs), std({ color: '#6d7276', roughness: 0.6, metalness: 0.4 }), 'BoardLegs');
-  }
-
   // ---- marshal posts: a shelter, a light panel and two marshals
+  const posts = [];
   {
     const orange = '#d9600f';
-    const parts = [
+    const post = rich && marshalPost();
+    const parts = post ? post.shelter : [
       tinted(box(3.4, 1.1, 2.4, 0, -0.2, 0), '#a9aba7'),
       tinted(box(3.2, 2.1, 0.08, 0, 1.4, 1.05), orange), ...[-1.56, 1.56].map((x) => tinted(box(0.08, 2.1, 1.7, x, 1.4, 0.24), orange)),
       tinted(box(3.6, 0.12, 2.9, 0, 2.5, 0), '#e9e9e4'), tinted(box(3.2, 0.72, 0.07, 0, 0.7, -0.6), '#e9e9e4'), tinted(box(3.22, 0.16, 0.09, 0, 0.86, -0.6), orange),
@@ -232,12 +195,69 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     }
     put(track.at(round(track.course.post / step)), 1);
     instances(mergeGeometries(parts), paint, spots, 'MarshalPosts');
+    if (post) near.push(nearby(world, 'MarshalKit', mergeGeometries(post.kit), paint, spots, 190));
+    posts.push(...spots);
     const [c, g] = canvas(64, 48);
     g.fillStyle = '#04140a';
     g.fillRect(0, 0, 64, 48);
     g.fillStyle = '#2cf06a';
     for (let y = 2; y < 48; y += 4) for (let x = 2; x < 64; x += 4) g.fillRect(x, y, 2.4, 2.4);
     instances(new THREE.PlaneGeometry(1.36, 0.92).rotateY(PI).translate(2.35, 2.9, -0.985), new THREE.MeshBasicMaterial({ map: texture(c, { repeat: false }), color: new THREE.Color(1.3, 1.3, 1.3) }), spots, 'LightPanels');
+  }
+
+  // ---- boards behind the barrier, in rows of the same one
+  {
+    const kinds = [banner('NINJA ZX-6R', GREEN, '#ffffff'), banner('Kawasaki', '#14161a', '#f2f1ec'), banner('YAMAHA YZF-R6', '#1533ad', '#ffffff'), banner('KRT', '#17191c', '#6fce22'), banner('HONDA CBR600RR', '#f0efea', '#c4141c')];
+    const lists = kinds.map(() => []);
+    const legs = [];
+    const frames = [];
+    let k = 0;
+    for (const [s, a, b] of RUNS) {
+      const spots = along((i) => s * (rail(i, s) + 0.62), a + 6, b - 6, 9.3, 4);
+      spots.forEach((q, j) => {
+        const row = floor(j / 4);
+        const w = q.i * step;
+        // gaps between the rows, and none in front of the stands and the bridge
+        if ((row * 7 + (s > 0 ? 3 : 0)) % 5 > 2 || j % 4 === 3) return;
+        if (!over && s < 0 && (w < 92 || w > track.length - 80)) return;
+        if (hides(track, q.x, q.z)) return;
+        if (posts.some((p, k) => { // the marshals want to see, and help has to get out
+          const [a, b] = [(q.x - p.x) * cos(p.yaw) - (q.z - p.z) * sin(p.yaw), (q.x - p.x) * sin(p.yaw) + (q.z - p.z) * cos(p.yaw)];
+          return b > -6 && b < 4 && a < 7.8 && a > (rich && k % 3 < 2 ? -14.8 : -7.8);
+        })) return;
+        k = (row * 3 + (s > 0 ? 1 : 0)) % kinds.length;
+        const board = () => new THREE.PlaneGeometry(9, 1.06);
+        const stand = (g) => g.rotateZ(-s * q.pitch).rotateY(q.yaw + (s > 0 ? PI : 0)).translate(q.x, q.y + 1.72, q.z);
+        lists[k].push(stand(board()));
+        legs.push(stand(board().rotateY(PI))); // bare from behind
+        frames.push({ x: q.x, y: q.y + 1.72, z: q.z, yaw: q.yaw + (s > 0 ? PI : 0), pitch: -s * q.pitch });
+        for (const e of [-3.6, 3.6]) legs.push(new THREE.BoxGeometry(0.08, 2.3, 0.08).translate(q.x + cos(q.yaw) * e + sin(q.yaw) * s * 0.06, q.y + 1.05 + e * sin(q.pitch), q.z - sin(q.yaw) * e + cos(q.yaw) * s * 0.06));
+      });
+    }
+    lists.forEach((l, j) => l.length && add(mergeGeometries(l), std({ map: kinds[j], roughness: 0.65 }), 'Boards' + j));
+    // distance to the corner, where bikes brake hard
+    for (const d of [300, 200, 150, 100, 50]) {
+      const g = [];
+      for (const [k, c] of track.corners.entries()) {
+        const i = track.at(c.a - round(d / step));
+        const on = slow.find(([a, b]) => a < c.a && b > c.a - 6);
+        // only where it brakes hard, and not before the last corner is over
+        if (!on || track.lineV[track.at(on[0])] - track.lineV[track.at(on[1])] < 12 || (k && i < track.corners[k - 1].b + 5)) continue;
+        if (d > 200 && track.lineV[track.at(on[0])] < 70) continue; // only where bikes come in at 250 km/h
+        for (const s of [-1, 1]) {
+          const o = s * (rail(i, s) + 0.3);
+          const [x, z] = track.point(i, o);
+          const y = lie(i, o);
+          const sign = (turn) => new THREE.PlaneGeometry(1.2, 0.86).rotateY(track.yaw[i] - PI / 2 + turn).translate(x, y + 2.8, z);
+          legs.push(sign(PI));
+          g.push(sign(0), new THREE.BoxGeometry(0.07, 3, 0.07).translate(x + cos(track.yaw[i]) * 0.05, y + 1.4, z - sin(track.yaw[i]) * 0.05));
+        }
+      }
+      if (g.length) add(mergeGeometries(g), std({ map: banner(String(d), '#f1f0ea', '#15171a', 256, 192), roughness: 0.7 }), 'Distance' + d);
+    }
+    const steel = std({ color: '#6d7276', roughness: 0.6, metalness: 0.4 });
+    add(mergeGeometries(legs), steel, 'BoardLegs');
+    if (rich) near.push(nearby(world, 'BoardFrames', mergeGeometries([[8.8, 0.07, 0, 0.36], [8.8, 0.07, 0, -0.36], [0.07, 1, -1.3, 0], [0.07, 1, 1.3, 0]].map(([w, h, x, y]) => box(w, h, 0.05, x, y, -0.03))), std({ color: '#565b5f', roughness: 0.6, metalness: 0.4 }), frames, 120));
   }
 
   // ---- footbridge at the top of the hill
@@ -449,6 +469,8 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     put(mergeGeometries(Array.from({ length: floor(W / 18.6) }, (_, k) => plane(9, 0.74, P0 + 12 + k * 18.6, 0.54, 9.965, PI))), std({ map: banner('NINJA ZX-6R', '#eeece6', '#2c2f33', 1024, 84), roughness: 0.6 }), 'PitWallBoards');
 
     // where the team managers sit
+    const desks = [];
+    const views = []; // their screens
     const team = [GREEN, '#e4e5e6', '#1f4c94', '#a32020', '#e0a21c', '#2c3035'];
     for (let k = 0; k < floor((W - 22) / 19); k++) {
       const x = P0 + 22 + k * 19;
@@ -457,7 +479,17 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
       for (const e of [-2.4, 2.4]) parts.push(tinted(box(0.08, 2.6, 0.08, x + e, 1.75, 10.5), '#4a4f54'), tinted(box(0.08, 2.6, 0.08, x + e, 1.75, 11.9), '#4a4f54'));
       parts.push(tinted(box(4.8, 0.08, 0.6, x, 1.45, 10.7), '#d8dadb'));
       for (let q = 0; q < 4; q++) parts.push(tinted(box(0.8, 0.5, 0.05, x - 1.7 + q * 1.13, 1.85, 10.5), '#101418'));
-      for (let q = 0; q < 3; q++) if (rnd() < 0.8) parts.push(...person(x - 1.3 + q * 1.3, 0.5, 11.35, col === '#e4e5e6' ? '#2c3035' : col, DARK, span(-0.3, 0.3)));
+      const desk = rich ? (desks[floor(k / 3)] ||= []) : parts; // what only shows from close by
+      const wear = col === '#e4e5e6' ? '#2c3035' : col;
+      for (let q = 0; q < 3; q++) if (rnd() < 0.8) desk.push(...(real ? human(x - 1.3 + q * 1.3, 0.5, 11.35, { top: wear, legs: DARK, cap: DARK, arms: ['busy', 'crossed', 'hips'][floor(rnd() * 3)], turn: span(-0.3, 0.3), skin: k + q, headset: true, size: span(0.96, 1.05) }) : person(x - 1.3 + q * 1.3, 0.5, 11.35, wear, DARK, span(-0.3, 0.3))));
+      if (rich) {
+        for (let q = 0; q < 4; q++) views.push([x - 1.7 + q * 1.13, 1.85, 10.53]);
+        // stools, aerials, lockers under the desk, a rail at the back
+        for (let q = 0; q < 4; q++) desk.push(tinted(tube(0.17, 0.05, x - 1.8 + q * 1.2, 1.22, 11.72, 10), '#22252a'), tinted(tube(0.025, 0.7, x - 1.8 + q * 1.2, 0.86, 11.72, 6), '#9aa0a4'), tinted(box(0.34, 0.3, 0.04, x - 1.8 + q * 1.2, 1.5, 11.9), '#22252a'));
+        for (const e of [-1.9, 0.4, 2]) desk.push(tinted(tube(0.018, 1.7, x + e, 3.9, 11.4, 5), '#d4d8da'));
+        desk.push(tinted(box(0.5, 0.34, 0.5, x + 1.2, 3.27, 11.3), '#e4e6e7'), tinted(box(4.8, 0.7, 0.4, x, 0.86, 10.6), '#c9cdcf'), tinted(box(4.8, 0.045, 0.045, x, 1.5, 11.95), '#9aa0a4'));
+        for (const e of [-2.44, 2.44]) desk.push(tinted(box(0.03, 1.5, 1.3, x + e, 1.3, 11.2), col));
+      }
     }
 
     // garages: some open, some with the shutter down
@@ -471,13 +503,22 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     const shutters = [];
     const lights = [];
     const rooms = []; // where the sun does not reach
+    const skin = std({ vertexColors: true, roughness: 0.66, side: THREE.DoubleSide });
+    const dim = indoors(std({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
     const wall = '#dcdfe0';
     for (let k = 0; k <= bays; k++) parts.push(tinted(box(0.6, 4.4, 0.7, x0 + k * bw, 2.2, FRONT + 0.35), wall));
     for (let k = 0; k <= bays; k++) rooms.push(tinted(box(0.2, 4.4, deep, x0 + k * bw, 2.2, FRONT + deep / 2 + 0.3), '#c7cbcd'));
     rooms.push(tinted(box(L, 0.12, deep, mid, 4.34, FRONT + deep / 2), '#aeb3b6'), tinted(box(L, 0.03, deep, mid, 0.03, FRONT + deep / 2), '#6b7074'));
+    const open3 = (k) => (k * 7) % 5 < 3;
+    for (const g of desks) put(mergeGeometries(g), skin, 'PitFront');
+    if (rich) lights.push(...fitGarages({ to: yard0, put, views, paint: skin, dim, doors: shutters, bays, bw, x0, FRONT, deep, open: open3 }));
     for (let k = 0; k < bays; k++) {
       const x = x0 + (k + 0.5) * bw;
-      if ((k * 7) % 5 < 3) {
+      if (rich) {
+        if (open3(k)) for (const z of [2, 5]) lights.push(new THREE.PlaneGeometry(bw - 2.4, 0.2).rotateX(PI / 2).translate(x, 4.26, FRONT + z));
+        continue;
+      }
+      if (open3(k)) {
         const p = plane(bw - 0.2, 4.2, x, 2.1, FRONT + deep - 0.1, PI);
         const u = p.attributes.uv;
         for (let q = 0; q < 4; q++) u.setX(q, (u.getX(q) + (k % 4)) / 4);
@@ -503,16 +544,33 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
       for (const y of [5.75, 6.25]) parts.push(tinted(box(L, 0.05, 0.05, mid, y, FRONT - 1.15), '#8d9397'));
       for (let x = x0; x <= x0 + L; x += bw / 3) parts.push(tinted(box(0.09, 3.1, 0.1, x, 6.75, FRONT + 1.45), '#33383c'));
       for (let k = 0; k < 9; k++) parts.push(tinted(box(3.2, 1.1, 2.4, x0 + 12 + k * 20, 9.1, FRONT + 6), '#c3c8ca'));
+      if (rich) dressFront({ parts, L, mid, x0, FRONT, bw, bays, wall });
+    }
+    if (real) {
+      // a parapet of white panels under the rail
+      const edge = FRONT - (over ? 1.66 : 1.16);
+      for (let k = 0; k < bays * 3; k++) parts.push(tinted(box(bw / 3 - 0.08, 0.78, 0.03, x0 + (k + 0.5) * (bw / 3), 5.72, edge), k % 9 === 4 ? team[(k / 9 | 0) % 6] : '#dde1e2'));
     }
     // race control at the end of it
     const tx = x0 - 8;
     parts.push(tinted(box(12, 17, 12, tx, 8.5, FRONT + 6.4), '#e3e6e7'), tinted(box(13.4, 0.35, 13.4, tx, 17.1, FRONT + 6.4), '#f0f2f2'), tinted(box(12.1, 0.5, 12.1, tx, 13, FRONT + 6.4), over ? NAVY : GREEN));
     for (const e of [-3, 0, 3]) parts.push(tinted(tube(0.05, 5, tx + e, 19.6, FRONT + 6, 6), '#a5abaf'));
-    put(mergeGeometries(parts), std({ vertexColors: true, roughness: 0.66, side: THREE.DoubleSide }), 'PitBuilding');
-    put(mergeGeometries(rooms), indoors(std({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide })), 'PitRooms');
+    put(mergeGeometries(parts), skin, 'PitBuilding');
+    put(mergeGeometries(rooms), dim, 'PitRooms');
     for (const y of [15, 10.6, 7.6, 4.6]) glass.push(plane(11, y > 14 ? 2.7 : 1.5, tx, y, FRONT + 0.36, PI), plane(11, y > 14 ? 2.7 : 1.5, tx - 6.04, y, FRONT + 6.4, -PI / 2), plane(11, y > 14 ? 2.7 : 1.5, tx + 6.04, y, FRONT + 6.4, PI / 2));
-    put(mergeGeometries(glass), std({ color: '#26333b', roughness: 0.08, metalness: 0.5, envMapIntensity: 1.5 }), 'PitGlass');
-    put(mergeGeometries(inside), indoors(std({ map: garage(), emissive: '#ffffff', emissiveMap: garage(), emissiveIntensity: 0.3, roughness: 0.8 })), 'GarageInside');
+    if (real) {
+      const rooms = lounge();
+      glass.forEach((g) => pane(g, g.parameters.width));
+      put(mergeGeometries(glass), std({ map: rooms, emissive: '#ffffff', emissiveMap: rooms, emissiveIntensity: 0.3, roughness: 0.07, metalness: 0.22, envMapIntensity: 1.6 }), 'PitGlass');
+      // guests on the balcony, in groups
+      const guests = [];
+      for (let x = x0 + 3; x < x0 + L - 3; x += span(0.6, rnd() < 0.3 ? 9 : 1.1)) guests.push([x, 5.62, FRONT + (over ? -1.3 : -0.8) + span(0, 0.3)]);
+      add(seated(guests, rnd), people, 'Crowd', { to: yard0 }).userData.cards = true;
+    } else put(mergeGeometries(glass), std({ color: '#26333b', roughness: 0.08, metalness: 0.5, envMapIntensity: 1.5 }), 'PitGlass');
+    if (inside.length) {
+      const map = garage();
+      put(mergeGeometries(inside), indoors(std({ map, emissive: '#ffffff', emissiveMap: map, emissiveIntensity: 0.3, roughness: 0.8 })), 'GarageInside');
+    }
     put(mergeGeometries(lights), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.25, 2.3) }), 'GarageLights');
     const [sc, sg] = canvas(128, 128);
     for (let y = 0; y < 128; y += 8) {
@@ -555,5 +613,6 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     put(mergeGeometries(yard), std({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide }), 'Paddock');
     put(new THREE.PlaneGeometry(over ? L + 16 : 196, over ? 44 : 27).rotateX(-PI / 2).translate(over ? mid : 10, 0.05, over ? 65.6 : 49.4), paved(offset(std({ map: tar.map?.clone(), color: '#c9c9c9' }), -1, -6)), 'PaddockGround').material.map?.repeat.set(16, over ? 3.6 : 2.2);
   }
-  return clear;
+  if (rich) layThings({ track, world, near, paint, rail, lie, posts, clear, S, pits, fences, n, step });
+  return Object.assign(clear, { near });
 }

@@ -167,7 +167,7 @@ export class SettingsPage {
 
   #foot() {
     const { id, lines } = this.page;
-    return el('div', { className: 'set-foot' }, ...(id === 'picture' ? [el('p', { id: 'set-now' }), el('p', { textContent: 'ท้องฟ้าและผิวสนาม: ภาพถ่ายและสแกนจาก Poly Haven (CC0) · ผังสนามบุรีรัมย์: © OpenStreetMap contributors (ODbL)' })] : []), el('button', {
+    return el('div', { className: 'set-foot' }, ...(id === 'picture' ? [el('p', { id: 'set-now' }), el('p', { textContent: 'ท้องฟ้า ผิวสนาม และหญ้า: ภาพถ่ายและสแกนจาก Poly Haven (CC0) · ผังสนามบุรีรัมย์: © OpenStreetMap contributors (ODbL)' })] : []), el('button', {
       type: 'button', textContent: 'คืนค่าเริ่มต้นของหน้านี้',
       onclick: () => {
         const own = lines.map((q) => q.key).filter((k) => k[0] !== '.' && k in settings);

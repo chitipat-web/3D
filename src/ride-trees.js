@@ -8,6 +8,7 @@ import { unpack } from './ride-baked.js';
 import { country, hides, noise2, shoreAt, shoulder, toShore } from './ride-ground.js';
 import { offset } from './ride-mesh.js';
 import { rnd, span } from './ride-textures.js';
+import { DOTS, nearTrees, standUp } from './ride-trees3.js';
 
 // where in the picture, how many metres it is high, and how much of its width counts
 const KIND = { oak: [0, 12.6], lime: [1, 10.1], poplar: [2, 13.7], spruce: [3, 12.2], pine: [4, 11.7], birch: [5, 10.5], bush: [6, 4.6], hedge: [7, 5] };
@@ -23,7 +24,8 @@ export async function loadTrees() {
 
 // clear: circles [x, z, radius] with nothing in them
 // real: in the calmer greens of a photograph
-export function plant(track, clear, { small = false, real = false } = {}) {
+// round: so many metres round the camera they stand in the round
+export function plant(track, clear, { small = false, real = false, round: reach = 0 } = {}) {
   const list = []; // x, y, z, height of its card, which, mirrored, red, green, blue
   const free = (x, z) => !clear.some(([a, b, q]) => (a - x) ** 2 + (b - z) ** 2 < q * q);
   const add = (x, y, z, kind, size, tone = 1) => {
@@ -86,7 +88,7 @@ export function plant(track, clear, { small = false, real = false } = {}) {
   g.instanceCount = list.length;
   const [leaves, light] = pictures;
   const m = new THREE.ShaderMaterial({
-    uniforms: { ...air, leaves: { value: leaves }, light: { value: light }, calm: { value: real ? 0.62 : 1 }, shade: { value: real ? 0.8 : 1 } },
+    uniforms: { ...air, nearTrees: { value: new THREE.Vector2() }, leaves: { value: leaves }, light: { value: light }, calm: { value: real ? 0.62 : 1 }, shade: { value: real ? 0.8 : 1 } },
     alphaToCoverage: true,
     // the picture itself stays opaque: the page must not show through the leaves
     blending: THREE.CustomBlending,
@@ -97,9 +99,11 @@ export function plant(track, clear, { small = false, real = false } = {}) {
     side: THREE.DoubleSide,
     vertexShader: `
       attribute vec4 place; attribute vec2 look; attribute vec3 tone;
-      uniform vec3 airSun;
-      varying vec2 vUv; varying vec3 vTone, vRay; varying vec4 vFrom;
+      uniform vec3 airSun; uniform vec2 nearTrees;
+      varying vec2 vUv; varying vec3 vTone, vRay; varying vec4 vFrom; varying float vHere;
       void main() {
+        vHere = 1.0 - smoothstep( nearTrees.x, nearTrees.y + 0.001, distance( cameraPosition.xz, place.xz ) );
+        if ( vHere >= 1.0 ) { gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ); return; }
         vec2 to = normalize( cameraPosition.xz - place.xz );
         vec3 side = vec3( to.y, 0.0, - to.x );
         vec3 p = place.xyz + side * position.x * place.w * ${WIDE} + vec3( 0.0, position.y * place.w, 0.0 );
@@ -115,10 +119,11 @@ export function plant(track, clear, { small = false, real = false } = {}) {
         gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 );
       }`,
     fragmentShader: `
-      ${AIR}${CLOUDS}
+      ${AIR}${CLOUDS}${DOTS}
       uniform sampler2D leaves, light; uniform vec3 airKey, airSky; uniform float calm, shade;
-      varying vec2 vUv; varying vec3 vTone, vRay; varying vec4 vFrom;
+      varying vec2 vUv; varying vec3 vTone, vRay; varying vec4 vFrom; varying float vHere;
       void main() {
+        if ( vHere > 0.0 && dotAt( gl_FragCoord.xy ) < vHere ) discard;
         vec4 c = texture2D( leaves, vUv );
         // smaller pictures would lose their thin parts
         vec2 dx = dFdx( vUv ) * vec2( 1536.0, 1024.0 ), dy = dFdy( vUv ) * vec2( 1536.0, 1024.0 );
@@ -141,6 +146,13 @@ export function plant(track, clear, { small = false, real = false } = {}) {
   const mesh = new THREE.Mesh(g, m);
   mesh.name = 'Trees';
   mesh.frustumCulled = false;
+  const stood = reach ? standUp(list, { reach, real }) : null;
+  // seen in a mirror all of them are pictures
+  mesh.onBeforeRender = (r, s, camera) => {
+    const v = m.uniforms.nearTrees.value;
+    if (stood && !camera.userData.apart) v.copy(nearTrees.value);
+    else v.set(-2, -1);
+  };
 
   // Their shadows, on the slopes they fall on: those that count for the road go
   // into the map, the others are drawn as they are.
@@ -201,5 +213,5 @@ export function plant(track, clear, { small = false, real = false } = {}) {
     far.geometry = away;
     return near;
   };
-  return { mesh, far, cast, leaves };
+  return { mesh, far, cast, leaves, near: stood };
 }

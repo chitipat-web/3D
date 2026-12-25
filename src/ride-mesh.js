@@ -186,7 +186,10 @@ export function cut(world, { area: [x0, z0, x1, z1], cells: [nx, nz] = [3, 3], f
     const g = o.geometry;
     if (!g.boundingSphere) g.computeBoundingSphere();
     const limit = far[o.name];
-    if (o.isInstancedMesh) {
+    if (limit && !o.isInstancedMesh) {
+      o.updateWorldMatrix(true, false);
+      cells.push([o, g.boundingSphere.clone().applyMatrix4(o.matrixWorld), limit]);
+    } else if (o.isInstancedMesh) {
       if (!limit) continue;
       const parts = sort(o.count, (i) => (o.getMatrixAt(i, m), cell(m.elements[12], m.elements[14])));
       swap(o, parts.map((ids) => {

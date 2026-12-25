@@ -7,11 +7,12 @@ import { air } from './ride-air.js';
 
 const SIZE = 128;
 // too small, too thin or too far to be told apart in paint
-const SMALL = /^(Rubber|Repairs|SkidMarks|RunOffPaint|GridBoxes|StartLine|PitMarks|TreeShadows|LongGrass|Verge|GarageInside|PitRooms|PitGlass|PitNet|Fence.*|Wire.*|KerbStrips|Hills)$/;
+const SMALL = /^(Rubber|Repairs|SkidMarks|RunOffPaint|GridBoxes|StartLine|PitMarks|TreeShadows|LongGrass|Verge|Garage(?:Inside|Bikes|Screens|Numbers)|Pit(?:Rooms|Things|Front)|PitGlass|PitNet|Fence.*|Wire.*|KerbStrips|Hills|TyreStacks|Cones|Marshal.*|Board(?:Frames|Legs)|RailPosts|CameraTowers|Ambulances|Trucks|Poles)$/;
 
 export class Around {
   constructor() {
     this.eyes = new THREE.CubeCamera(0.3, 700, { texture: {} });
+    for (const c of this.eyes.children) c.userData.apart = true;
     this.side = 0;
     this.drawn = 0;
   }
