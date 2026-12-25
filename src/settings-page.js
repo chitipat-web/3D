@@ -108,7 +108,7 @@ export class SettingsPage {
     this.page = PAGES.find((p) => p.id === id);
     for (const b of $('#set-tabs').children) b.setAttribute('aria-selected', String(b.id === 'set-tab-' + id));
     const list = $('#set-list');
-    list.replaceChildren(...(id === 'picture' ? [this.#looks(), this.#trial()] : id === 'hands' ? [this.#hands()] : []), ...this.page.lines.map((q) => this.#line(q)), this.#foot());
+    list.replaceChildren(...(id === 'picture' ? [this.#looks(), this.#trial(), ...(this.ways.trial.metal ? [this.#metal()] : [])] : id === 'hands' ? [this.#hands()] : []), ...this.page.lines.map((q) => this.#line(q)), this.#foot());
     list.scrollTop = 0;
     this.#show();
   }
@@ -183,6 +183,13 @@ export class SettingsPage {
     this.trial = show; // the one that is on the page now
     show();
     return box;
+  }
+
+  // the same race drawn by the app itself (metal-trial.js)
+  #metal() {
+    const { trial } = this.ways;
+    const go = el('button', { type: 'button', id: 'set-metal', textContent: 'เริ่มทดลอง', onclick: () => { go.disabled = true; trial.metal(); } });
+    return el('div', { className: 'set-trial' }, el('span', {}, el('b', { textContent: 'ทดลอง: ให้แอปวาดเองด้วย Metal' }), el('small', { textContent: 'บันทึกการแข่งจริง 4 วินาทีจากเกม แล้วให้แอปวาดเองโดยไม่ผ่านเว็บ เพื่อเทียบความลื่นบนเครื่องนี้ เกมที่เล่นอยู่จะปิดก่อน และค่าที่ตั้งไว้ไม่เปลี่ยน' })), go);
   }
 
   // the buttons as they will be, where the real ones cannot be seen

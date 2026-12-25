@@ -7,10 +7,13 @@ mkdir -p "$out"; log="$out/trial.log"; : > "$log"
 xcrun simctl install booted "$app"
 # An Intel Mac on GitHub has neither a graphics card nor a sound card. iOS ends
 # the drawing of a page that takes longer than about half a minute, and its sound
-# system gives up as well: so fewer pixels there, and no sound.
-[ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext;"
+# system gives up as well: so fewer pixels there, no sound, and the light picture
+# that the game takes by itself after losing its drawing twice (src/lost.js).
+[ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext; try { localStorage.getItem('zx6r-settings') || localStorage.setItem('zx6r-settings', '{\"look\":\"smooth\",\"fps\":60,\"scene\":\"drawn\"}'); } catch {}"
 # as if its screen showed 120: a simulated one never does, but the drawing is the same
 [ "$(uname -m)" = arm64 ] && export SIMCTL_CHILD_ZX6R_FAST=${FAST:-120}
+# the trial of drawing without the browser: how much of the ride
+[ "${PART:-all}" = metal ] && export SIMCTL_CHILD_ZX6R_PICTURES=${PICTURES:-480}
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1}; window.__part = '${PART:-all}';
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
 few() { # few <seconds> <command>: for so long at most
@@ -35,6 +38,7 @@ while [ $SECONDS -lt $end ]; do
 done
 cat "$log"
 shoot end; cat "$out/pictures.txt" 2> /dev/null
+[ "${PART:-all}" = metal ] && cp "$(xcrun simctl get_app_container booted $id data)/tmp/ride-metal.bgra" "$out" # one picture as it came out
 xcrun simctl spawn booted log show --last 20m --style compact --predicate 'process BEGINSWITH "com.apple.WebKit" OR process == "ZX6R"' > "$out/system.log" 2>&1 &
 reader=$!; for i in $(seq 90); do kill -0 $reader 2> /dev/null || break; sleep 1; done; kill $reader 2> /dev/null # it can go on for ever
 cp ~/Library/Logs/DiagnosticReports/*{WebKit,ZX6R}* "$out" 2> /dev/null

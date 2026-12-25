@@ -54,5 +54,6 @@ export async function buildPage(page) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const to = path.resolve(process.argv[2] || path.join(root, 'app/ios/page'));
   await buildPage(to);
+  fs.copyFileSync(path.join(root, 'app/ios/metal.json'), path.join(to, 'metal.json')); // for the trial of drawing without the browser
   console.log('wrote', to);
 }
