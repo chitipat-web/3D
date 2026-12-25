@@ -88,7 +88,7 @@ ok(Math.abs(kept.share - 0.7) < 0.05, `turned on its side: stays about as sharp:
 // twice for each call where its canvas was handed over (src/beat.js)
 // trim: ms for what is mirrored, while it is drawn; hitch: one in so many takes longer
 // start: for so many seconds everything takes `times` as long, as on a full grid
-function quick(screen, { fixed = 1.5, trim = 0, hitch = 0, per, hz = 60, twice = true, sharp = 'auto', hold = true, share = 1, seconds = 60, rate = 120, held = null, start = null }) {
+function quick(screen, { fixed = 1.5, trim = 0, hitch = 0, per, hz = 60, twice = true, pair = false, sharp = 'auto', hold = true, share = 1, seconds = 60, rate = 120, held = null, start = null }) {
   now.t = 1000;
   let alarm = null;
   const real = [globalThis.setTimeout, globalThis.clearTimeout];
@@ -101,6 +101,7 @@ function quick(screen, { fixed = 1.5, trim = 0, hitch = 0, per, hz = 60, twice =
   const pace = new Pace(ladder({ ...screen, sharp, hold }), { share, rate, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.share, !!s.fast, s.lean]); } });
   const beat = new Beat({
     twice,
+    pair,
     pace: () => (rate === 30 ? 'slow' : now.t < 1000 ? 'steady' : pace.fast ? 'quick' : 'steady'),
     draw(t) {
       if (now.t < 1000) return;
@@ -140,6 +141,14 @@ r = quick(PHONE, { per: 1.6 });
 ok(r.fps > 118 && r.step.share === 1 && r.uneven === 0, `quick iPhone, called 60 times: ${tell(r)}`);
 r = quick(PHONE, { per: 3 });
 ok(r.fps > 114 && r.step.fast && r.step.share < 1 && r.uneven < 0.03, `gives up some sharpness for it: ${tell(r)}`);
+r = quick(PHONE, { per: 1.6, pair: true });
+ok(r.fps > 118 && r.step.share === 1 && r.uneven === 0, `the same with two pictures for each call: ${tell(r)}`);
+r = quick(PHONE, { per: 3, pair: true });
+ok(r.fps > 114 && r.step.fast && r.step.share < 1 && r.uneven < 0.03, `and with some sharpness less: ${tell(r)}`);
+r = quick(PHONE, { per: 2, fixed: 9, pair: true });
+ok(Math.abs(r.fps - 60) < 1 && !r.step.fast && r.step.share === 1 && r.uneven < 0.04, `or evenly 60, one for each call: ${tell(r)}`);
+r = quick(PHONE, { per: 1, hz: 30, pair: true, rate: 60 });
+ok(Math.abs(r.fps - 60) < 1, `called only 30 times by a power saver, two pictures each: ${tell(r)}`);
 r = quick(PHONE, { per: 1.6, trim: 3 });
 ok(r.fps > 116 && r.step.fast && r.step.lean && r.step.share === 1 && r.changes < 6, `what is mirrored goes for 120, and the picture stays sharp: ${tell(r)}`);
 r = quick(PHONE, { per: 0.6, fixed: 2.5, hitch: 5, hz: 120, twice: false });
@@ -149,7 +158,7 @@ ok(Math.abs(r.fps - 60) < 1 && r.step.share === 1, `by itself: rather evenly 60 
 r = quick(PHONE, { per: 2, fixed: 8.5 });
 ok(Math.abs(r.fps - 60) < 1 && r.step.share === 1 && r.uneven < 0.04 && r.turns === 3, `too slow for 120 whatever the picture: evenly 60, at full sharpness, after one more try: ${tell(r)}`);
 r = quick(PHONE, { per: 2, fixed: 8.5, rate: 'auto' });
-ok(Math.abs(r.fps - 60) < 1 && r.turns === 1, `not asked for: no more tries: ${tell(r)}`);
+ok(Math.abs(r.fps - 60) < 1 && r.turns === 3, `not asked for: one more try, too: ${tell(r)}`);
 r = quick(PHONE, { per: 1.6, start: { seconds: 2, times: 3 } });
 ok(r.fps > 118 && r.step.fast && r.turns === 0 && r.step.share > 0.95, `the first two seconds take three times as long: 120 all the same: ${tell(r)}`);
 r = quick(PHONE, { per: 1.6, start: { seconds: 9, times: 3 } });

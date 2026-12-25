@@ -100,6 +100,11 @@ export class Beat {
     if (every > 1 && t - this.drawn < (every - 0.3) * this.lately) return;
     this.drawn = t;
     if (this.pair && this.half(pace)) {
+      if (this.ask > 0) {
+        this.ask--;
+        this.draw(t, null); // both alike
+        return;
+      }
       this.draw(t, false);
       this.draw(t + this.lately / 2, true);
       return;

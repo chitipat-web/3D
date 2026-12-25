@@ -137,6 +137,8 @@ export class Picture {
     this.renderer = renderer;
     this.k = 1; // share of the canvas's pixels, along an edge
     this.part = 1; // share of the screen's own pixels that the canvas has
+    this.slim = false; // no more of them than the picture: the canvas was handed over, and is copied each time (beat.js)
+    this.late = false;
     this.box = [4, 4, 1];
     this.edges = 4; // samples a pixel, for smooth edges
     this.crisp = 0.5;
@@ -197,16 +199,17 @@ export class Picture {
   }
 
   set share(s) {
-    const part = s < 0.46 ? 0.6 : s > 0.58 ? 1 : this.part;
+    const part = this.slim ? Math.min(1, s) : s < 0.46 ? 0.6 : s > 0.58 ? 1 : this.part;
     this.k = s / part;
     if (part === this.part) return;
     this.part = part;
-    if (this.sized) this.size(...this.box);
+    this.late = this.sized; // with the next picture: a canvas is empty once its size has changed
   }
 
   // w, h: CSS pixels; ratio: the screen's own to each of them
   size(w, h, ratio) {
     this.box = [w, h, ratio];
+    this.late = false;
     ratio *= this.part;
     const own = [Math.max(1, Math.floor(w * ratio)), Math.max(1, Math.floor(h * ratio))];
     if (own[0] === this.own[0] && own[1] === this.own[1] && this.sized && this.paired === this.pair) return;
@@ -223,6 +226,7 @@ export class Picture {
 
   // pixels of the picture at the present share
   get pixels() {
+    if (this.late) this.size(...this.box);
     return this.own.map((n) => Math.max(1, Math.round(n * this.k)));
   }
 
@@ -269,7 +273,7 @@ export class Picture {
     at.last.value.set((w - 0.5) / W, (h - 0.5) / H);
     const u = last.material.uniforms;
     u.map.value = texture;
-    u.crisp.value = this.crisp;
+    u.crisp.value = this.slim && this.part < 1 ? Math.min(1, this.crisp * 2) : this.crisp; // the browser enlarges it softly
     u.same.value = w === this.own[0] && h === this.own[1];
     u.shine.value = 0;
     if (this.glow) {
