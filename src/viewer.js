@@ -63,9 +63,11 @@ let renderer;
 const quickScreen = phoneApp?.fast > 90; // the iPhone app knows its screen
 const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && quickScreen);
 // The app can show two pictures of one canvas in turn, which costs the least.
-// Where that did not work, the canvas is handed over as in Safari.
+// Where that did not work, the canvas is handed over as in Safari, until there is
+// another version of the game.
 const PAIRS = 'zx6r-pairs';
-const pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== 'no';
+const FOUND = 57; // what this version has found out about the phone does not count for the next one
+const pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
 const { view, paper } = canvases(wantsQuick() && !pairs);
 try {
   // (edges are made smooth in the picture itself, see picture.js, and nothing
@@ -1733,7 +1735,7 @@ async function lookAtGlass() {
   odd = held || !lower ? odd + 1 : 0;
   if (odd < 4) return;
   odd = 0;
-  if (!held) keep(PAIRS, 'no'); // the app does not find the canvas: the other way from the next start on
+  if (!held) keep(PAIRS, `no ${FOUND}`); // the app does not find the canvas: the other way from the next start on
   why = held ? `จอให้แค่ ${glass.rate} Hz` : 'แอปสลับภาพไม่ได้';
   pace.steady();
 }
@@ -1751,7 +1753,6 @@ async function askSaver() {
 const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp, hold: settings.hold });
 // how sharp the last ride could be: the next one begins there. Not what an older
 // version of the game found out, which had more to draw.
-const FOUND = 57;
 function savedPicture() {
   try {
     const s = JSON.parse(localStorage.getItem(PICTURE));
@@ -1767,6 +1768,7 @@ function savePicture() {
 // What this very phone can do, measured on the circuit (try-phone.js). The ride
 // does not go on meanwhile.
 let trying = false;
+const kindOf = ({ name }) => (/^(Road|Hills|Country|Shoulder|RunOff|Kerbs|Gravel|Rubber|Water|Puddles)/.test(name) ? 'ground' : /Tree|Grass|Bush/.test(name) ? 'green' : 'things');
 async function measure(tell) {
   if (!ride.active) {
     setPage.close();
@@ -1786,12 +1788,16 @@ async function measure(tell) {
       over: () => !ride.active || !setPage.on || document.hidden || renderer.getContext().isContextLost(),
       draw() {
         ride.update(0);
-        const gone = [...without].flatMap((what) => (what === 'mine' ? [ride.rig] : what === 'world' ? [ride.world] : ride.race?.rivals.map((r) => r.bike.group) ?? [])).filter((o) => o.visible);
+        const gone = [...without].flatMap((what) => (what === 'mine' ? [ride.rig] : what === 'world' ? [ride.world] : what === 'others' ? ride.race?.rivals.map((r) => r.bike.group) ?? [] : ride.world.children.filter((o) => kindOf(o) === what))).filter((o) => o.visible);
         for (const o of gone) o.visible = false;
         renderFrame();
         for (const o of gone) o.visible = true;
       },
-      share: (k) => { picture.share = k; },
+      alone: paper !== view,
+      share(k) { // the canvas stays as it is
+        picture.share = 1;
+        picture.k = k;
+      },
       edges: (n = settings.edges) => { picture.edges = n; },
       shadows: (on) => { shadow.autoUpdate = on; },
       shiny: (on) => { ride.shiny = on; },

@@ -185,6 +185,8 @@ final class Turns: NSObject {
     private var link: CADisplayLink?
     private var canvas: CALayer?
     private var watch: NSKeyValueObservation?
+    private var home = CATransform3DIdentity // where WebKit has put it
+    private var raised = CATransform3DIdentity // and with its lower half up there
     private var last: CFTimeInterval = 0 // when the canvas last changed
     private var every: CFTimeInterval = 1.0 / 60 // and how often it does
     private var tick: CFTimeInterval = 1.0 / 120 // from one beat of the screen to the next
@@ -227,7 +229,7 @@ final class Turns: NSObject {
         guard left > 0 else { return }
         left -= 1
         guard left == 0, let canvas, tall(canvas) else { return }
-        show(lower: true)
+        put(raised)
         seen.lower += 1
     }
 
@@ -243,22 +245,38 @@ final class Turns: NSObject {
         return nil
     }
 
+    // Up means up on the screen, whichever way the layers in between count.
     private func follow(_ layer: CALayer) {
+        guard let root = view?.layer, let size = view?.bounds.size else { return }
+        let place = { layer.convert(layer.bounds, to: root) }
+        guard abs(place().minY) < 2 else { return }
         canvas = layer
+        home = layer.transform
+        for by in [-size.height, size.height] {
+            raised = CATransform3DConcat(home, CATransform3DMakeTranslation(0, by, 0))
+            put(raised)
+            let there = abs(place().minY + size.height) < 2
+            put(home)
+            if there { break }
+            raised = home // then it stays with the upper ones
+        }
+        #if DEBUG
+        print("PAIR", layer.bounds.size, "raised by", raised.m42 - home.m42, "scale", home.m22, "flipped", layer.isGeometryFlipped, layer.contentsAreFlipped())
+        #endif
         watch = layer.observe(\.contents) { [weak self] _, _ in MainActor.assumeIsolated { self?.came() } }
     }
 
     private func forget() {
         watch = nil
-        if canvas != nil { show(lower: false) }
+        if canvas != nil { put(home) }
         canvas = nil
         left = 0
     }
 
     // Two new pictures. The upper one has to be seen together with them.
     private func came() {
-        show(lower: false)
-        guard let canvas, tall(canvas) else { return left = 0 }
+        put(home)
+        guard let canvas, tall(canvas), !CATransform3DEqualToTransform(home, raised) else { return left = 0 }
         let now = CACurrentMediaTime()
         if left > 0 { seen.lost += 1 }
         seen.upper += 1
@@ -268,10 +286,10 @@ final class Turns: NSObject {
         left = max(1, Int((every / 2 / tick).rounded()))
     }
 
-    private func show(lower: Bool) {
+    private func put(_ place: CATransform3D) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        canvas?.contentsRect = CGRect(x: 0, y: lower ? 0.5 : 0, width: 1, height: 1)
+        canvas?.transform = place
         CATransaction.commit()
     }
 }
