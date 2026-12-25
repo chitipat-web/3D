@@ -80,12 +80,13 @@ async function translate(name, [corners, pixels]) {
       if (one.uses & (1 << stage) || b.binding || (one.block && (one.block !== size || JSON.stringify(one.values) !== JSON.stringify(values)))) throw new Error(`${name}: not one block`);
       Object.assign(one, { block: size, uses: one.uses | (1 << stage), values });
     }
+    one.metal.push(await does('spirv-cross', `${end}.spv`, ...MSL));
     for (const t of j.textures ?? []) {
+      if (!one.metal[stage].includes(`[[texture(${t.binding})]]`)) continue; // asked for, but never looked at
       const m = (maps[t.name] ??= [0, t.binding]);
       if (m[1] !== t.binding) throw new Error(`${name}: ${t.name} is in two places`);
       m[0] |= 1 << stage;
     }
-    one.metal.push(await does('spirv-cross', `${end}.spv`, ...MSL));
     if (check) essl.push(await does('spirv-cross', `${end}.spv`, ...ESSL));
   }
   library[name] = one;

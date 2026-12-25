@@ -11,8 +11,8 @@ xcrun simctl install booted "$app"
 [ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext;"
 # as if its screen showed 120: a simulated one never does, but the drawing is the same
 [ "$(uname -m)" = arm64 ] && export SIMCTL_CHILD_ZX6R_FAST=${FAST:-120}
-# the trial of drawing without the browser: fewer pictures than on a phone
-[ "${PART:-all}" = metal ] && export SIMCTL_CHILD_ZX6R_PICTURES=${PICTURES:-240}
+# the trial of drawing without the browser: how much of the ride
+[ "${PART:-all}" = metal ] && export SIMCTL_CHILD_ZX6R_PICTURES=${PICTURES:-480}
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1}; window.__part = '${PART:-all}';
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
 few() { # few <seconds> <command>: for so long at most
