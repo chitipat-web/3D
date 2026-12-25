@@ -23,16 +23,35 @@ export function rank(renderer, meshes) {
 export const byShader = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || (a.material.rank ?? 0) - (b.material.rank ?? 0) || a.material.id - b.material.id || a.z - b.z || a.id - b.id;
 
 // ---- a rider's bones go over once for each picture, not once for every
-// shadow and mirror in it as well
+// shadow and mirror in it as well, and before any of it is drawn. In the middle
+// they are dear: a phone draws a picture in small tiles, and for a new texture it
+// has to write all of them out and read them in again.
 export const drawing = { no: 0, live: false };
+const drawn = new Map(); // skeletons of the last picture -> bring up to date
 export function once(skeleton) {
   const { update } = skeleton;
   let done = -1;
-  skeleton.update = function () {
+  const fresh = () => {
     if (drawing.live && done === drawing.no) return;
     done = drawing.no;
-    update.call(this);
+    update.call(skeleton);
   };
+  skeleton.update = () => {
+    drawn.set(skeleton, fresh);
+    fresh();
+  };
+}
+// Before a picture of the ride: true if the places of all things are known now.
+export function feed(renderer, scene) {
+  if (!drawing.live) return false;
+  scene.updateMatrixWorld();
+  for (const [skeleton, fresh] of drawn) {
+    if (!skeleton.boneTexture) continue;
+    fresh();
+    renderer.initTexture(skeleton.boneTexture);
+  }
+  drawn.clear();
+  return true;
 }
 
 // ---- parts of the bike that cannot be seen from where the camera is: the
@@ -52,8 +71,15 @@ const ROUND = Array.from({ length: 84 }, (_, k) => {
   return new THREE.Vector3(r * Math.cos(turn), y, r * Math.sin(turn));
 }).filter((d) => d.y > -0.35);
 // [from, to, angle of view]
-const SADDLE = [[-0.2, 1.2, 0], [-0.2, 1.36, 0.1], [-0.2, 1.36, -0.1]].flatMap(([x, y, z]) => [-0.8, 0, 0.8].map((yaw) => [new THREE.Vector3(x, y, z), new THREE.Vector3(x + Math.cos(yaw), y - 0.4, z + Math.sin(yaw)), 100]));
+const SADDLE = [[-0.11, 1.33, 0], [-0.17, 1.45, 0], [-0.12, 1.39, 0.11], [-0.09, 1.4, -0.11]].flatMap(([x, y, z]) => [[-0.7, 0.5], [0, 0.35], [0, 1.1], [0.7, 0.5]].map(([yaw, down]) => [new THREE.Vector3(x, y, z), new THREE.Vector3(x + Math.cos(yaw), y - down, z + Math.sin(yaw)), 62]));
 const LOOKS = [...ROUND.map((d) => [d.clone().multiplyScalar(3.3).add(MID), MID, 42]), ...SADDLE];
+// Where each stands in the one big picture. From the saddle the gaps are narrow: twice as fine.
+const ROWS = Math.ceil(ROUND.length / COLS);
+const tile = (k) => {
+  const n = k - ROUND.length;
+  return n < 0 ? [(k % COLS) * TILE, Math.floor(k / COLS) * TILE, TILE] : [(n % (COLS / 2)) * 2 * TILE, (ROWS + Math.floor(n / (COLS / 2)) * 2) * TILE, 2 * TILE];
+};
+const HIGH = tile(LOOKS.length - 1)[1] + 2 * TILE;
 
 export class Unseen {
   constructor() {
@@ -66,18 +92,20 @@ export class Unseen {
     this.show();
     // What one can see through, or partly, hides nothing and is always drawn.
     const list = meshes.filter((o) => !o.isSkinnedMesh && o.name === 'Light' && !o.material.transparent && !o.material.alphaTest && !o.material.transmission).slice(0, 255);
-    const [wide, high] = [COLS * TILE, Math.ceil(LOOKS.length / COLS) * TILE];
+    const [wide, high] = [COLS * TILE, HIGH];
     const target = new THREE.WebGLRenderTarget(wide, high, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    const paint = new THREE.ShaderMaterial({
+    // a thin panel seen from its back hides as little here as in the ride
+    const paints = [THREE.FrontSide, THREE.BackSide, THREE.DoubleSide].map((side) => new THREE.ShaderMaterial({
       uniforms: { no: { value: 0 } },
       vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
       fragmentShader: 'uniform float no; void main(){ gl_FragColor = vec4( no / 255.0, 0.0, 0.0, 1.0 ); }',
-      side: THREE.DoubleSide,
-    });
+      side,
+    }));
     const scene = new THREE.Scene();
     scene.matrixWorldAutoUpdate = false;
     frame.updateWorldMatrix(true, true);
     scene.children = list.map((o, k) => {
+      const paint = paints[o.material.side];
       const p = new THREE.Mesh(o.geometry, paint);
       p.matrixWorld.copy(o.matrixWorld);
       p.frustumCulled = false;
@@ -93,7 +121,8 @@ export class Unseen {
     renderer.setRenderTarget(target);
     renderer.clear();
     renderer.autoClear = false;
-    const camera = new THREE.PerspectiveCamera(42, 1, 0.12, 12);
+    // 0.3: from the saddle the ride leaves out what is nearer, and that hides nothing
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.3, 12);
     LOOKS.forEach(([from, to, fov], k) => {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -101,7 +130,8 @@ export class Unseen {
       camera.up.setFromMatrixColumn(frame.matrixWorld, Math.abs(from.x) + Math.abs(from.z) < 0.5 ? 0 : 1);
       camera.lookAt(v.copy(to).applyMatrix4(frame.matrixWorld));
       camera.updateMatrixWorld();
-      target.viewport.set((k % COLS) * TILE, Math.floor(k / COLS) * TILE, TILE, TILE);
+      const [x, y, size] = tile(k);
+      target.viewport.set(x, y, size, size);
       renderer.setRenderTarget(target);
       renderer.render(scene, camera);
     });
@@ -114,16 +144,16 @@ export class Unseen {
     renderer.shadowMap.needsUpdate = was.due;
     scene.children = [];
     target.dispose();
-    paint.dispose();
+    for (const p of paints) p.dispose();
     const seen = LOOKS.map((_, k) => {
       const n = new Uint32Array(256);
-      const [x0, y0] = [(k % COLS) * TILE, Math.floor(k / COLS) * TILE];
-      for (let y = y0; y < y0 + TILE; y++) for (let i = (y * wide + x0) * 4, e = i + TILE * 4; i < e; i += 4) n[px[i]]++;
+      const [x0, y0, size] = tile(k);
+      for (let y = y0; y < y0 + size; y++) for (let i = (y * wide + x0) * 4, e = i + size * 4; i < e; i += 4) n[px[i]]++;
       return n;
     });
     // nothing at all was drawn: this phone cannot tell
-    const blind = seen.some((n) => n[0] === TILE * TILE);
-    const none = (looks) => (blind ? [] : list.filter((_, n) => looks.reduce((s, l) => s + l[n + 1], 0) < 2));
+    const blind = seen.some((n, k) => n[0] === tile(k)[2] ** 2);
+    const none = (looks) => (blind ? [] : list.filter((_, n) => looks.every((l) => !l[n + 1])));
     this.hidden = [...ROUND.map((d) => none(seen.filter((_, k) => ROUND[k]?.dot(d) > NEAR))), none(seen.slice(ROUND.length))];
     this.frame = frame;
   }
@@ -163,5 +193,6 @@ export class Unseen {
     this.show();
     this.hidden = [];
     this.frame = null;
+    drawn.clear();
   }
 }

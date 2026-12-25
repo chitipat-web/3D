@@ -33,7 +33,7 @@ import { Kit, GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
 import { PICTURE, startAgain } from './lost.js';
 import { dropDepth } from './scrap.js';
-import { byShader, drawing, rank } from './ride-lean.js';
+import { byShader, drawing, feed, rank } from './ride-lean.js';
 import { SettingsPage } from './settings-page.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
@@ -1399,7 +1399,11 @@ function renderFrame() {
     composer.writeBuffer = composer.renderTarget1;
     composer.render();
     picture.show(picture.flat.texture, picture.flat.width, picture.flat.height);
-  } else picture.draw(scene, camera);
+  } else {
+    scene.matrixWorldAutoUpdate = !feed(renderer, scene);
+    picture.draw(scene, camera);
+    scene.matrixWorldAutoUpdate = true;
+  }
   drawing.no++;
 }
 $('#save-png').addEventListener('click', () => {
