@@ -715,17 +715,16 @@ export class Ride {
   // what a wet road mirrors.
   reflect(camera, size) {
     if (!this.active) return; // the studio draws with this as well
-    // what a wet road shows of the bike is seen from below
-    this.unseen.show();
-    this.#mirrored(camera, size);
-    this.unseen.from(camera, !this.tumble && !this.sim.fall);
+    const steady = !this.tumble && !this.sim.fall;
+    this.#mirrored(camera, size, (eye) => this.unseen.from(eye, steady, true));
+    this.unseen.from(camera, steady);
   }
 
-  #mirrored(camera, size) {
+  #mirrored(camera, size, before) {
     const fine = detail() && this.shiny;
     // Never all of it before one picture. The rider looks into the mirrors: what is
     // behind takes turns with the paint. At 120 a second only every other picture
-    // has one of those two, and the lake is drawn before the ones between.
+    // has one of those two, and the lake or the wet road is drawn before the ones between.
     const behind = fine && this.view === 'rider' && !this.show && !this.tumble;
     const { quick } = this;
     this.turn = (this.turn + 1) % 4;
@@ -752,10 +751,11 @@ export class Ride {
     if (!this.rain.mesh.visible) return;
     if (!fine) return this.mirror.rest();
     const { sim, mirror, rig } = this;
+    if (quick && !off && mirror.stay(camera)) return;
     const { x, y, z } = rig.position;
     tmp.set((sim.rise(-1, 0) - sim.rise(1, 0)) / 2, 1, (sim.rise(0, -1) - sim.rise(0, 1)) / 2).normalize();
     mirror.lay(x, y, z, tmp);
-    mirror.draw(this.renderer, this.scene, camera, [this.sky, this.effects.group, this.rain.mesh, this.ghost.group], size);
+    mirror.draw(this.renderer, this.scene, camera, [this.sky, this.effects.group, this.rain.mesh, this.ghost.group], size, before);
   }
 
   async setLight(look) {

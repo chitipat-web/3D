@@ -8,8 +8,8 @@ import * as THREE from 'three';
 import { air } from './ride-air.js';
 
 // lies on the ground, is too thin to matter, or (the country) would come up
-// before the road where that dips
-const FLAT = /^(Country|Road|Kerbs|KerbStrips|Rubber|Repairs|SkidMarks|RunOff|RunOffPaint|Gravel|Shoulder|GridBoxes|StartLine|PitLane|PitMarks|PaddockGround|TreeShadows|LongGrass|Verge|Garage(?:Inside|Bikes|Screens|Numbers)|Pit(?:Rooms|Things)|PitGlass|PitNet|Water)$/;
+// before the road where that dips; or is so small that nobody could tell it there
+const FLAT = /^(MarshalKit|PitRails|TowerSign|Country|Road|Kerbs|KerbStrips|Rubber|Repairs|SkidMarks|RunOff|RunOffPaint|Gravel|Shoulder|GridBoxes|StartLine|PitLane|PitMarks|PaddockGround|TreeShadows|LongGrass|Verge|Garage(?:Inside|Bikes|Screens|Numbers)|Pit(?:Rooms|Things)|PitGlass|PitNet|Water)$/;
 // and what does not show in the lake: the banks do
 const DROWNED = /^(Water|KerbStrips|Rubber|Repairs|SkidMarks|RunOffPaint|GridBoxes|StartLine|PitMarks|LongGrass|Verge|Garage(?:Inside|Bikes|Screens|Numbers)|Pit(?:Rooms|Things))$/;
 const LOW = -0.02; // the cut goes this far below the plane, so that no gap shows under the tyres
@@ -26,6 +26,7 @@ export class Mirror {
     this.up = new THREE.Vector3(0, 1, 0);
     this.from = new THREE.Matrix4(); // from a place to where it is in the picture
     this.look = new THREE.Matrix4(); // the same, from where the camera has it
+    this.shot = new THREE.Matrix4(); // the camera it was drawn for
   }
 
   // which parts of the world are not to be seen in it
@@ -41,7 +42,8 @@ export class Mirror {
   }
 
   // hide: what else not to show; w, h: pixels of the picture this is for
-  draw(renderer, scene, camera, hide, [w, h]) {
+  // before(eye): when it is known where all of it is seen from
+  draw(renderer, scene, camera, hide, [w, h], before) {
     const { up, at, plane, camera: eye } = this;
     camera.updateMatrixWorld();
     const from = V.setFromMatrixPosition(camera.matrixWorld);
@@ -83,6 +85,7 @@ export class Mirror {
     [p[2], p[6], p[10], p[14]] = [cut.x, cut.y, cut.z + 1, cut.w];
     eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
 
+    before?.(eye);
     const { shadowMap } = renderer;
     const was = { shadows: shadowMap.autoUpdate, due: shadowMap.needsUpdate, target: renderer.getRenderTarget(), alpha: renderer.getClearAlpha(), bg: scene.background };
     const gone = [...this.flat, ...hide].filter((o) => o?.visible);
@@ -100,6 +103,7 @@ export class Mirror {
     shadowMap.needsUpdate = was.due;
     for (const o of gone) o.visible = true;
     this.kept = true;
+    this.shot.copy(camera.matrixWorld);
     this.again(camera);
   }
 
@@ -113,6 +117,19 @@ export class Mirror {
     this.to.mirror.value.set(V.x, V.y, V.z, 1);
     this.to.look.value = this.look;
     this.to.seen.value = this.target.texture;
+    return true;
+  }
+
+  // The last picture as it lay on the screen, for the short while until there is a
+  // new one: what rides along with the camera stays in its place like this. Is there
+  // one, and has the camera only ridden on since, not jumped or turned elsewhere?
+  stay(camera) {
+    if (!this.kept) return false;
+    camera.updateMatrixWorld();
+    const [a, b] = [camera.matrixWorld.elements, this.shot.elements];
+    if (Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]) > 1.5 || a[8] * b[8] + a[9] * b[9] + a[10] * b[10] < 0.99) return false;
+    V.copy(this.up).transformDirection(camera.matrixWorldInverse);
+    this.to.mirror.value.set(V.x, V.y, V.z, 1);
     return true;
   }
 

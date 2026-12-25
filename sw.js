@@ -121,11 +121,11 @@ const FILES = {
  "src/ride-garage.js": "629a9258f48846c0a617",
  "src/ride-grass.js": "066735aba6d5109a0a61",
  "src/ride-ground.js": "93bc5ac2385926946d42",
- "src/ride-lean.js": "bbcd7e00e857869254ff",
+ "src/ride-lean.js": "839c41f57066205a7f5e",
  "src/ride-light.js": "6720a7ff27de96e1b8a8",
  "src/ride-mainstand.js": "27c5b8a66107e358ce4c",
  "src/ride-mesh.js": "05aa6830997960d97ec2",
- "src/ride-mirror.js": "ca86f7f0a5c5deb18adc",
+ "src/ride-mirror.js": "8cf41a9e1d4eaf55b0be",
  "src/ride-objects.js": "4ea6cd3cdb2861712f86",
  "src/ride-pace.js": "cad9c14040b3c1c3ae82",
  "src/ride-people.js": "193d51d1e101dcabd488",
@@ -142,7 +142,7 @@ const FILES = {
  "src/ride-verge.js": "7033652f25186947ee0e",
  "src/ride-water.js": "81c4d01ad121c7eab650",
  "src/ride-world.js": "690a1771e95396dece20",
- "src/ride.js": "6854053506b24d627e78",
+ "src/ride.js": "a2971314f59ad7da0a57",
  "src/rider-fall.js": "5b237b2f63943c7540e0",
  "src/rider-pose.js": "df1683b98ef003d5808c",
  "src/rider.js": "e1d3059ee2d85ec266cf",
@@ -163,7 +163,7 @@ const FILES = {
  "src/tuning.js": "aff8bc7b0c6e09260cac",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "11765b9560805ba1766e",
+ "src/viewer.js": "3eedce2f8769102e5382",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [

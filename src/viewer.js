@@ -66,7 +66,7 @@ const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && qui
 // Where that did not work, the canvas is handed over as in Safari, until there is
 // another version of the game.
 const PAIRS = 'zx6r-pairs';
-const FOUND = 57; // what this version has found out about the phone does not count for the next one
+const FOUND = 58; // what this version has found out about the phone does not count for the next one
 const pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
 const { view, paper } = canvases(wantsQuick() && !pairs);
 try {

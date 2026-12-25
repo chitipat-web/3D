@@ -121,6 +121,7 @@ const TILE = 128; // pixels across one look
 const COLS = 10;
 const MID = new THREE.Vector3(0, 0.58, 0);
 const NEAR = Math.cos(0.58); // looks this close to where the camera is all count
+const TINY = 10; // pixels of a look, about four in the picture of a wet road
 const [v, w, q] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Matrix4()];
 
 // Directions spread evenly over a ball, without those from under the road
@@ -129,7 +130,7 @@ const ROUND = Array.from({ length: 84 }, (_, k) => {
   const r = Math.sqrt(1 - y * y);
   const turn = k * Math.PI * (3 - Math.sqrt(5));
   return new THREE.Vector3(r * Math.cos(turn), y, r * Math.sin(turn));
-}).filter((d) => d.y > -0.35);
+}).filter((d) => d.y > -0.8); // from below as well: a wet road shows it like that
 // [from, to, angle of view]
 const SADDLE = [[-0.11, 1.33, 0], [-0.17, 1.45, 0], [-0.12, 1.39, 0.11], [-0.09, 1.4, -0.11]].flatMap(([x, y, z]) => [[-0.7, 0.5], [0, 0.35], [0, 1.1], [0.7, 0.5]].map(([yaw, down]) => [new THREE.Vector3(x, y, z), new THREE.Vector3(x + Math.cos(yaw), y - down, z + Math.sin(yaw)), 62]));
 const LOOKS = [...ROUND.map((d) => [d.clone().multiplyScalar(3.3).add(MID), MID, 42]), ...SADDLE];
@@ -144,7 +145,8 @@ const HIGH = tile(LOOKS.length - 1)[1] + 2 * TILE;
 export class Unseen {
   constructor() {
     this.hidden = []; // for each of ROUND, and from the saddle: meshes
-    this.at = null;
+    this.tiny = []; // and those of which so little shows that a wet road loses it
+    this.gone = null; // which are not drawn at present
   }
 
   // meshes: the bike as it is drawn; frame: what they stand in, at rest
@@ -213,13 +215,15 @@ export class Unseen {
     });
     // nothing at all was drawn: this phone cannot tell
     const blind = seen.some((n, k) => n[0] === tile(k)[2] ** 2);
-    const none = (looks) => (blind ? [] : list.filter((_, n) => looks.every((l) => !l[n + 1])));
-    this.hidden = [...ROUND.map((d) => none(seen.filter((_, k) => ROUND[k]?.dot(d) > NEAR))), none(seen.slice(ROUND.length))];
+    const none = (looks, most = 0) => (blind ? [] : list.filter((_, n) => looks.every((l) => l[n + 1] <= most)));
+    const near = ROUND.map((d) => seen.filter((_, k) => ROUND[k]?.dot(d) > NEAR));
+    this.hidden = [...near.map((l) => none(l)), none(seen.slice(ROUND.length))];
+    this.tiny = near.map((l) => none(l, TINY));
     this.frame = frame;
   }
 
-  // Before a picture from here. steady: the bike is in one piece
-  from(camera, steady) {
+  // Before a picture from here. steady: the bike is in one piece; small: that of a wet road
+  from(camera, steady, small = false) {
     if (!this.frame) return;
     let at = null;
     if (steady) {
@@ -238,20 +242,22 @@ export class Unseen {
         });
       }
     }
-    if (at === this.at) return;
+    const gone = (small ? this.tiny : this.hidden)[at] ?? null;
+    if (gone === this.gone) return;
     this.show();
-    this.at = at;
-    for (const o of this.hidden[at] ?? []) o.layers.disable(0);
+    this.gone = gone;
+    for (const o of gone ?? []) o.layers.disable(0);
   }
 
   show() {
-    for (const o of this.hidden[this.at] ?? []) o.layers.enable(0);
-    this.at = null;
+    for (const o of this.gone ?? []) o.layers.enable(0);
+    this.gone = null;
   }
 
   forget() {
     this.show();
     this.hidden = [];
+    this.tiny = [];
     this.frame = null;
     drawn.clear();
   }
