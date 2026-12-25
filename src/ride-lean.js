@@ -36,27 +36,28 @@ export function once(skeleton) {
 }
 
 // ---- parts of the bike that cannot be seen from where the camera is: the
-// lamps from behind, the wheels from the saddle. Looked at once from all round
-// each place, on the way into the ride.
-const TILE = 160; // pixels across one look
-const COLS = 9;
+// lamps from behind, the wheels from the saddle. Looked at once from all round,
+// on the way into the ride.
+const TILE = 128; // pixels across one look
+const COLS = 10;
 const MID = new THREE.Vector3(0, 0.58, 0);
-const CONE = 0.6; // radians round the bike's long axis that were looked at from
+const NEAR = Math.cos(0.58); // looks this close to where the camera is all count
 const [v, w, q] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Matrix4()];
 
+// Directions spread evenly over a ball, without those from under the road
+const ROUND = Array.from({ length: 84 }, (_, k) => {
+  const y = 1 - (2 * k + 1) / 84;
+  const r = Math.sqrt(1 - y * y);
+  const turn = k * Math.PI * (3 - Math.sqrt(5));
+  return new THREE.Vector3(r * Math.cos(turn), y, r * Math.sin(turn));
+}).filter((d) => d.y > -0.35);
 // [from, to, angle of view]
-function looks() {
-  const cone = (s) => [[0.12, 4], [0.38, 6], [0.62, 8]].flatMap(([a, n]) => Array.from({ length: n }, (_, k) => {
-    const turn = ((k + (n === 6 ? 0.5 : 0)) / n) * 2 * Math.PI;
-    return [new THREE.Vector3(s * Math.cos(a), Math.sin(a) * Math.cos(turn), Math.sin(a) * Math.sin(turn)).multiplyScalar(3.3).add(MID), MID, 42];
-  }));
-  const eyes = [[-0.2, 1.2, 0], [-0.2, 1.36, 0.1], [-0.2, 1.36, -0.1]].flatMap(([x, y, z]) => [-0.8, 0, 0.8].map((yaw) => [new THREE.Vector3(x, y, z), new THREE.Vector3(x + Math.cos(yaw), y - 0.4, z + Math.sin(yaw)), 100]));
-  return { behind: cone(-1), ahead: cone(1), saddle: eyes };
-}
+const SADDLE = [[-0.2, 1.2, 0], [-0.2, 1.36, 0.1], [-0.2, 1.36, -0.1]].flatMap(([x, y, z]) => [-0.8, 0, 0.8].map((yaw) => [new THREE.Vector3(x, y, z), new THREE.Vector3(x + Math.cos(yaw), y - 0.4, z + Math.sin(yaw)), 100]));
+const LOOKS = [...ROUND.map((d) => [d.clone().multiplyScalar(3.3).add(MID), MID, 42]), ...SADDLE];
 
 export class Unseen {
   constructor() {
-    this.hidden = {}; // place -> meshes
+    this.hidden = []; // for each of ROUND, and from the saddle: meshes
     this.at = null;
   }
 
@@ -65,9 +66,7 @@ export class Unseen {
     this.show();
     // What one can see through, or partly, hides nothing and is always drawn.
     const list = meshes.filter((o) => !o.isSkinnedMesh && o.name === 'Light' && !o.material.transparent && !o.material.alphaTest && !o.material.transmission).slice(0, 255);
-    const places = looks();
-    const all = Object.values(places).flat();
-    const [wide, high] = [COLS * TILE, Math.ceil(all.length / COLS) * TILE];
+    const [wide, high] = [COLS * TILE, Math.ceil(LOOKS.length / COLS) * TILE];
     const target = new THREE.WebGLRenderTarget(wide, high, { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const paint = new THREE.ShaderMaterial({
       uniforms: { no: { value: 0 } },
@@ -95,11 +94,11 @@ export class Unseen {
     renderer.clear();
     renderer.autoClear = false;
     const camera = new THREE.PerspectiveCamera(42, 1, 0.12, 12);
-    all.forEach(([from, to, fov], k) => {
+    LOOKS.forEach(([from, to, fov], k) => {
       camera.fov = fov;
       camera.updateProjectionMatrix();
       camera.position.copy(from).applyMatrix4(frame.matrixWorld);
-      camera.up.setFromMatrixColumn(frame.matrixWorld, 1);
+      camera.up.setFromMatrixColumn(frame.matrixWorld, Math.abs(from.x) + Math.abs(from.z) < 0.5 ? 0 : 1);
       camera.lookAt(v.copy(to).applyMatrix4(frame.matrixWorld));
       camera.updateMatrixWorld();
       target.viewport.set((k % COLS) * TILE, Math.floor(k / COLS) * TILE, TILE, TILE);
@@ -116,17 +115,16 @@ export class Unseen {
     scene.children = [];
     target.dispose();
     paint.dispose();
-    let k = 0;
-    this.hidden = {};
-    for (const [name, spots] of Object.entries(places)) {
-      const seen = new Uint32Array(256);
-      for (const end = k + spots.length; k < end; k++) {
-        const [x0, y0] = [(k % COLS) * TILE, Math.floor(k / COLS) * TILE];
-        for (let y = y0; y < y0 + TILE; y++) for (let i = (y * wide + x0) * 4, e = i + TILE * 4; i < e; i += 4) seen[px[i]]++;
-      }
-      // nothing at all was drawn: this phone cannot tell
-      this.hidden[name] = seen[0] === spots.length * TILE * TILE ? [] : list.filter((_, n) => seen[n + 1] < 2);
-    }
+    const seen = LOOKS.map((_, k) => {
+      const n = new Uint32Array(256);
+      const [x0, y0] = [(k % COLS) * TILE, Math.floor(k / COLS) * TILE];
+      for (let y = y0; y < y0 + TILE; y++) for (let i = (y * wide + x0) * 4, e = i + TILE * 4; i < e; i += 4) n[px[i]]++;
+      return n;
+    });
+    // nothing at all was drawn: this phone cannot tell
+    const blind = seen.some((n) => n[0] === TILE * TILE);
+    const none = (looks) => (blind ? [] : list.filter((_, n) => looks.reduce((s, l) => s + l[n + 1], 0) < 2));
+    this.hidden = [...ROUND.map((d) => none(seen.filter((_, k) => ROUND[k]?.dot(d) > NEAR))), none(seen.slice(ROUND.length))];
     this.frame = frame;
   }
 
@@ -140,26 +138,30 @@ export class Unseen {
       v.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(q.copy(this.frame.matrixWorld).invert());
       if (Math.abs(v.x + 0.2) < 0.3 && v.y > 1.1 && v.y < 1.5 && Math.abs(v.z) < 0.25) {
         w.setFromMatrixColumn(camera.matrixWorld, 2).negate().transformDirection(q);
-        if (w.x > 0.55) at = 'saddle';
+        if (w.x > 0.55) at = ROUND.length;
       } else if (v.sub(MID).length() > 2.2) {
-        const c = v.x / v.length();
-        at = c < -Math.cos(CONE) ? 'behind' : c > Math.cos(CONE) ? 'ahead' : null;
+        v.normalize();
+        let best = 0.9;
+        ROUND.forEach((d, k) => {
+          const c = d.dot(v);
+          if (c > best) [best, at] = [c, k];
+        });
       }
     }
     if (at === this.at) return;
     this.show();
     this.at = at;
-    if (at) for (const o of this.hidden[at]) o.layers.disable(0);
+    for (const o of this.hidden[at] ?? []) o.layers.disable(0);
   }
 
   show() {
-    if (this.at) for (const o of this.hidden[this.at]) o.layers.enable(0);
+    for (const o of this.hidden[this.at] ?? []) o.layers.enable(0);
     this.at = null;
   }
 
   forget() {
     this.show();
-    this.hidden = {};
+    this.hidden = [];
     this.frame = null;
   }
 }

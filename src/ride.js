@@ -715,7 +715,13 @@ export class Ride {
   // what a wet road mirrors.
   reflect(camera, size) {
     if (!this.active) return; // the studio draws with this as well
+    // what a wet road shows of the bike is seen from below
+    this.unseen.show();
+    this.#mirrored(camera, size);
     this.unseen.from(camera, !this.tumble && !this.sim.fall);
+  }
+
+  #mirrored(camera, size) {
     const fine = detail() && this.shiny;
     // Never all of it before one picture. The rider looks into the mirrors: what is
     // behind takes turns with the paint. At 120 a second only every other picture
