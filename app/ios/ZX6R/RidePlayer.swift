@@ -342,6 +342,7 @@ final class RidePlayer: @unchecked Sendable {
         // each once; for the screen another time the right way up: everything else
         // lies upside down, as WebGL has it
         struct Key: Hashable { let name: String; let screen: Bool }
+        let ride = self.ride
         let keys = Array(Set(ride.pipes.map { Key(name: ride.programs[$0.program].name, screen: $0.screen) }))
         var made: [Key: [MTLFunction]] = [:]
         let lock = NSLock()
@@ -371,7 +372,6 @@ final class RidePlayer: @unchecked Sendable {
             }
         }
         var states = [MTLRenderPipelineState?](repeating: nil, count: ride.pipes.count)
-        let ride = self.ride
         states.withUnsafeMutableBufferPointer { list in
             DispatchQueue.concurrentPerform(iterations: ride.pipes.count) { i in
                 autoreleasepool {
