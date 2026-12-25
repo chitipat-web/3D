@@ -11,6 +11,7 @@
 // direction d: enough to tell what a reflection to the left loses from one to
 // the right. Four bytes a corner, so that riding costs nothing extra.
 import * as THREE from 'three';
+import { withAround } from './around.js';
 
 const amount = { value: 0 }; // 1: all of it shows, 0: none
 const MOST = 100; // the brightest a glint may be: brighter ones flood the picture with their glow
@@ -27,6 +28,7 @@ export function nookish(m) {
   known.set(m, !own);
   m.onBeforeCompile = function (sh, renderer) {
     before.call(this, sh, renderer);
+    withAround(sh);
     sh.uniforms.uNook = amount;
     sh.uniforms.uMost = most;
     sh.vertexShader = `attribute vec4 nook;\nvarying vec4 vNook;\n${sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvNook = vec4( normalMatrix * nook.xyz, nook.w ) * 2.0;')}`;

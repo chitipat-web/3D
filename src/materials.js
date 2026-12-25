@@ -1,6 +1,7 @@
 // Material library and liveries for the ZX-6R model.
 import * as THREE from 'three';
 import { scrap } from './scrap.js';
+import { rearGlass } from './rear-view.js';
 
 export const LIVERIES = {
   krt: {
@@ -251,6 +252,7 @@ export function createMaterials() {
     // ---- metals
     wheel: phys({ color: '#0c0c0d', roughness: 0.28, metalness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.08 }),
     chrome: std({ color: '#f2f4f6', roughness: 0.06, metalness: 1, side: THREE.DoubleSide }),
+    mirrorGlass: rearGlass(std({ color: '#f2f4f6', roughness: 0.06, metalness: 1, side: THREE.DoubleSide })),
     steel: std({ color: '#c8c5c1', roughness: 0.3, metalness: 1 }),
     // (v19: machined stainless reads mid-light grey in the side photos,
     // median 146 on the front disc's ring; it was 88)

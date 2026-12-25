@@ -8,6 +8,9 @@
 //   pace     as fast as the racing line ever gets, m/s
 //   land     country drawn on a fine grid: x from, to, z from, to
 //   woods    where trees grow, near the road and all round, and how many more
+//   lake     its middle, half its length and width, how far it is turned, how
+//            high the water stands, how deep it is, and from where on the
+//            road one looks over it, metres from the start
 //   renewed  sections resurfaced: from, to in metres, shade
 //   paved    corners with tarmac outside them, besides the fastest ones
 //   stands   people outside a corner (its number, metres further on) or on the
@@ -32,6 +35,7 @@ export const COURSES = {
     pace: 68,
     land: [-640, 660, -250, 850],
     woods: { near: [-500, 520, -110, 710], wide: [-1000, 1040, -640, 1230], more: 1 },
+    lake: { x: 505, z: -16, size: [80, 47], turn: 0.15, level: -9.4, deep: 2.8, seen: [270, 470] },
     cells: [3, 3],
     renewed: [[520, 716, 0.86], [1310, 1575, 1.09], [2050, 2330, 0.9]],
     stands: [{ corner: 0, on: -16, long: 54, rows: 11 }, { corner: 4, on: 0, long: 40, rows: 9 }, { corner: 5, on: -60, long: 44, rows: 9, desk: true }, { corner: 7, on: 8, long: 44, rows: 10 }],
@@ -59,6 +63,7 @@ export const COURSES = {
     pace: 90,
     land: [-960, 970, -250, 810],
     woods: { near: [-830, 850, -110, 680], wide: [-1240, 1240, -640, 1200], more: 1.35 },
+    lake: { x: 296, z: 90, size: [86, 46], turn: -0.04, level: -9.4, deep: 3, seen: [200, 520] },
     cells: [5, 3],
     paved: [0, 3, 7, 8],
     renewed: [[640, 930, 0.87], [1905, 2280, 1.08], [2985, 3230, 0.9]],

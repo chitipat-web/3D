@@ -7,6 +7,7 @@ import { createGauge, GAUGE_BOX, GAUGE_OUTLINE, GAUGE_LEFT, GAUGE_RIGHT, GAUGE_K
 import { castSlab } from './castings.js';
 import { extrude, shape, merge, mirrorZ, place, cyl, sweep, rrect, DEG, lerp } from './geom.js';
 import { PT } from './points.js';
+import { markGlass } from './rear-view.js';
 
 const V = (a) => new THREE.Vector3(...a);
 const add = (a, b) => a.map((v, k) => v + b[k]);
@@ -212,7 +213,7 @@ export function buildMirrors(M) {
   grp.name = 'Mirrors';
   grp.add(mesh(both(merge([arm, socket, ...swivel, lozenge])), M.plastic, 'MirrorStalks'));
   grp.add(mesh(both(shell), M.mirrorShell, 'MirrorHousings'));
-  grp.add(mesh(both(glass), M.chrome, 'MirrorGlass'));
+  grp.add(mesh(markGlass(both(glass)), M.mirrorGlass, 'MirrorGlass'));
   grp.add(mesh(both(merge(screws)), M.engineDark, 'MirrorScrews'));
   return grp;
 }

@@ -6,6 +6,7 @@ import { merge, latheZ, tube, rbox, flipGeometry, sweep, rrect, place, rod } fro
 import { mesh, both, bolt, slab } from './sport-parts.js';
 import { PT } from './cbr-points.js';
 import { NOSE_POINTS as N } from './cbr-body.js';
+import { markGlass } from './rear-view.js';
 
 const V = (q) => new THREE.Vector3(...q);
 const add = (a, b) => a.map((v, k) => v + b[k]);
@@ -191,7 +192,7 @@ export function buildCBRMirrors(M) {
   sh.holes = [new THREE.Path(outline(0.95).getPoints().reverse())];
   grp.add(mesh(both(onPlane(new THREE.ExtrudeGeometry(sh, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.0014, bevelSize: 0.0014, bevelOffset: -0.0014, bevelSegments: 2 }))), M.mirrorShell, 'MirrorRims'));
   grp.add(mesh(both(onPlane(new THREE.ExtrudeGeometry(outline(0.96), { depth: 0.002, bevelEnabled: false }).translate(0, 0, 0.005))), M.plastic, 'MirrorBacks'));
-  grp.add(mesh(both(onPlane(new THREE.ShapeGeometry(outline(0.952)).translate(0, 0, 0.0016))), M.chrome, 'MirrorGlass'));
+  grp.add(mesh(markGlass(both(onPlane(new THREE.ShapeGeometry(outline(0.952)).translate(0, 0, 0.0016)))), M.mirrorGlass, 'MirrorGlass'));
   // stalk: from the joint under the housing in to the foot on the cowl
   const path = [[0.6045, 0.9885, 0.279], [0.608, 0.98, 0.258], [0.6165, 0.971, 0.222], [0.627, 0.9595, 0.18], [0.6325, 0.9525, 0.146], [0.631, 0.948, 0.122]].map(V);
   const size = [[0.021, 0.026], [0.021, 0.0245], [0.018, 0.0205], [0.0195, 0.022], [0.026, 0.03], [0.028, 0.04]];

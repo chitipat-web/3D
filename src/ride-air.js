@@ -107,7 +107,8 @@ float airMist( float climb, float far ) {
   float rise = clamp( climb * airLie.z, - 40.0, 40.0 );
   return airLie.x * max( 0.0, far - 12.0 ) * exp( - over ) * ( abs( rise ) < 0.001 ? 1.0 : ( 1.0 - exp( - rise ) ) / rise );
 }
-vec3 airThrough( vec3 c, vec3 ray, float far ) { return mix( airTint( ray ), c, exp( - far * far / ( far + 420.0 ) * airThin - airMist( ray.y, far ) ) ); }`;
+float airClear( vec3 ray, float far ) { return exp( - far * far / ( far + 420.0 ) * airThin - airMist( ray.y, far ) ); }
+vec3 airThrough( vec3 c, vec3 ray, float far ) { return mix( airTint( ray ), c, airClear( ray, far ) ); }`;
 
 // The shade of clouds that go over: the same sum in the shaders and in cloudAt.
 export const CLOUDS = `
@@ -124,8 +125,9 @@ export function cloudAt(x, z) {
   const v = sin(a * 0.021 + 1.3 * sin(b * 0.013)) + sin(b * 0.017 + 1.6 * sin(a * 0.011)) + 0.5 * sin(a * 0.047 + b * 0.039);
   return 1 - deep * smoothstep(0.35, 1.25, v);
 }
-// they drift with the wind
+// Time goes on: they drift with the wind.
 export function drift(dt) {
+  air.airTime.value = (air.airTime.value + dt) % 600;
   const o = air.airOver.value;
   if (!o.z) return;
   o.x += 11 * dt;
@@ -163,7 +165,8 @@ export function grounded(m) {
   });
 }
 
-// For what stands on the ground: little light gets to its foot.
+// For what stands on the ground: little light gets to its foot, and nothing that
+// stands outside all year stays as white as new paint.
 export function standing(m) {
   return edit(m, 'standing', (h) => {
     h.vertexShader = h.vertexShader.replace('#include <common>', '#include <common>\nuniform sampler2D airLow;\nuniform vec4 airBox;\nvarying float vOver;').replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -174,6 +177,7 @@ export function standing(m) {
       stood = modelMatrix * stood;
       vOver = stood.y - textureLod( airLow, ( stood.xz - airBox.xy ) * airBox.zw, 0.0 ).r;`);
     h.fragmentShader = h.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vOver;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb /= 1.0 + 0.45 * diffuseColor.rgb;')
       .replace('#include <aomap_fragment>', `float foot = max( 0.0, vOver );
         float close = 0.6 * exp( - foot * 3.2 ) + 0.18 * exp( - foot * 0.55 );
         reflectedLight.indirectDiffuse *= 1.0 - close;
@@ -267,70 +271,65 @@ export async function loadSky({ photo: id } = {}, fine = false) {
   sky.most = b.most;
 }
 
-// A sky from a photograph, turned so that its sun stands where the lamp is.
-const photographed = () => new THREE.ShaderMaterial({
-  side: THREE.BackSide,
-  depthWrite: false,
-  fog: false,
-  uniforms: { ...air, ...real, gain: { value: 1 }, mute: { value: 0 }, clear: { value: 1 } },
-  vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `
-    ${AIR}
-    uniform sampler2D small, large; uniform float reach, gain, mute, clear, expose; uniform vec3 warm, cool, disc; uniform vec2 heights; varying vec3 vP;
-    void main(){
-      vec3 d = normalize(vP);
-      float up = asin(clamp(d.y, 0.0, 1.0));
-      float s = dot(d, airSun);
-      float high = up * mix(heights.x / heights.y, 1.0, smoothstep(0.6, 1.0, up / 1.5707963 / max(heights.y, 0.5)));
-      vec2 at = vec2(0.5 + (atan(d.z, d.x) - atan(airSun.z, airSun.x)) / 6.2831853, 1.0 - high / 1.5707963);
-      vec3 c = exp2(textureLod(small, at, 0.0).rgb + (textureLod(large, at, 0.0).rgb - 0.5) * reach);
-      c *= mix(cool, warm, smoothstep(-0.2, 1.0, s));
-      // what is much brighter than the rest would only be white
-      float most = max(c.r, max(c.g, c.b)) * expose;
-      c *= mix(1.0, (0.75 + 0.55 * (1.0 - exp(-(most - 0.75) / 1.6))) / max(most, 0.75), step(0.75, most) * clear);
-      c += disc * 20.0 * gain * smoothstep(0.99972, 0.99988, s);
-      // far off everything goes into the haze
-      c = mix(c, airTint(d), 1.0 - (1.0 - 0.85 * exp(-up * 15.0)) * exp(-airLie.x / airLie.z * exp(-(cameraPosition.y - airLie.y) * airLie.z) / max(d.y, 0.004)));
-      c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), mute);
-      gl_FragColor = vec4(c, 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-});
+// The sky in a direction, as part of a shader that has AIR in it. From a photograph, turned so that its sun stands where the
+// lamp is:
+const PHOTOGRAPHED = `
+uniform sampler2D small, large; uniform float reach, gain, mute, clear, expose; uniform vec3 warm, cool, disc; uniform vec2 heights;
+vec3 skyIn(vec3 d){
+  float up = asin(clamp(d.y, 0.0, 1.0));
+  float s = dot(d, airSun);
+  float high = up * mix(heights.x / heights.y, 1.0, smoothstep(0.6, 1.0, up / 1.5707963 / max(heights.y, 0.5)));
+  vec2 at = vec2(0.5 + (atan(d.z, d.x) - atan(airSun.z, airSun.x)) / 6.2831853, 1.0 - high / 1.5707963);
+  vec3 c = exp2(textureLod(small, at, 0.0).rgb + (textureLod(large, at, 0.0).rgb - 0.5) * reach);
+  c *= mix(cool, warm, smoothstep(-0.2, 1.0, s));
+  // what is much brighter than the rest would only be white
+  float most = max(c.r, max(c.g, c.b)) * expose;
+  c *= mix(1.0, (0.75 + 0.55 * (1.0 - exp(-(most - 0.75) / 1.6))) / max(most, 0.75), step(0.75, most) * clear);
+  c += disc * 20.0 * gain * smoothstep(0.99972, 0.99988, s);
+  // far off everything goes into the haze
+  c = mix(c, airTint(d), 1.0 - (1.0 - 0.85 * exp(-up * 15.0)) * exp(-airLie.x / airLie.z * exp(-(cameraPosition.y - airLie.y) * airLie.z) / max(d.y, 0.004)));
+  return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), mute);
+}`;
+// and drawn, with the clouds of tools/bake/sky.mjs:
+const DRAWN = `
+uniform vec3 zenith, cloudSun, cloudSky; uniform float low, gain, mute; uniform sampler2D clouds;
+vec3 skyIn(vec3 d){
+  float up = asin(clamp(d.y, 0.0, 1.0));
+  float s = max(dot(d, airSun), 0.0);
+  vec3 edge = airTint(d);
+  // blue overhead, brighter and paler further down, brightest round the sun
+  vec3 c = mix(zenith, edge * vec3(0.72, 0.86, 1.02), exp(-up * 3.1));
+  c += airGlow * (0.16 * pow(s, 7.0) + 0.42 * pow(s, 60.0) + 1.3 * pow(s, 900.0));
+  // the row for this height; see lift() in tools/bake/sky.mjs
+  float v = (-0.22 + sqrt(0.0484 + 3.12 * up / 1.5707963)) / 1.56;
+  float u = 0.5 + (atan(d.z, d.x) - atan(airSun.z, airSun.x)) / 6.2831853;
+  vec4 k = textureLod(clouds, vec2(u, 1.0 - v), 0.0);
+  float lit = mix(k.b * k.b * 0.45, k.a * k.a * 0.8, low);
+  c = c * (1.0 - k.r) + cloudSun * lit + cloudSky * k.g * 0.85;
+  c += airGlow * 30.0 * gain * smoothstep(0.99972, 0.99988, s) * (1.0 - k.r);
+  // far off everything goes into the haze
+  c = mix(c, edge, exp(-up * 9.0));
+  return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), mute);
+}`;
+// gain: how much of the sun itself; mute: how much greyer than it is
+export const skyShader = (photo, gain = 0) => ({ code: photo ? PHOTOGRAPHED : DRAWN, uniforms: { ...(photo ? real : sky), gain: { value: gain }, mute: { value: 0 }, clear: { value: 1 } } });
 
 // real: from the photograph
 export function createSky(real = false) {
-  const mat = real ? photographed() : new THREE.ShaderMaterial({
+  const { code, uniforms } = skyShader(real, 1);
+  const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
-    uniforms: { ...air, ...sky, gain: { value: 1 }, mute: { value: 0 } },
+    uniforms: { ...air, ...uniforms },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `
-      ${AIR}
-      uniform vec3 zenith, cloudSun, cloudSky; uniform float low, gain, mute; uniform sampler2D clouds; varying vec3 vP;
-      void main(){
-        vec3 d = normalize(vP);
-        float up = asin(clamp(d.y, 0.0, 1.0));
-        float s = max(dot(d, airSun), 0.0);
-        vec3 edge = airTint(d);
-        // blue overhead, brighter and paler further down, brightest round the sun
-        vec3 c = mix(zenith, edge * vec3(0.72, 0.86, 1.02), exp(-up * 3.1));
-        c += airGlow * (0.16 * pow(s, 7.0) + 0.42 * pow(s, 60.0) + 1.3 * pow(s, 900.0));
-        // the row for this height; see lift() in tools/bake/sky.mjs
-        float v = (-0.22 + sqrt(0.0484 + 3.12 * up / 1.5707963)) / 1.56;
-        float u = 0.5 + (atan(d.z, d.x) - atan(airSun.z, airSun.x)) / 6.2831853;
-        vec4 k = textureLod(clouds, vec2(u, 1.0 - v), 0.0);
-        float lit = mix(k.b * k.b * 0.45, k.a * k.a * 0.8, low);
-        c = c * (1.0 - k.r) + cloudSun * lit + cloudSky * k.g * 0.85;
-        c += airGlow * 30.0 * gain * smoothstep(0.99972, 0.99988, s) * (1.0 - k.r);
-        // far off everything goes into the haze
-        c = mix(c, edge, exp(-up * 9.0));
-        c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), mute);
-        gl_FragColor = vec4(c, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
+    fragmentShader: `${AIR}${code}
+    varying vec3 vP;
+    void main(){
+      gl_FragColor = vec4(skyIn(normalize(vP)), 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), mat);
   m.frustumCulled = false;

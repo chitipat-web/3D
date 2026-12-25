@@ -38,6 +38,7 @@ final class PageController: UIViewController {
                 add: (piece) => ask('add', piece),
                 end: (good) => ask('end', good),
                 ar: () => ask('ar'),
+                state: () => ask('state'),
                 invite: (text) => { ask('invite', text); },
               };
             })();
@@ -147,6 +148,8 @@ extension PageController: WKScriptMessageHandlerWithReply {
         case "add": return (add(text ?? ""), nil)
         case "end": return (finish(yes), nil)
         case "ar": return (await showAR(), nil)
+        case "state": // what holds the screen at 60
+            return (["low": ProcessInfo.processInfo.isLowPowerModeEnabled, "heat": ProcessInfo.processInfo.thermalState.rawValue], nil)
         case "invite": // a few words to a friend
             share(text ?? "")
             return (true, nil)

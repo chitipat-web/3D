@@ -12,6 +12,7 @@ import { TYRE, tyrePicture } from './chassis.js';
 import { FA, RA, withLayout } from './layout.js';
 import { bikeOf } from './bikes.js';
 import { scrap } from './scrap.js';
+import { markGlass } from './rear-view.js';
 
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const phys = (o) => new THREE.MeshPhysicalMaterial(o);
@@ -481,7 +482,7 @@ export const ITEMS = [
     make: (M, A, find) => {
       const g = F.barMirrors();
       const b = F.blockOffs(find('UpperCowl'));
-      return [['Controls', 'BarMirrors', g.shell, A.satin], ['Controls', 'BarMirrorClamps', g.ring, A.anod], ['Controls', 'BarMirrorGlass', g.glass, M.chrome], ...b.plates.map((q, i) => ['UpperCowl', 'MirrorPlate' + i, q, A.carbon]), ['UpperCowl', 'MirrorPlateBolts', merge(b.bolts), M.bolt]];
+      return [['Controls', 'BarMirrors', g.shell, A.satin], ['Controls', 'BarMirrorClamps', g.ring, A.anod], ['Controls', 'BarMirrorGlass', markGlass(g.glass), M.mirrorGlass], ...b.plates.map((q, i) => ['UpperCowl', 'MirrorPlate' + i, q, A.carbon]), ['UpperCowl', 'MirrorPlateBolts', merge(b.bolts), M.bolt]];
     },
   },
   {
@@ -580,7 +581,7 @@ const barmirrors = (kind, hide) => ({
   note: 'กระจกกลมปลายแฮนด์ ถอดกระจกเดิมออกแล้วปิดรู', hide,
   make: (M, A, find) => {
     const g = withLayout('zx6r', () => F.barMirrors());
-    return [['Controls', 'BarMirrors', g.shell, A.satin], ['Controls', 'BarMirrorClamps', g.ring, A.anod], ['Controls', 'BarMirrorGlass', g.glass, M.chrome], ...blockoffs(kind)(M, A, find)];
+    return [['Controls', 'BarMirrors', g.shell, A.satin], ['Controls', 'BarMirrorClamps', g.ring, A.anod], ['Controls', 'BarMirrorGlass', markGlass(g.glass), M.mirrorGlass], ...blockoffs(kind)(M, A, find)];
   },
 });
 const numbers = (panel, where) => (M, A, find) => F.numberPlates([find(panel + 'Right'), find(panel + 'Left')], where).map((g, i) => ['Bodywork', i ? 'NumberLeft' : 'NumberRight', g, A.number]);

@@ -9,23 +9,28 @@ import { air } from './ride-air.js';
 
 // lies on the ground, is too thin to matter, or (the country) would come up
 // before the road where that dips
-const FLAT = /^(Country|Road|Kerbs|KerbStrips|Rubber|Repairs|SkidMarks|RunOff|RunOffPaint|Gravel|Shoulder|GridBoxes|StartLine|PitLane|PitMarks|PaddockGround|TreeShadows|LongGrass|Verge|GarageInside|PitRooms|PitGlass|PitNet)$/;
+const FLAT = /^(Country|Road|Kerbs|KerbStrips|Rubber|Repairs|SkidMarks|RunOff|RunOffPaint|Gravel|Shoulder|GridBoxes|StartLine|PitLane|PitMarks|PaddockGround|TreeShadows|LongGrass|Verge|GarageInside|PitRooms|PitGlass|PitNet|Water)$/;
+// and what does not show in the lake: the banks do
+const DROWNED = /^(Water|KerbStrips|Rubber|Repairs|SkidMarks|RunOffPaint|GridBoxes|StartLine|PitMarks|LongGrass|Verge|GarageInside|PitRooms)$/;
 const LOW = -0.02; // the cut goes this far below the plane, so that no gap shows under the tyres
 
 export class Mirror {
-  constructor() {
+  // seen: the uniforms the picture goes to, those of the wet road or a lake's
+  constructor(seen) {
+    this.to = seen || { mirror: air.airMirror, look: air.airLook, seen: air.airSeen };
+    this.not = seen ? DROWNED : FLAT;
     this.camera = new THREE.PerspectiveCamera();
     this.plane = new THREE.Plane();
     this.at = new THREE.Vector3();
     this.up = new THREE.Vector3(0, 1, 0);
-    this.look = new THREE.Matrix4();
-    this.on = false;
+    this.from = new THREE.Matrix4(); // from a place to where it is in the picture
+    this.look = new THREE.Matrix4(); // the same, from where the camera has it
   }
 
   // which parts of the world are not to be seen in it
   leave(world) {
     this.flat = [];
-    world.traverse((o) => o.isMesh && FLAT.test(o.name) && this.flat.push(o));
+    world.traverse((o) => o.isMesh && this.not.test(o.name) && this.flat.push(o));
   }
 
   // The road under the bike: a place on it, and which way is up from there.
@@ -41,7 +46,8 @@ export class Mirror {
     const from = V.setFromMatrixPosition(camera.matrixWorld);
     plane.setFromNormalAndCoplanarPoint(up, at);
     const above = plane.distanceToPoint(from);
-    air.airMirror.value.w = 0;
+    this.blind();
+    this.kept = false;
     if (above < 0.05) return; // the camera is in the road, or behind a crest
     if (!this.target) {
       this.target = new THREE.WebGLRenderTarget(4, 4, { colorSpace: THREE.SRGBColorSpace, resolveDepthBuffer: false });
@@ -65,8 +71,8 @@ export class Mirror {
     eye.updateMatrixWorld();
     eye.projectionMatrix.copy(camera.projectionMatrix);
     // from the plane to the screen; the ground side of the cut is not drawn
-    this.look.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
-    this.look.multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse).multiply(camera.matrixWorld);
+    this.from.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    this.from.multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse);
     plane.constant -= LOW;
     plane.applyMatrix4(eye.matrixWorldInverse);
     const p = eye.projectionMatrix.elements;
@@ -92,16 +98,32 @@ export class Mirror {
     shadowMap.autoUpdate = was.shadows;
     shadowMap.needsUpdate = was.due;
     for (const o of gone) o.visible = true;
+    this.kept = true;
+    this.again(camera);
+  }
 
+  // The last picture once more, for things that stand still: is there one?
+  again(camera) {
+    if (!this.kept) return false;
+    camera.updateMatrixWorld();
+    this.look.multiplyMatrices(this.from, camera.matrixWorld);
     // which way is up, as the camera has it
-    V.copy(up).transformDirection(camera.matrixWorldInverse);
-    air.airMirror.value.set(V.x, V.y, V.z, 1);
-    air.airLook.value = this.look;
-    air.airSeen.value = this.target.texture;
+    V.copy(this.up).transformDirection(camera.matrixWorldInverse);
+    this.to.mirror.value.set(V.x, V.y, V.z, 1);
+    this.to.look.value = this.look;
+    this.to.seen.value = this.target.texture;
+    return true;
+  }
+
+  // nothing to be seen in it for now
+  blind() {
+    this.to.mirror.value.w = 0;
+    this.to.seen.value = null;
   }
 
   rest() {
-    air.airMirror.value.w = 0;
+    this.blind();
+    this.kept = false;
     this.target?.dispose();
     this.target = null;
   }

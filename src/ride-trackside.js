@@ -2,10 +2,11 @@
 // fencing, boards, marshal posts, a footbridge, the pits and the stands.
 import * as THREE from 'three';
 import { mergeGeometries } from './geom.js';
-import { PIT, country, shoulder } from './ride-ground.js';
+import { PIT, country, hides, shoulder } from './ride-ground.js';
 import { box, indoors, offset, pillow, ribbon, std, tinted } from './ride-mesh.js';
 import { grained, weathered } from './ride-scans.js';
 import { grounded } from './ride-air.js';
+import { crowd as seated, people as spectators } from './ride-people.js';
 import { banner, canvas, concrete, crowd, garage, rnd, smooth, span, texture, tyres, wire } from './ride-textures.js';
 
 const { atan, atan2, cos, floor, hypot, max, min, PI, round, sin } = Math;
@@ -165,6 +166,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
         // gaps between the rows, and none in front of the stands and the bridge
         if ((row * 7 + (s > 0 ? 3 : 0)) % 5 > 2 || j % 4 === 3) return;
         if (s < 0 && (w < 92 || w > track.length - 80)) return;
+        if (hides(track, q.x, q.z)) return;
         k = (row * 3 + (s > 0 ? 1 : 0)) % kinds.length;
         const board = () => new THREE.PlaneGeometry(9, 1.06);
         const stand = (g) => g.rotateZ(-s * q.pitch).rotateY(q.yaw + (s > 0 ? PI : 0)).translate(q.x, q.y + 1.72, q.z);
@@ -259,7 +261,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
 
   // ---- stands of people. Local axes: x along the rows, z away from the road.
   const seats = aged(std({ map: concrete(256, 168) }));
-  const people = new THREE.MeshStandardMaterial({ map: crowd(), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide });
+  const people = real ? spectators() : new THREE.MeshStandardMaterial({ map: crowd(), alphaTest: 0.5, roughness: 0.9, side: THREE.DoubleSide });
   const stand = (group, { L, rows, x = 0, z = 0, rise = 0.5, deep = 0.92, foot = 1.3, cellar = 0 }) => {
     const steps = [];
     const sat = [];
@@ -271,6 +273,13 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
       steps.push(box(L, y + cellar, deep, x, (y - cellar) / 2, d));
       for (let b = 0; b < bays; b++) {
         const w = L / bays - 1.6;
+        if (real) {
+          // one seat after the other, one in eight empty
+          const [x0, seats] = [x - L / 2 + (b + 0.5) * (L / bays) - w / 2, floor(w / 0.56)];
+          for (let k = 0; k < seats; k++) if (rnd() > 0.12) sat.push([x0 + (k + 0.5) * (w / seats) + span(-0.05, 0.05), y, d - 0.08]);
+          stairs.push(tinted(box(w, 0.34, 0.05, x0 + w / 2, y + 0.62, d + 0.24), '#2f7d1d'), tinted(box(w, 0.05, 0.4, x0 + w / 2, y + 0.42, d + 0.05), '#2f7d1d'));
+          continue;
+        }
         const p = plane(w, 0.98, x - L / 2 + (b + 0.5) * (L / bays), y + 0.47, d + 0.1, PI);
         const uv = p.attributes.uv;
         const u0 = rnd();
@@ -280,7 +289,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
       for (let b = 0; b <= bays; b++) stairs.push(tinted(box(1.3, 0.24, deep * 0.5, x - L / 2 + min(L - 0.65, max(0.65, b * (L / bays))), y + 0.12, d - deep * 0.25), '#d8d9d6'));
     }
     add(mergeGeometries(steps), seats, 'Stand', { to: group });
-    add(mergeGeometries(sat), people, 'Crowd', { to: group }).userData.cards = true;
+    add(real ? seated(sat, rnd) : mergeGeometries(sat), people, 'Crowd', { to: group }).userData.cards = true;
     return stairs;
   };
   const flags = (list, L, y, z, count) => {

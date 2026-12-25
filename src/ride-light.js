@@ -228,7 +228,7 @@ function join(parts, names) {
 }
 
 const MAPS = ['map', 'bumpMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap', 'clearcoatNormalMap'];
-export const wants = (m) => [...(MAPS.some((k) => m[k]) ? ['uv'] : []), ...(m.vertexColors ? ['color'] : [])];
+export const wants = (m) => [...(MAPS.some((k) => m[k]) || m.userData.uv ? ['uv'] : []), ...(m.vertexColors ? ['color'] : [])];
 const plainProgram = (m) => !Object.hasOwn(m, 'onBeforeCompile') || onlyNookish(m) || m.userData.plain;
 
 // Plain metal, plastic and rubber differ only in colour, roughness and

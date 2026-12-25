@@ -108,7 +108,8 @@ const MIRRORED = `#include <colorspace_fragment>
 
 // Grass and gravel: the scan is the colour. Laid on once more at a larger size
 // and turned, so that it does not repeat, and in patches as wide as a field.
-export const covered = (m, name, { lean = 1, patch = 0.7, metres = scans[name].metres } = {}) => edit(m, `covered ${name} ${lean} ${patch} ${metres}`, (h) => {
+// blur: how far to blur those two, where single stones would grow into slabs.
+export const covered = (m, name, { lean = 1, patch = 0.7, blur = 0, metres = scans[name].metres } = {}) => edit(m, `covered ${name} ${lean} ${patch} ${blur} ${metres}`, (h) => {
   lay(h, name);
   h.fragmentShader = h.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform sampler2D scan, scanColour;\nuniform vec3 scanMean;\nuniform float airWet;\nvec4 scanned;')
@@ -116,8 +117,8 @@ export const covered = (m, name, { lean = 1, patch = 0.7, metres = scans[name].m
       vec2 on = vAirAt * ${(1 / metres).toFixed(4)};
       float away = length( vViewPosition );
       scanned = texture2D( scan, on );
-      vec3 c1 = texture2D( scanColour, mat2( 0.8, 0.6, -0.6, 0.8 ) * on * 0.31 + 0.37 ).rgb / scanMean;
-      vec3 c2 = texture2D( scanColour, mat2( 0.28, -0.96, 0.96, 0.28 ) * on * 0.023 + 0.11 ).rgb / scanMean;
+      vec3 c1 = texture2D( scanColour, mat2( 0.8, 0.6, -0.6, 0.8 ) * on * 0.31 + 0.37, ${blur.toFixed(1)} ).rgb / scanMean;
+      vec3 c2 = texture2D( scanColour, mat2( 0.28, -0.96, 0.96, 0.28 ) * on * 0.023 + 0.11, ${blur.toFixed(1)} ).rgb / scanMean;
       diffuseColor.rgb *= mix( scanMean, texture2D( scanColour, on ).rgb, 0.35 + 0.65 * exp( - away * 0.03 ) );
       diffuseColor.rgb *= mix( vec3( 1.0 ), c1, 0.55 ) * mix( vec3( 1.0 ), c2, ${patch.toFixed(2)} );
       diffuseColor.rgb *= 1.0 - 0.34 * airWet;

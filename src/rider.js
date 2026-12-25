@@ -2,6 +2,7 @@
 // The suit is one skin over a set of bones (posed by rider-pose.js); the
 // helmet, hands, feet and armour are solid pieces that follow their bone.
 import * as THREE from 'three';
+import { shiny } from './around.js';
 import { solvePose, BODY, BONES, BALL } from './rider-pose.js';
 import { bikeOfPaint } from './bikes.js';
 import { limb, limbDistance, union, smin, smax, surface } from './sdf.js';
@@ -740,8 +741,8 @@ export class Rider {
       metal: new THREE.MeshStandardMaterial({ color: '#8f9498', roughness: 0.38, metalness: 0.85 }),
       trim: new THREE.MeshStandardMaterial({ color: '#0f1011', roughness: 0.5 }),
       slider: new THREE.MeshStandardMaterial({ color: '#b9bdbb', roughness: 0.6 }),
-      shell: new THREE.MeshPhysicalMaterial({ roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.04, vertexColors: true }),
-      visor: new THREE.MeshPhysicalMaterial({ color: '#0b0d10', roughness: 0.05, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.02, iridescence: 0.5, iridescenceIOR: 1.6 }),
+      shell: shiny(new THREE.MeshPhysicalMaterial({ roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.04, vertexColors: true })),
+      visor: shiny(new THREE.MeshPhysicalMaterial({ color: '#0b0d10', roughness: 0.05, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.02, iridescence: 0.5, iridescenceIOR: 1.6 })),
     };
   }
 

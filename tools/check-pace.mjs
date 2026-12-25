@@ -70,7 +70,7 @@ ok(r.late < 0.05, `gets warm and slows down on the way: ${show(r)}`);
 r = drive(PHONE, { per: 2, share: 0.5 });
 ok(r.step.share === 1, `goes back up when there is time to spare: ${show(r)}`);
 r = drive(PHONE, { per: 40, sharp: 1, hold: false });
-ok(r.log.length === 1, 'without giving way: stays as it is');
+ok(r.log.every(([, s]) => s === 1) && r.step.lean, 'without giving way: as sharp as ever, only what is mirrored goes');
 r = drive(PHONE, { per: 12, sharp: 1, fixed: 3 });
 ok(r.step.share >= 0.58, `best picture on a slow phone: not below what was asked for: ${show(r)}`);
 r = drive(PHONE, { per: 400, fixed: 20, seconds: 60 });
@@ -86,7 +86,8 @@ ok(Math.abs(kept.share - 0.7) < 0.05, `turned on its side: stays about as sharp:
 
 // ---- 120 pictures a second: the page is called `hz` times a second, and draws
 // twice for each call where its canvas was handed over (src/beat.js)
-function quick(screen, { fixed = 1.5, per, hz = 60, twice = true, sharp = 'auto', hold = true, share = 1, seconds = 60, rate = 120, held = null }) {
+// trim: ms for what is mirrored, while it is drawn; hitch: one in so many takes longer
+function quick(screen, { fixed = 1.5, trim = 0, hitch = 0, per, hz = 60, twice = true, sharp = 'auto', hold = true, share = 1, seconds = 60, rate = 120, held = null }) {
   now.t = 1000;
   let alarm = null;
   const real = [globalThis.setTimeout, globalThis.clearTimeout];
@@ -96,19 +97,23 @@ function quick(screen, { fixed = 1.5, per, hz = 60, twice = true, sharp = 'auto'
   let was = 1000;
   const log = [];
   const seen = []; // when each picture was ready, and for when it was meant
-  const pace = new Pace(ladder({ ...screen, sharp, hold }), { share, rate, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.share, !!s.fast]); } });
+  const pace = new Pace(ladder({ ...screen, sharp, hold }), { share, rate, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.share, !!s.fast, s.lean]); } });
   const beat = new Beat({
     twice,
-    pace: () => (rate === 30 ? 'slow' : pace.fast ? 'quick' : 'steady'),
+    pace: () => (rate === 30 ? 'slow' : now.t < 1000 ? 'steady' : pace.fast ? 'quick' : 'steady'),
     draw(t) {
+      if (now.t < 1000) return;
       const dt = now.t - was;
       was = now.t;
       pace.best = beat.best;
       pace.frame(dt / 1000);
-      now.t += fixed + per * pixels(screen, step.share);
+      now.t += (hitch && seen.length % hitch === 0 ? 6 : 0) + fixed + (step.lean ? 0 : trim) + per * pixels(screen, step.share);
       seen.push([now.t, t]);
     },
   });
+  // the title screen has been up for a while
+  for (now.t = 0; now.t < 990; now.t += 1000 / hz) beat.call(now.t);
+  now.t = 1000;
   for (; now.t < 1000 + seconds * 1000;) {
     const tick = 1000 / (held && now.t > 1000 + held.at * 1000 ? held.hz : hz);
     const call = Math.max(now.t, Math.ceil((now.t + 0.01) / tick) * tick);
@@ -134,6 +139,12 @@ r = quick(PHONE, { per: 1.6 });
 ok(r.fps > 118 && r.step.share === 1 && r.uneven === 0, `quick iPhone, called 60 times: ${tell(r)}`);
 r = quick(PHONE, { per: 3 });
 ok(r.fps > 114 && r.step.fast && r.step.share < 1 && r.uneven < 0.03, `gives up some sharpness for it: ${tell(r)}`);
+r = quick(PHONE, { per: 1.6, trim: 3 });
+ok(r.fps > 116 && r.step.fast && r.step.lean && r.step.share === 1 && r.changes < 6, `what is mirrored goes for 120, and the picture stays sharp: ${tell(r)}`);
+r = quick(PHONE, { per: 0.6, fixed: 2.5, hitch: 5, hz: 120, twice: false });
+ok(r.step.fast && r.turns === 0 && r.fps > 95 && r.step.share > 0.59, `asked for 120, and now and then one is late: ${tell(r)}`);
+r = quick(PHONE, { per: 0.6, fixed: 2.5, hitch: 5, hz: 120, twice: false, rate: 'auto' });
+ok(Math.abs(r.fps - 60) < 1 && r.step.share === 1, `by itself: rather evenly 60 then: ${tell(r)}`);
 r = quick(PHONE, { per: 2, fixed: 8.5 });
 ok(Math.abs(r.fps - 60) < 1 && r.step.share === 1 && r.uneven < 0.02 && r.turns < 2, `too slow for 120 whatever the picture: evenly 60, at full sharpness: ${tell(r)}`);
 r = quick(PHONE, { per: 2, rate: 60 });

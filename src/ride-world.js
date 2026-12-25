@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { ROAD_HALF } from './ride-physics.js';
 import { mergeGeometries } from './geom.js';
-import { REACH, bedEnd, bedStart, country, noise2, opened, runs, shoulder } from './ride-ground.js';
+import { REACH, bedEnd, bedStart, country, noise2, opened, runs, shoreAt, shoulder, toShore } from './ride-ground.js';
 import { cut, glowing, layered, matte, mirrored, offset, ribbon, std, stony, upright } from './ride-mesh.js';
 import { asphalt, grass, gravel, kerb, paintedStrip, reseed, rnd, rubber, smooth, span, tuft } from './ride-textures.js';
 import { buildTrackside } from './ride-trackside.js';
@@ -12,6 +12,7 @@ import { createHills, grounded, standing } from './ride-air.js';
 import { covered, grained, soaked } from './ride-scans.js';
 import { plant } from './ride-trees.js';
 import { verge } from './ride-verge.js';
+import { createWater } from './ride-water.js';
 
 // A crack in the road closed with tar: a thin line that wanders, with several
 // points for every step of the track so that it bends and has no corners.
@@ -66,11 +67,15 @@ export function createWorld(track, { small = false, fine = !small, real = false 
   // the country beyond it on a grid, which dips out of sight under the shoulder
   {
     const mat = matte(through(real ? covered(offset(std({ vertexColors: true, roughness: 1 }), 2, 24), 'grass') : layered(offset(std({ map: grass(TS), vertexColors: true, roughness: 1 }), 2, 24))));
+    const { lake } = track.course;
     const tone = (x, z, mown = 0) => {
       const v = (0.86 + noise2(x * 0.0021 + 11, z * 0.0021 + 4) * 0.28) * (1 + mown);
       // drier on the higher ground, greener where it was mown
       const dry = noise2(x * 0.011 + 3, z * 0.011) * 0.16 * (mown ? 0.5 : 1);
-      return [v * (0.94 + noise2(x * 0.017, z * 0.017 + 8) * 0.16 + dry), v * (1 + dry * 0.35), v * 0.94];
+      const c = [v * (0.94 + noise2(x * 0.017, z * 0.017 + 8) * 0.16 + dry), v * (1 + dry * 0.35), v * 0.94];
+      // mud where the water comes and goes
+      const mud = lake ? 1 - smooth(Math.min(1, Math.max(0, (toShore(lake, x, z) - 1) / 0.09))) : 0;
+      return c.map((k, i) => k * (1 + ([0.78, 0.46, 0.5][i] - 1) * mud));
     };
     const sheet = (rows, cols, at, normal) => {
       const pos = [];
@@ -120,16 +125,18 @@ export function createWorld(track, { small = false, fine = !small, real = false 
       }
       add(g, mat, 'Shoulder', { receive: true }).renderOrder = 61;
     }
-    const axis = (from, to) => {
+    // closer together along the shore of the lake
+    const axis = (from, to, mid) => {
       const a = [];
-      for (let v = from; v <= to; v += 10) a.push(v);
+      const most = lake ? Math.max(...lake.size) * 1.3 : 0;
+      for (let v = from; v <= to; v += lake && Math.abs(v - mid) < most ? 5 : 10) a.push(v);
       for (let w = 14; a[a.length - 1] < 2600; w *= 1.4) a.push(a[a.length - 1] + w);
       for (let w = 14; a[0] > -2600; w *= 1.4) a.unshift(a[0] - w);
       return a;
     };
     const { land } = track.course;
-    const xs = axis(land[0], land[1]);
-    const zs = axis(land[2], land[3]);
+    const xs = axis(land[0], land[1], lake?.x);
+    const zs = axis(land[2], land[3], lake?.z);
     const y = [];
     const dip = [];
     for (const z of zs) for (const x of xs) {
@@ -239,7 +246,7 @@ export function createWorld(track, { small = false, fine = !small, real = false 
         }
       }
     }
-    add(mergeGeometries(beds), matte(real ? covered(offset(std({ roughness: 1, vertexColors: true }), -1, -8), 'gravel', { patch: 0.9, lean: 1.3 }) : offset(std({ map: gravel(TS), roughness: 1, vertexColors: true }), -1, -8)), 'Gravel', { receive: true });
+    add(mergeGeometries(beds), matte(real ? covered(offset(std({ roughness: 1, vertexColors: true }), -1, -8), 'gravel', { patch: 0.9, lean: 1.3, blur: 5 }) : offset(std({ map: gravel(TS), roughness: 1, vertexColors: true }), -1, -8)), 'Gravel', { receive: true });
     const plain = offset(std({ ...tar.plain, color: '#fbfbfb', roughness: 0.84, vertexColors: true }), -1, -6);
     add(mergeGeometries(paved), real ? grained(plain, 'tar', { lean: 1.7, tone: 1, old: 0.5 }) : stony(plain, 1.25), 'RunOff', { receive: true });
     if (bands.length) add(mergeGeometries(bands), offset(std({ vertexColors: true, roughness: 0.75 }), -2, -12), 'RunOffPaint', { receive: true });
@@ -273,21 +280,36 @@ export function createWorld(track, { small = false, fine = !small, real = false 
     const card = mergeGeometries([0, 1].map((a) => new THREE.PlaneGeometry(1.5, 1).translate(0, 0.48, 0).rotateY(a * 1.5)));
     // lit from above, whichever way the card faces
     for (let k = 0; k < card.attributes.normal.count; k++) card.attributes.normal.setXYZ(k, 0, 1, 0);
-    const im = new THREE.InstancedMesh(card, matte(through(upright(grounded(std({ map: tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8)), list.length);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const Y = new THREE.Vector3(0, 1, 0);
-    const col = new THREE.Color();
-    list.forEach(([x, y, z, h], k) => {
-      m.compose(new THREE.Vector3(x, y - 0.02, z), q.setFromAxisAngle(Y, rnd() * 3.2), new THREE.Vector3(h * span(0.9, 1.7), h, h));
-      im.setMatrixAt(k, m);
-      const v = span(0.85, 1.2);
-      im.setColorAt(k, col.setRGB(v * span(0.95, 1.2), v, v * 0.95));
-      if (real) im.setColorAt(k, col.multiply(CALM));
-    });
-    im.name = 'LongGrass';
-    im.frustumCulled = false;
-    world.add(im);
+    const blade = matte(through(upright(grounded(std({ map: tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8));
+    const lay = (list, name, tall = 1, tint = [1, 1, 1]) => {
+      const im = new THREE.InstancedMesh(card, blade, list.length);
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const Y = new THREE.Vector3(0, 1, 0);
+      const col = new THREE.Color();
+      list.forEach(([x, y, z, h], k) => {
+        m.compose(new THREE.Vector3(x, y - 0.02, z), q.setFromAxisAngle(Y, rnd() * 3.2), new THREE.Vector3(h * span(0.9, 1.7) * tall, h, h * tall));
+        im.setMatrixAt(k, m);
+        const v = span(0.85, 1.2);
+        im.setColorAt(k, col.setRGB(v * span(0.95, 1.2), v, v * 0.95));
+        if (real) im.setColorAt(k, col.multiply(CALM));
+        if (tall !== 1) im.setColorAt(k, col.setRGB(col.r * tint[0], col.g * tint[1], col.b * tint[2]));
+      });
+      im.name = name;
+      im.frustumCulled = false;
+      world.add(im);
+    };
+    lay(list, 'LongGrass');
+    // reeds in the shallows, in beds with open water between them
+    const { lake } = track.course;
+    const reeds = [];
+    for (let k = small ? 700 : 260; lake && k < 2400; k++) {
+      const a = rnd() * Math.PI * 2;
+      const [x, z] = shoreAt(lake, a, span(0.93, 1.035));
+      if (noise2(Math.cos(a) * 3.1 + 7, Math.sin(a) * 3.1 + 2) < 0.5) continue;
+      reeds.push([x, country(track, x, z).y, z, span(0.6, 1.1)]);
+    }
+    if (reeds.length) lay(reeds, 'Reeds', 0.62, [0.86, 0.80, 0.62]);
   }
 
   const blades = real && fine ? verge(track, world, { small }) : null;
@@ -295,8 +317,9 @@ export function createWorld(track, { small = false, fine = !small, real = false 
   const cells = cut(world, {
     cells: track.course.cells,
     area: [Math.min(...track.x), Math.min(...track.z), Math.max(...track.x), Math.max(...track.z)],
-    far: { LongGrass: 170, AirFence: 520, MarshalPosts: 520, RailPosts: 300 },
+    far: { LongGrass: 170, Reeds: 260, AirFence: 520, MarshalPosts: 520, RailPosts: 300 },
   });
+  if (track.course.lake) world.add((world.userData.water = createWater(track, { real })));
   world.userData.look = (at) => {
     cells(at);
     blades?.(at);

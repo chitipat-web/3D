@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { cage } from './cage.js';
 import { merge, mirrorZ, rod, place, loft, tube, latheZ, rbox, flipGeometry } from './geom.js';
 import { PT } from './r6-points.js';
+import { markGlass } from './rear-view.js';
 
 const V = (q) => new THREE.Vector3(...q);
 const add = (a, b) => a.map((v, k) => v + b[k]);
@@ -175,7 +176,7 @@ export function buildR6Mirrors(M) {
   grp.add(mesh(both(rim), M.mirrorShell, 'MirrorRims'));
   const back = onPlane(new THREE.ExtrudeGeometry(outline(0.965), { depth: 0.002, bevelEnabled: false }).translate(0, 0, 0.007));
   grp.add(mesh(both(back), M.plastic, 'MirrorBacks'));
-  grp.add(mesh(both(onPlane(new THREE.ShapeGeometry(outline(0.957)).translate(0, 0, 0.0014))), M.chrome, 'MirrorGlass'));
+  grp.add(mesh(markGlass(both(onPlane(new THREE.ShapeGeometry(outline(0.957)).translate(0, 0, 0.0014)))), M.mirrorGlass, 'MirrorGlass'));
   // indicator: a dark bed with a step along the bottom, three round bulbs in
   // bright cups, a clear lens flush with the shell
   const push = (d) => Object.fromEntries(['L1', 'L2', 'L3', 'L4', 'L5'].map((k) => [k, add(p[k], [d * 0.72, -d * 0.18, d * 0.67])]));

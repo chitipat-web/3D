@@ -58,7 +58,9 @@ if (small) sideSize(3072);
 const stageEl = $('#stage');
 let renderer;
 // view: the canvas on the page; paper: the same, or its inside where it was handed over
-const { view, paper } = canvases(settings.fps === 120 && savedPicture().fast !== false);
+const quickScreen = phoneApp?.fast > 90; // the iPhone app knows its screen
+const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && quickScreen);
+const { view, paper } = canvases(wantsQuick());
 try {
   // (edges are made smooth in the picture itself, see picture.js, and nothing
   // solid is ever drawn straight onto the canvas)
@@ -1538,10 +1540,9 @@ const WARM = 29; // a layer for what is being made ready
       // Everything the ride can show goes to the graphics card now: compiled,
       // uploaded and drawn once, in or out of view.
       async warm(tell) {
-        const { share = 1, fast } = savedPicture();
-        const how = { share, rate: fast === false && settings.fps !== 30 ? 60 : rate() };
+        const how = { share: savedPicture(), rate: rate(), lean: false };
         if (pace) pace.load(steps(), how);
-        else pace = new Pace(steps(), { ...how, apply: usePicture });
+        else pace = new Pace(steps(), { ...how, apply: usePicture, settled: tooSlow });
         resize();
         // only what the ride draws, not the full bike it stands in for
         const list = [];
@@ -1610,6 +1611,7 @@ const WARM = 29; // a layer for what is being made ready
         await caughtUp();
         clock.getDelta();
         tell(1);
+        setTimeout(askSaver, 1500);
       },
       onExit() {
         controls.enabled = true;
@@ -1682,25 +1684,35 @@ const beat = new Beat({
   twice: paper !== view,
   stuck: startAgain,
 });
-const rate = () => (settings.fps !== 'auto' ? settings.fps : beat.native ? 'auto' : 60);
+let tired = false; // 120 was too much; asked for, it is tried again with every ride, else when the game is opened again
+const rate = () => (settings.fps !== 'auto' ? settings.fps : !tired && (beat.native || (beat.twice && quickScreen)) ? 'auto' : 60);
+function tooSlow() {
+  tired = true;
+  if (settings.fps === 120) say('เครื่องวาด 120 เฟรมไม่ทัน รอบนี้ใช้ 60 เฟรมที่คมกว่า', true);
+}
+// a power saver holds the screen of an iPhone at 60, whatever is drawn
+async function askSaver() {
+  const { low } = (wantsQuick() && (await phoneApp?.state?.().catch(() => null))) || {};
+  if (low && ride.active) say('โหมดประหยัดพลังงานเปิดอยู่ iPhone จึงแสดงได้แค่ 60 เฟรม', true);
+}
 const steps = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp, hold: settings.hold });
 // how sharp the last ride could be: the next one begins there
 function savedPicture() {
   try {
     const s = JSON.parse(localStorage.getItem(PICTURE));
-    if (s && s.share > 0) return { share: Math.min(1, s.share), fast: s.fast };
+    if (s && s.share > 0) return Math.min(1, s.share);
   } catch {}
-  return {};
+  return 1;
 }
-function savePicture(again = false) {
+function savePicture() {
   try {
-    const fast = again || !pace || pace.rate === 60 || pace.rate === 30 ? undefined : pace.fast;
-    localStorage.setItem(PICTURE, JSON.stringify({ share: +(pace?.share ?? savedPicture().share ?? 1).toFixed(3), fast }));
+    localStorage.setItem(PICTURE, JSON.stringify({ share: +pace.share.toFixed(3) }));
   } catch {}
 }
-function usePicture({ share }) {
+function usePicture({ share, lean, fast }) {
   picture.share = share;
-  if (share < 0.72 * steps()[0]) ride.shiny = false; // what the road mirrors goes before the picture gets soft
+  ride.shiny = !lean; // what is mirrored goes before the picture gets soft
+  ride.quick = fast;
 }
 // the garage has a glow, a shade and a mirror on top: not quite as many pixels
 const studioShare = () => ladder({ width: stageEl.clientWidth, height: stageEl.clientHeight, dpr: devicePixelRatio || 1, small, sharp: settings.sharp })[0] * (small && settings.sharp === 'auto' ? 0.84 : 1);
@@ -1730,14 +1742,14 @@ function applySettings(names) {
   panel.toggleAttribute('data-no-map', !settings.map);
   if (!settings.count) $('#ride-fps').textContent = '';
   if (has('fps', 'sharp', 'hold')) {
-    if (has('fps')) savePicture(true); // 120 may be tried again
+    if (has('fps')) tired = false; // 120 may be tried again
     if (ride.active) pace.load(steps(), { share: has('sharp') ? 1 : pace.share, rate: rate() });
     else if (!ride.loading) {
       picture.share = studioShare();
       sizeStudio();
     }
     // the canvas can be handed over only before the first picture
-    if (has('fps') && settings.fps === 120 && !beat.native && !beat.twice && canHandOver()) {
+    if (has('fps') && wantsQuick() && !beat.native && !beat.twice && canHandOver()) {
       if (ride.active) say('จะวาด 120 เฟรมเมื่อเปิดเกมครั้งหน้า');
       else {
         say('กำลังเปิดใหม่ให้วาดได้ 120 เฟรม', true);
@@ -1849,6 +1861,7 @@ let slowFrames = 0;
 let checked = 0;
 let lastQualityCheck = 0;
 let shown = 0; // when the frame rate was last written out
+let work = 0; // ms the page itself is busy with a picture
 renderer.setAnimationLoop((t) => beat.call(t));
 function frame(t) {
   const raw = clock.getDelta();
@@ -1873,12 +1886,14 @@ function frame(t) {
     if (engine.master) placeEars(ride.view === 'rider');
     renderFrame();
     lookForEmpty();
+    work += (performance.now() - now - work) * 0.05;
     pace.best = beat.best;
     pace.frame(raw);
     if (now - shown > 1000) {
       shown = now;
+      if (rate() !== pace.rate) pace.load(steps(), { rate: rate() }); // the screen turned out to be quicker
       askScreen(pace.fast);
-      if (settings.count) $('#ride-fps').textContent = pace.fps ? `${Math.round(pace.fps)} fps · ${Math.round(pace.share * 100)}%` : '';
+      if (settings.count) $('#ride-fps').textContent = pace.fps ? `${Math.round(pace.fps)} fps · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms` : '';
     }
     return;
   }
@@ -1961,6 +1976,8 @@ setUpApp({ say, busy: () => ride.active || ride.loading });
 const setPage = new SettingsPage({
   touch: hasTouch,
   riding: () => ride.active,
+  quickScreen,
+  tired: () => tired,
   game: ride.options(),
   opened(on) {
     root.classList.toggle('settings-open', on);

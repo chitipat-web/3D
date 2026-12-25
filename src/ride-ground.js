@@ -209,6 +209,34 @@ export function noise2(x, y) {
   return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
 }
 
+// The lake inside the circuit, its shore at 1: how far out a place is, and the
+// other way round. An oval that has been left to itself for a while.
+const bay = (a) => 1 + 0.17 * Math.sin(2 * a + 0.6) * Math.cos(a - 0.4) + 0.075 * Math.sin(5 * a + 1.1) + 0.035 * Math.sin(9 * a);
+export function shoreAt(l, a, r) {
+  const q = r * bay(a);
+  const [u, v] = [Math.cos(a) * l.size[0] * q, Math.sin(a) * l.size[1] * q];
+  return [l.x + u * Math.cos(l.turn) - v * Math.sin(l.turn), l.z + u * Math.sin(l.turn) + v * Math.cos(l.turn)];
+}
+export function toShore(l, x, z) {
+  const [dx, dz] = [x - l.x, z - l.z];
+  const [u, v] = [(dx * Math.cos(l.turn) + dz * Math.sin(l.turn)) / l.size[0], (dz * Math.cos(l.turn) - dx * Math.sin(l.turn)) / l.size[1]];
+  return Math.hypot(u, v) / bay(Math.atan2(v, u));
+}
+
+// Would something there hide the lake from the road, where one looks over it?
+export function hides(track, x, z) {
+  const { lake } = track.course;
+  if (!lake) return false;
+  const reach = Math.max(...lake.size);
+  for (let s = lake.seen[0]; s <= lake.seen[1]; s += 25) {
+    const [ex, ez] = track.point(Math.round(s / track.step), 0);
+    const [lx, lz, tx, tz] = [lake.x - ex, lake.z - ez, x - ex, z - ez];
+    const [far, d] = [Math.hypot(lx, lz), Math.hypot(tx, tz)];
+    if (d < far && (lx * tx + lz * tz) / (far * d) > Math.cos(Math.atan((reach * 0.8) / far))) return true;
+  }
+  return false;
+}
+
 // Height of the grass at x, z, away from the road: follows the parts of the
 // circuit nearby, and rolls more the further from them it is. Gives
 // { y, d, i, side, wall }: height, distance to the centre line, the nearest
@@ -236,6 +264,12 @@ export function country(track, x, z) {
   // the stands and garages are on level ground
   const flat = (1 - ease(Math.abs(x - track.x[0] - 10), 100, 170)) * (1 - ease(-(z - track.z[0]), 40, 80)) * (1 - ease(z - track.z[0], 78, 125));
   y += (track.h[0] - y) * flat;
+  const { lake } = track.course;
+  if (lake) {
+    const r = toShore(lake, x, z);
+    const bed = r < 1 ? -lake.deep * (1 - r * r) : 3.5 * (r - 1);
+    if (r < 1.8) y = lake.level + bed + (y - lake.level - bed) * ease(r, 1.06, 1.8);
+  }
   // which side of the road it is on, and how far away the barrier is there
   const side = (x - road[at]) * road[at + 2] + (z - road[at + 1]) * road[at + 3] < 0 ? -1 : 1;
   const i = (at / 6) * 3;

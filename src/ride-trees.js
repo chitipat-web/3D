@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { AIR, CLOUDS, SUN, air } from './ride-air.js';
 import { unpack } from './ride-baked.js';
-import { country, noise2, shoulder } from './ride-ground.js';
+import { country, hides, noise2, shoreAt, shoulder, toShore } from './ride-ground.js';
 import { offset } from './ride-mesh.js';
 import { rnd, span } from './ride-textures.js';
 
@@ -31,6 +31,8 @@ export function plant(track, clear, { small = false, real = false } = {}) {
     const warm = span(-0.08, 0.1);
     list.push([x, y - 0.12 * size, z, KIND[kind][1] * size, KIND[kind][0], rnd() < 0.5 ? -1 : 1, v * (1 + warm), v, v * (1 - warm)]);
   };
+  const { lake } = track.course;
+  const dry = (x, z) => !lake || toShore(lake, x, z) > 1.12;
   const { near, wide: round, more } = track.course.woods;
   const want = (small ? 1500 : 3400) * more;
   for (let tries = 0; list.length < want && tries < want * 9; tries++) {
@@ -42,7 +44,7 @@ export function plant(track, clear, { small = false, real = false } = {}) {
     const wood = noise2(x * 0.0088 + 2, z * 0.0088 + 6) * 0.68 + noise2(x * 0.031, z * 0.031 + 3) * 0.32;
     if (wood < 0.5 && rnd() > 0.035) continue;
     const { y, d, wall } = country(track, x, z);
-    if (d < wall + 8 || (d < wall + 17 && rnd() < 0.5) || !free(x, z)) continue;
+    if (d < wall + 8 || (d < wall + 17 && rnd() < 0.5) || !free(x, z) || !dry(x, z) || hides(track, x, z)) continue;
     const cold = noise2(x * 0.0061 + 40, z * 0.0061 + 11) + span(-0.07, 0.07);
     const r = rnd();
     const kind = cold < 0.4 ? (r < 0.72 ? 'spruce' : r < 0.93 ? 'pine' : 'birch') : cold > 0.72 && r < 0.3 ? 'poplar' : r < 0.42 ? 'oak' : r < 0.8 ? 'lime' : r < 0.95 ? 'birch' : 'pine';
@@ -51,8 +53,15 @@ export function plant(track, clear, { small = false, real = false } = {}) {
     if (rnd() < 0.32) {
       const [bx, bz] = [x + span(-5, 5), z + span(-5, 5)];
       const q = country(track, bx, bz);
-      if (q.d > q.wall + 5 && free(bx, bz)) add(bx, q.y, bz, rnd() < 0.6 ? 'bush' : 'hedge', span(0.7, 1.5), 0.92);
+      if (q.d > q.wall + 5 && free(bx, bz) && dry(bx, bz)) add(bx, q.y, bz, rnd() < 0.6 ? 'bush' : 'hedge', span(0.7, 1.5), 0.92);
     }
+  }
+  // some on the banks of the lake, where they do not hide it from the road
+  for (let k = 0; lake && k < 90; k++) {
+    const [x, z] = shoreAt(lake, rnd() * Math.PI * 2, span(1.13, 1.55));
+    const { y, d, wall } = country(track, x, z);
+    if (d < wall + 12 || !free(x, z) || hides(track, x, z)) continue;
+    add(x, y, z, ...((r) => (r < 0.3 ? ['birch', span(0.7, 1.1)] : r < 0.5 ? ['lime', span(0.6, 0.95)] : ['bush', span(0.7, 1.7)]))(rnd()));
   }
   // bushes behind the barriers
   const low = list.length + (small ? 300 : 700) * more;
@@ -63,7 +72,7 @@ export function plant(track, clear, { small = false, real = false } = {}) {
     const d = side * (track.wall(i, side) + span(4.6, 12));
     if (track.k[i] * d > 0.8) continue;
     const [x, z] = track.point(i, d);
-    if (!free(x, z)) continue;
+    if (!free(x, z) || hides(track, x, z)) continue;
     add(x, shoulder(track, i, d), z, rnd() < 0.45 ? 'bush' : 'hedge', span(0.5, 1.15));
   }
 
@@ -138,9 +147,15 @@ export function plant(track, clear, { small = false, real = false } = {}) {
     uniforms: { ...air, leaves: { value: leaves } },
     transparent: true,
     depthWrite: false,
-    vertexShader: 'varying vec2 vUv; varying float vFar; void main(){ vUv = uv; vec4 p = viewMatrix * vec4( position, 1.0 ); vFar = length( p.xyz ); gl_Position = projectionMatrix * p; }',
-    fragmentShader: `${AIR} uniform sampler2D leaves; varying vec2 vUv; varying float vFar;
-      void main(){ gl_FragColor = vec4( 0.0, 0.0, 0.0, smoothstep( 0.15, 0.7, texture2D( leaves, vUv ).a ) * 0.5 * smoothstep( 620.0, 180.0, vFar ) ); }`,
+    vertexShader: 'varying vec2 vUv; varying vec3 vRay; void main(){ vUv = uv; vRay = position - cameraPosition; gl_Position = projectionMatrix * viewMatrix * vec4( position, 1.0 ); }',
+    fragmentShader: `${AIR} uniform sampler2D leaves; uniform vec3 airKey, airSky; varying vec2 vUv; varying vec3 vRay;
+      void main(){
+        float far = length( vRay );
+        // as deep as the sun is strong beside the sky, and lost in the haze like everything
+        float sun = airKey.g * airSun.y;
+        float deep = 0.66 * sun / ( sun + 3.1 * airSky.g ) * airClear( vRay, far ) * smoothstep( 620.0, 180.0, far );
+        gl_FragColor = vec4( 0.0, 0.0, 0.0, smoothstep( 0.15, 0.7, texture2D( leaves, vUv ).a ) * deep );
+      }`,
   }), -2, -8));
   far.name = 'TreeShadows';
   far.frustumCulled = false;

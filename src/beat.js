@@ -57,7 +57,7 @@ export class Beat {
     this.lately = SIXTY; // and as they come now
     this.gaps = [];
     this.last = 0;
-    this.passed = 0;
+    this.drawn = -Infinity;
     this.seen = 0; // when the last picture was meant to be seen
     this.over = 0; // ms not yet worked off, see even()
   }
@@ -86,9 +86,9 @@ export class Beat {
     this.last = t;
     const pace = this.pace();
     // some calls are left out: every other one for 60 on a screen that shows 120
-    const every = pace === 'slow' ? 2 * SIXTY : pace === 'steady' ? SIXTY : 0;
-    if (every && ++this.passed < Math.floor(every / this.lately + 0.2)) return;
-    this.passed = 0;
+    const every = Math.floor((pace === 'slow' ? 2 * SIXTY : pace === 'steady' ? SIXTY : 0) / this.lately + 0.2);
+    if (every > 1 && t - this.drawn < (every - 0.3) * this.lately) return;
+    this.drawn = t;
     this.draw(t);
     if (!this.half(pace)) return;
     const gap = this.lately;
@@ -124,7 +124,9 @@ export class Beat {
     if (this.gaps.length < 40) return;
     this.gaps.sort((a, b) => a - b);
     this.lately = nice(this.gaps[10]);
-    this.gap = Math.min(this.gap, this.lately);
+    // Where calls come with the beat of the screen, a few close together tell
+    // how quick it is, however long the pictures between take. An iPhone's do not.
+    this.gap = Math.min(this.gap, webkit ? this.lately : nice(this.gaps[3]));
     this.gaps = [];
   }
 }

@@ -21,9 +21,13 @@ import { Film, act, actor, fallCamera, onAir, placeCameras } from './replay.js';
 import { ReplayBar } from './replay-bar.js';
 import { Hands } from './hands.js';
 import { settings, detail } from './settings.js';
+import { loadPeople } from './ride-people.js';
 import { loadScans } from './ride-scans.js';
 import { Rain } from './ride-rain.js';
+import { Around } from './ride-around.js';
 import { Mirror } from './ride-mirror.js';
+import { inView } from './ride-water.js';
+import { RearView } from './ride-rear.js';
 
 const $ = (sel) => document.querySelector(sel);
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -86,6 +90,7 @@ function splitGeometry(geometry, test) {
     return g;
   });
 }
+const UP = new THREE.Vector3(0, 1, 0);
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const clock = (t) => (t ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : '–:––.––');
@@ -196,7 +201,11 @@ export class Ride {
     this.effects = new Effects({ small: this.small });
     this.rain = new Rain({ small: this.small });
     this.mirror = new Mirror();
+    this.around = new Around();
+    this.behind = new RearView();
     this.shiny = true; // no trouble to keep up
+    this.quick = false; // 120 pictures a second
+    this.turn = 0;
     // steering head: turns about the fork's axis
     this.steerHead = new THREE.Group();
     this.steerIn = new THREE.Group();
@@ -450,7 +459,7 @@ export class Ride {
     cover.hidden = false;
     document.documentElement.classList.add('loading-ride');
     this.real = settings.scene === 'real';
-    await Promise.all([paint(), ready(), this.#loadSky(), loadTrees(), this.real && loadScans(detail() > 0)]);
+    await Promise.all([paint(), ready(), this.#loadSky(), loadTrees(), this.real && loadScans(detail() > 0), this.real && loadPeople()]);
     this.hooks.onEnter();
     await this.hooks.shade();
     const old = this.#build();
@@ -589,6 +598,9 @@ export class Ride {
     this.world.visible = this.sky.visible = this.rig.visible = this.ghost.group.visible = this.effects.group.visible = this.rain.mesh.visible = false;
     this.engine.rain = 0;
     this.mirror.rest();
+    this.still?.rest();
+    this.around.rest();
+    this.behind.rest();
     this.shiny = true;
     this.floor.visible = true;
     this.sunTarget.position.set(0, 0, 0);
@@ -657,14 +669,50 @@ export class Ride {
   #weather() {
     this.engine.rain = air.airWet.value;
     this.rain.mesh.visible = this.engine.rain > 0;
+    this.around.leave(this.world);
+    const { water } = this.world.userData;
+    if (water && this.lake !== water) {
+      this.still?.rest();
+      this.still = new Mirror(water.userData.seen);
+      this.still.leave(this.world);
+      this.lake = water;
+    }
     if (this.rain.mesh.visible) this.mirror.leave(this.world);
     else this.mirror.rest();
   }
 
-  // Before each picture of the ride: what a wet road mirrors.
+  // Before each picture of the ride: what is round the bike, for its paint, and
+  // what a wet road mirrors.
   reflect(camera, size) {
-    if (!this.active || !this.rain.mesh.visible) return; // the studio draws with this as well
-    if (!detail() || !this.shiny) return this.mirror.rest();
+    if (!this.active) return; // the studio draws with this as well
+    const fine = detail() && this.shiny;
+    // Never all of it before one picture. The rider looks into the mirrors: what is
+    // behind takes turns with the paint. At 120 a second only every other picture
+    // has one of those two, and the lake is drawn before the ones between.
+    const behind = fine && this.view === 'rider' && !this.show && !this.tumble;
+    const { quick } = this;
+    this.turn = (this.turn + 1) % 4;
+    const off = quick && this.turn % 2 === 1;
+    const back = behind && (quick ? this.turn === 2 : this.turn % 2 === 1);
+    this.still?.blind(); // from elsewhere the lake shows something else
+    if (!fine || !this.real) this.around.rest();
+    else if (!off && !back) {
+      tmp.copy(this.rig.position);
+      tmp.y += 0.9;
+      this.around.draw(this.renderer, this.scene, tmp, [this.sky, this.rig, this.effects.group, this.rain.mesh, this.ghost.group], this.day.exposure);
+    }
+    if (!behind) this.behind.rest();
+    else if (back || !this.behind.target) this.behind.draw(this.renderer, this.scene, this.sprung, [this.rig, this.effects.group, this.rain.mesh, this.ghost.group]);
+    // what stands round the lake, while it is in the picture
+    const { water } = this.world.userData;
+    if (!fine || !this.real || !water || this.rain.mesh.visible) this.still?.rest();
+    else if (!inView(water, camera)) this.still.kept = false;
+    else if (off || !quick || !this.still.again(camera)) {
+      this.still.lay(water.geometry.boundingSphere.center.x, water.geometry.boundingSphere.center.y, water.geometry.boundingSphere.center.z, UP);
+      this.still.draw(this.renderer, this.scene, camera, [this.sky, this.effects.group, this.rain.mesh, this.ghost.group], size);
+    }
+    if (!this.rain.mesh.visible) return;
+    if (!fine) return this.mirror.rest();
     const { sim, mirror, rig } = this;
     const { x, y, z } = rig.position;
     tmp.set((sim.rise(-1, 0) - sim.rise(1, 0)) / 2, 1, (sim.rise(0, -1) - sim.rise(0, 1)) / 2).normalize();
@@ -1561,7 +1609,6 @@ export class Ride {
     if (this.rain.mesh.visible) {
       this.rain.mesh.position.copy(pos);
       this.rain.update(pos, dt);
-      air.airTime.value = (air.airTime.value + dt) % 600;
     }
     this.world.userData.look?.(pos);
   }
