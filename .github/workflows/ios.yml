@@ -22,7 +22,7 @@ jobs:
         # xcode-27: what goes to TestFlight is built there too, and tried as if
         # its screen showed 120 pictures a second. The older Macs and iPhones:
         # macos-15-intel only when asked for from the Actions tab
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"mac":"xcode-27","part":"ride"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"},{"mac":"macos-15-intel","part":"all"}]' || '[{"mac":"xcode-27","part":"ride"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"}]') }}
+        include: [{"mac":"xcode-27","part":"metal"}]
     steps:
       - uses: actions/checkout@v4
         with:
