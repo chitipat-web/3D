@@ -15,6 +15,7 @@ import { SUN, grounded, outdoors } from './ride-air.js';
 import { edit } from './ride-mesh.js';
 import { nookish } from './nooks.js';
 import { empty, scrap } from './scrap.js';
+import { once } from './ride-lean.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -432,6 +433,7 @@ export class Rival {
     this.byName = Object.fromEntries(BONES.map((n, i) => [n, this.bones[i]]));
     this.riderGroup.add(...this.bones);
     this.skeleton = new THREE.Skeleton(this.bones, model.inverses);
+    once(this.skeleton);
     const skin = put(model.Rider, this.mats[1], (g, m) => {
       const o = new THREE.SkinnedMesh(g, m);
       o.bind(this.skeleton, new THREE.Matrix4());
@@ -538,6 +540,7 @@ export class Rival {
     this.spin = (this.spin + turning * dt) % (Math.PI * 2);
     for (const w of this.turn) w.rotation.z = -this.spin;
     this.brake.value = q.brk > 0.05 ? 9 : 3; // as on the real one
+    this.speed = q.v;
 
     const far = camera.position.distanceTo(group.position) * Math.tan((camera.fov * Math.PI) / 360) * 2.2; // as large as with the usual lens
     this.far = far;
@@ -606,6 +609,7 @@ export class Shadows {
     this.camera = new THREE.OrthographicCamera(-HALF, HALF, HALF, -HALF, 0.1, 20);
     this.black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, fog: false, toneMapped: false });
     this.group = new THREE.Group();
+    this.sun = new THREE.Vector3();
     this.list = Array.from({ length: count }, () => {
       const target = new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
       const g = new THREE.BufferGeometry();
@@ -629,7 +633,7 @@ export class Shadows {
       m.renderOrder = 2;
       m.visible = false;
       this.group.add(m);
-      return { target, mesh: m };
+      return { target, mesh: m, of: null, wait: 0, new: true };
     });
   }
 
@@ -637,14 +641,22 @@ export class Shadows {
   update(rivals, lit, ground) {
     const { renderer, scene, camera, black } = this;
     const near = rivals.filter((r) => r.seen && r.far < 60);
-    this.list.forEach((q, i) => (q.mesh.visible = i < near.length));
+    const turned = this.sun.distanceToSquared(SUN) > 1e-6; // another light
+    this.sun.copy(SUN);
+    this.list.forEach((q, i) => {
+      q.mesh.visible = i < near.length;
+      if (turned || q.of !== near[i]) q.wait = 0;
+      if (q.of !== near[i]) q.new = true;
+      q.of = near[i];
+    });
     if (!near.length) return;
     const before = { target: renderer.getRenderTarget(), alpha: renderer.getClearAlpha(), color: renderer.getClearColor(new THREE.Color()), auto: renderer.autoClear, shadows: renderer.shadowMap.autoUpdate };
     renderer.shadowMap.autoUpdate = false;
     renderer.autoClear = true;
     renderer.setClearColor(0x000000, 0);
     near.forEach((r, i) => {
-      const { target, mesh } = this.list[i];
+      const spot = this.list[i];
+      const { target, mesh } = spot;
       const { position: o } = r.group;
       const mid = p3.copy(o).setY(o.y + 0.62);
       if (r.tumble) mid.lerp(r.tumble.pos, 0.3);
@@ -669,6 +681,15 @@ export class Shadows {
       });
       pos.needsUpdate = true;
       mesh.material.uniforms.dark.value = 0.72 * lit(o.x, o.z) * (1 - smoothstep(r.far, 45, 60));
+      // The outline goes with the bike, and is drawn anew now and then: never two
+      // pictures running, not every time further off, and not while it stands.
+      if (r.tumble) spot.wait = 0;
+      if (spot.wait > 0) {
+        if (r.speed > 0.3 || spot.wait > 1) spot.wait--;
+        return;
+      }
+      spot.wait = (r.far < 25 ? 1 : 3) + (spot.new ? i % 2 : 0); // taking turns
+      spot.new = false;
       // the coarse shapes will do
       const was = r.meshes.map((m) => [m.material, m.geometry]);
       r.group.updateWorldMatrix(false, true);

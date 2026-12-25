@@ -5,6 +5,7 @@ import { RA, FA, R_FRONT, R_REAR } from './layout.js';
 import { ROAD_HALF } from './ride-physics.js';
 import { solvePose, BONES } from './rider-pose.js';
 import { shave } from './ride-light.js';
+import { once } from './ride-lean.js';
 
 const { clamp, smoothstep } = THREE.MathUtils;
 const CROWN = { f: 0.0664, r: 0.104 }; // radius of each tyre's crown
@@ -216,6 +217,7 @@ export class Ghost {
       return b;
     });
     const skeleton = new THREE.Skeleton(this.bones, rider.skeleton.boneInverses.map((m) => m.clone()));
+    once(skeleton);
     this.rider = this.#mesh(geometry, (m) => {
       const o = new THREE.SkinnedMesh(geometry, m);
       o.bind(skeleton, new THREE.Matrix4());

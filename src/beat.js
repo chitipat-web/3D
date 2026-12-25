@@ -60,6 +60,8 @@ export class Beat {
     this.drawn = -Infinity;
     this.seen = 0; // when the last picture was meant to be seen
     this.over = 0; // ms not yet worked off, see even()
+    this.ask = 0; // calls still to go without a second picture, see #measure()
+    this.wait = this.patience = 1;
   }
 
   // the browser itself is quick
@@ -91,6 +93,7 @@ export class Beat {
     this.drawn = t;
     this.draw(t);
     if (!this.half(pace)) return;
+    if (this.ask > 0) return void this.ask--;
     const gap = this.lately;
     const at = t + gap / 2;
     this.timer = setTimeout(() => {
@@ -120,6 +123,13 @@ export class Beat {
 
   #measure(gap) {
     if (!(gap > 2 && gap < 60)) return;
+    if (this.asked && gap < this.gap * 1.25) { // yes: it was our own doing
+      this.asked = false;
+      this.ask = 0;
+      this.lately = this.gap;
+      this.gaps = [];
+      return;
+    }
     this.gaps.push(gap);
     if (this.gaps.length < 40) return;
     this.gaps.sort((a, b) => a - b);
@@ -128,5 +138,15 @@ export class Beat {
     // how quick it is, however long the pictures between take. An iPhone's do not.
     this.gap = Math.min(this.gap, webkit ? this.lately : nice(this.gaps[3]));
     this.gaps = [];
+    // Calls that come half as often as they could: a power saver, or our own second
+    // picture, which half way to a call that late holds up the one before it. That
+    // would go on for ever, so leave the second one out now and then, and see.
+    this.asked = false;
+    if (this.lately < this.gap * 1.5) this.wait = this.patience = 1;
+    else if (--this.wait <= 0) {
+      this.ask = 3;
+      this.asked = true;
+      this.wait = this.patience = Math.min(32, this.patience * 2);
+    }
   }
 }

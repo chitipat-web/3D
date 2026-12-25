@@ -103,6 +103,17 @@ export class Picture {
     this.up = pass(UP, { map: { value: null }, px: { value: new THREE.Vector2() }, much: { value: 1 } }, { blending: THREE.AdditiveBlending, transparent: true });
     this.at = at;
     this.halos = [];
+    // Once the samples of the ride's picture are put together, neither they nor how
+    // far away they were is of use. A phone draws in small tiles, and unless it is
+    // told so, writes all of that out to memory: far more than the picture itself.
+    const gl = renderer.getContext();
+    const { blitFramebuffer } = gl;
+    this.thrift = false;
+    gl.blitFramebuffer = (...a) => {
+      if (this.thrift) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+      blitFramebuffer.apply(gl, a);
+      if (this.thrift) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0]);
+    };
   }
 
   // The store that scenes are drawn into. Shaders see it as the screen itself:
@@ -186,7 +197,12 @@ export class Picture {
     const [w, h] = this.#fit();
     this.before?.(scene, camera, [w, h]);
     renderer.setRenderTarget(this.sheet);
-    renderer.render(scene, camera);
+    this.thrift = true;
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      this.thrift = false;
+    }
     this.show(this.sheet.texture, w, h, ...this.size0);
   }
 

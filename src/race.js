@@ -401,6 +401,7 @@ export class Race {
       Object.assign(this, { lit: n, waited: waiting });
       const el = $('#race-lights');
       el.hidden = !this.held;
+      document.documentElement.classList.toggle('on-grid', !!this.held);
       $('#ride').dataset.race = this.held ? 'wait' : 'on';
       el.dataset.n = n;
       if (this.glow) {
@@ -491,6 +492,7 @@ export class Race {
 
   stop() {
     const { ride } = this;
+    document.documentElement.classList.remove('on-grid');
     for (const r of this.rivals) {
       r.bike.dispose();
       r.dot?.remove();
