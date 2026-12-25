@@ -196,8 +196,13 @@ final class RideController: UIViewController {
                 let t = CACurrentMediaTime()
                 player.draw(coming, on: drawable.texture, with: commands)
                 let (figures, under) = (self.figures, self.under)
+                #if !targetEnvironment(simulator)
                 drawable.addPresentedHandler { figures.shown($0.presentedTime) }
+                #endif
                 commands.addCompletedHandler { c in
+                    #if targetEnvironment(simulator)
+                    figures.shown(CACurrentMediaTime()) // it does not say when
+                    #endif
                     figures.card(c.gpuEndTime - c.gpuStartTime)
                     under.signal()
                 }
@@ -277,7 +282,7 @@ final class RideController: UIViewController {
         func card(_ t: Double) { safe { cardMean = cardMean == 0 ? t : cardMean + (t - cardMean) * 0.03 } }
         func shown(_ t: CFTimeInterval) {
             safe {
-                let t = t > 0 ? t : CACurrentMediaTime() // a simulated screen does not say
+                guard t > 0 else { return } // was never seen
                 all += 1
                 times.append(t)
                 if times.count > 480 { times.removeFirst(240) }
