@@ -2,7 +2,7 @@
 // the verge, most of them facing whoever rides past, as high as a hand is wide.
 // Only those close by are drawn, and they sink into the ground before they go.
 import * as THREE from 'three';
-import { bedStart, shoulder } from './ride-ground.js';
+import { bedStart, pitsOf, shoulder } from './ride-ground.js';
 import { edit, glowing, matte, std, upright } from './ride-mesh.js';
 import { grounded } from './ride-air.js';
 import { canvas, rnd, span, texture } from './ride-textures.js';
@@ -71,7 +71,7 @@ export function verge(track, world, { small = false } = {}) {
       const i = Math.floor(s) % track.n;
       const f = s - Math.floor(s);
       const wall = track.wall(i, side);
-      if (side > 0 && wall < 13) continue; // the pits
+      if (side === pitsOf(track).side && wall < 13) continue;
       const d = (kerbs.has(i) ? 8.5 : 6.3) + rnd() * WIDE;
       if (d > (beds.get(i * 2 + (side > 0 ? 1 : 0)) ?? wall - 0.3) || track.k[i] * side * d > 0.8) continue;
       const on = (j, e) => { const [x, z] = track.point(j, e); return [x, shoulder(track, j, e), z]; };

@@ -70,7 +70,7 @@ export class Track {
     let p = curve.getSpacedPoints(course.points).slice(0, -1).map((q) => [q.x, q.z]);
     // even out the spline's curvature, so corners open and close smoothly
     const n0 = p.length;
-    for (let k = 0; k < 260; k++) p = p.map((q, i) => { const a = p[(i + n0 - 1) % n0]; const b = p[(i + 1) % n0]; return [q[0] * 0.5 + (a[0] + b[0]) * 0.25, q[1] * 0.5 + (a[1] + b[1]) * 0.25]; });
+    for (let k = 0; k < (course.even ?? 260); k++) p = p.map((q, i) => { const a = p[(i + n0 - 1) % n0]; const b = p[(i + 1) % n0]; return [q[0] * 0.5 + (a[0] + b[0]) * 0.25, q[1] * 0.5 + (a[1] + b[1]) * 0.25]; });
     // resample at even steps
     const len = [0];
     for (let i = 0; i < n0; i++) len.push(len[i] + Math.hypot(p[(i + 1) % n0][0] - p[i][0], p[(i + 1) % n0][1] - p[i][1]));
@@ -120,7 +120,8 @@ export class Track {
     const px = (i) => this.x[i] + Math.sin(this.yaw[i]) * off[i];
     const pz = (i) => this.z[i] + Math.cos(this.yaw[i]) * off[i];
     const max = ROAD_HALF - 1.5;
-    for (const w of [24, 16, 10, 6, 3]) for (let it = 0; it < 90; it++) for (let i = 0; i < n; i++) {
+    if (this.course.swift) this.#swift(off, max);
+    else for (const w of [24, 16, 10, 6, 3]) for (let it = 0; it < 90; it++) for (let i = 0; i < n; i++) {
       const a = this.at(i - w);
       const b = this.at(i + w);
       const mx = (px(a) + px(b)) / 2 - this.x[i];
@@ -135,6 +136,20 @@ export class Track {
     this.#frames(this.lineX, this.lineZ, yaw, k);
     this.lineK = k;
     this.lineV = this.speeds();
+  }
+
+  // The line that bends as little as it can all the way round: out wide before a
+  // corner, to the inside in the middle of it and out wide again.
+  #swift(off, max) {
+    const { n, x, z } = this;
+    const sn = Float64Array.from(this.yaw, Math.sin);
+    const cs = Float64Array.from(this.yaw, Math.cos);
+    for (const w of [24, 14, 8, 5, 3, 2]) for (let it = 0; it < 140; it++) for (let i = 0; i < n; i++) {
+      const [a, b, c, d] = [(i - 2 * w + n) % n, (i - w + n) % n, (i + w) % n, (i + 2 * w) % n];
+      const mx = (4 * (x[b] + sn[b] * off[b] + x[c] + sn[c] * off[c]) - x[a] - sn[a] * off[a] - x[d] - sn[d] * off[d]) / 6 - x[i];
+      const mz = (4 * (z[b] + cs[b] * off[b] + z[c] + cs[c] * off[c]) - z[a] - cs[a] * off[a] - z[d] - cs[d] * off[d]) / 6 - z[i];
+      off[i] = clamp(lerp(off[i], mx * sn[i] + mz * cs[i], 0.8), -max, max);
+    }
   }
 
   // Speed along the racing line. `press` is how much downforce adds to the

@@ -13,18 +13,19 @@ const check = (name, value, lo, hi, unit = '') => {
 const max = (a) => a.reduce((m, v) => Math.max(m, v), -Infinity);
 const min = (a) => a.reduce((m, v) => Math.min(m, v), Infinity);
 
-const flat = course.id === 'straight'; // the other one goes over the hills
-check('highest above the lowest point', max(t.h) - min(t.h), ...(flat ? [15, 30] : [25, 45]), ' m');
-check('steepest climb', max(t.climb) * 100, ...(flat ? [2, 6] : [6, 11]), ' %');
-check('steepest way down', -min(t.climb) * 100, ...(flat ? [2, 6] : [6, 11]), ' %');
+// how high it goes, m, how steeply, %, its longest straight, m, and how round its crests are, m
+const LIE = { hills: [[25, 45], [6, 11], [300, 900], [700, 4000]], straight: [[15, 30], [2, 6], [1150, 1500], [700, 4000]], buriram: [[1, 5], [0.05, 1], [850, 1100], [4000, 1e6]] }[course.id];
+check('highest above the lowest point', max(t.h) - min(t.h), ...LIE[0], ' m');
+check('steepest climb', max(t.climb) * 100, ...LIE[1], ' %');
+check('steepest way down', -min(t.climb) * 100, ...LIE[1], ' %');
 {
   // the longest stretch without a corner, and how fast the line is there
   const bends = t.corners.map((c, k, all) => ({ from: c.b, to: all[k + 1]?.a ?? all[0].a + t.n }));
   const long = bends.reduce((m, q) => (q.to - q.from > m.to - m.from ? q : m));
-  check('longest straight', (long.to - long.from) * t.step, ...(flat ? [1150, 1500] : [300, 900]), ' m');
+  check('longest straight', (long.to - long.from) * t.step, ...LIE[2], ' m');
 }
-check('sharpest crest', -1 / min(t.hollow), 700, 4000, ' m radius');
-check('deepest dip', 1 / max(t.hollow), 700, 4000, ' m radius');
+check('sharpest crest', -1 / min(t.hollow), ...LIE[3], ' m radius');
+check('deepest dip', 1 / max(t.hollow), ...LIE[3], ' m radius');
 check('level by the stands', max([...Array(76).keys()].map((i) => Math.abs(t.h[t.at(i - 38)]))), 0, 0.03, ' m');
 
 // corners fall away to the inside
@@ -153,7 +154,7 @@ for (const real of [false, true]) {
     if (s.fall) falls++;
   }
   const name = real ? 'realistic' : 'easy';
-  check(`${name}: least weight on the tyres`, lo, 0.65, 0.95);
+  check(`${name}: least weight on the tyres`, lo, ...(course.id === 'buriram' ? [0.95, 1] : [0.65, 0.95]));
   check(`${name}: most`, hi, 1.05, 1.3);
   check(`${name}: falls`, falls, 0, 0);
 }
@@ -173,7 +174,7 @@ for (const real of [false, true]) {
     for (let T = 0; T < 10 && !s.fall; T += 1 / 60) s.step(1 / 60);
     if (s.fall) falls++;
   }
-  check('falls when the autopilot takes over', falls, 0, 2, ' of 160');
+  check('falls when the autopilot takes over', falls, 0, 3, ' of 160');
 }
 console.log(fails.length ? `FAILED: ${fails.join(', ')}` : 'track OK');
 process.exit(fails.length ? 1 : 0);

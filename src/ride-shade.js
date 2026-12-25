@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { air, SUN } from './ride-air.js';
 
 const MARGIN = 46; // metres round the circuit
+const MOST = [5.6e6, 9.2e6, 16.6e6]; // dots in the map
 const FLOOR = -40; // lowest and
 const DEPTH = 80; // highest ground, for the height map
 
@@ -18,9 +19,11 @@ export class Shade {
     const small = fine < 2;
     this.renderer = renderer;
     const [x0, x1, z0, z1] = [Math.min(...track.x), Math.max(...track.x), Math.min(...track.z), Math.max(...track.z)];
-    this.box = new THREE.Vector4(x0 - MARGIN, z0 - MARGIN, 1 / (x1 - x0 + 2 * MARGIN), 1 / (z1 - z0 + 2 * MARGIN));
-    // as fine on every circuit, as far as graphics cards go
-    const w = Math.min([3584, 4608, 6144][fine], renderer.capabilities.maxTextureSize, Math.round(((x1 - x0 + 2 * MARGIN) * [2.24, 3.36, 4.48][fine]) / 64) * 64);
+    // all of what stands on the left of the start too
+    const [wide, deep, back] = [x1 - x0 + 2 * MARGIN, z1 - z0 + MARGIN + (track.course.behind ?? MARGIN), track.course.behind ?? MARGIN];
+    this.box = new THREE.Vector4(x0 - MARGIN, z0 - back, 1 / wide, 1 / deep);
+    // as fine on every circuit, as far as graphics cards and their memory go
+    const w = Math.min([3584, 4608, 6144][fine], renderer.capabilities.maxTextureSize, Math.floor(Math.sqrt((MOST[fine] * wide) / deep) / 64) * 64, Math.round((wide * [2.24, 3.36, 4.48][fine]) / 64) * 64);
     this.size = [w, Math.round((w * this.box.z) / this.box.w / 64) * 64];
     this.small = small;
     this.ground = [];

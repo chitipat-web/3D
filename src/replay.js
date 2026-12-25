@@ -263,7 +263,19 @@ export function placeCameras(track, first = track.n - 16) {
       }
       if (seen <= at + 4) continue;
       const last = out.at(-1);
-      const left = rest[min(n, seen - first)];
+      // too little of the lap left for another camera: stay to the end of it, or
+      // hand over sooner
+      let left = rest[min(n, seen - first)];
+      if (left > 0 && left < 1.2) {
+        let i = seen;
+        while (i < first + n && inSight(track, c, track.at(i))) i++;
+        if (i === first + n) [seen, time, left] = [i, time + left, 0];
+      }
+      if (left > 0 && left < 2.6 && time + left > 5.4) {
+        while (rest[seen - first] < 2.7) seen -= 2;
+        time -= rest[seen - first] - left;
+        left = rest[seen - first];
+      }
       const score = -((time - 4.6) ** 2) * (time < 4.6 ? 0.55 : 0.12)
         - abs(close - 9) * 0.05
         - (last && last.side === c.side ? 0.5 : 0)

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { ROAD_HALF } from './ride-physics.js';
 import { mergeGeometries } from './geom.js';
-import { REACH, bedEnd, bedStart, country, noise2, opened, runs, shoreAt, shoulder, toShore } from './ride-ground.js';
+import { REACH, bedEnd, bedStart, country, noise2, opened, pitsOf, runs, shoreAt, shoulder, toShore } from './ride-ground.js';
 import { cut, glowing, layered, matte, mirrored, offset, ribbon, std, stony, upright } from './ride-mesh.js';
 import { asphalt, grass, gravel, kerb, paintedStrip, reseed, rnd, rubber, smooth, span, tuft } from './ride-textures.js';
 import { buildTrackside } from './ride-trackside.js';
@@ -241,7 +241,7 @@ export function createWorld(track, { small = false, fine = !small, real = false 
       if (c.kind === 'paved') {
         // bands that get wider the further out they are
         for (const [d, w, k] of [[9.4, 0.3, 0], [11.4, 0.45, 1], [14, 0.6, 0], [17.2, 0.75, 1], [21, 0.9, 0]]) {
-          const col = k ? [0.36, 0.68, 0.14] : [0.86, 0.86, 0.83];
+          const col = k ? track.course.paint ?? [0.36, 0.68, 0.14] : [0.86, 0.86, 0.83];
           for (const [a, b] of runs({ n: i1 - i0 }, (i) => bedEnd(track, c, i0 + i) > d + w + 0.6, 6)) bands.push(ribbon(track, mirrored(c.out, [[d - w, 0.016, 0, col], [d + w, 0.016, 1, col]]), { from: i0 + a, to: i0 + b, tile: 3 }));
         }
       }
@@ -269,7 +269,7 @@ export function createWorld(track, { small = false, fine = !small, real = false 
       const j = Math.floor(i);
       const side = rnd() < 0.5 ? -1 : 1;
       const w = track.wall(j, side);
-      if (side > 0 && w < 13) continue; // the pits
+      if (side === pitsOf(track).side && w < 13) continue;
       const close = rnd();
       const d = side * (close < 0.5 ? w + span(-0.25, 1.4) : close < 0.93 ? w + 1.4 + rnd() * rnd() * 10 : span(8.4, 9.1));
       if (close >= 0.5 && close < 0.93 && noise2(i * 0.14, d * 0.3) < 0.42) continue;
@@ -313,7 +313,7 @@ export function createWorld(track, { small = false, fine = !small, real = false 
   }
 
   const blades = real && fine ? verge(track, world, { small }) : null;
-  world.add(createHills());
+  world.add(createHills(track.course));
   const cells = cut(world, {
     cells: track.course.cells,
     area: [Math.min(...track.x), Math.min(...track.z), Math.max(...track.x), Math.max(...track.z)],

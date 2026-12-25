@@ -160,7 +160,7 @@ export function grounded(m) {
       vAirAt = ( modelMatrix * airAt ).xz;`);
     h.fragmentShader = h.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vAirAt;\nuniform sampler2D airMap;\nuniform vec4 airBox;\nvec2 airShade = vec2( 1.0 );')
-      .replace('#include <map_fragment>', 'airShade = texture2D( airMap, ( vAirAt - airBox.xy ) * airBox.zw ).rg;\nairLit = airShade.r;\n#include <map_fragment>')
+      .replace('#include <map_fragment>', 'vec2 airQ = ( vAirAt - airBox.xy ) * airBox.zw;\nvec2 airEdge = min( airQ, 1.0 - airQ );\nairShade = mix( vec2( 1.0 ), texture2D( airMap, airQ ).rg, step( 0.0, min( airEdge.x, airEdge.y ) ) );\nairLit = airShade.r;\n#include <map_fragment>')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= airShade.g;\nreflectedLight.indirectSpecular *= airShade.g * ( 0.5 + 0.5 * airShade.r );');
   });
 }
@@ -399,7 +399,7 @@ export function setLook(look) {
 
 // ---------------------------------------------------------------- hills
 // Three ridges on the horizon: woods, with fields lower down.
-export function createHills() {
+export function createHills({ heart = [0, 280], ridge = 1 } = {}) {
   const g = new THREE.BufferGeometry();
   const [pos, col, idx] = [[], [], []];
   const N = 640;
@@ -420,7 +420,7 @@ export function createHills() {
         // woods, with a few meadows low down
         const trees = smoothstep(0.3, 0.44, wood + t * 0.3);
         const jag = trees * (noise2(i * 0.9, s + j) - 0.3) * 9;
-        pos.push(ca * q, max(-6, h * (0.1 + 1.05 * top) * t ** 1.15 * (1 + spur) + jag * t - 5), sa * q + 280);
+        pos.push(ca * q + heart[0], max(-6, ridge * h * (0.1 + 1.05 * top) * t ** 1.15 * (1 + spur) + jag * t - 5), sa * q + heart[1]);
         const v = 0.8 + 0.4 * noise2(i * 0.53 + s, j * 1.7);
         col.push(...[[0.085, 0.032], [0.105, 0.055], [0.04, 0.022]].map(([a, b]) => (a + (b - a) * trees) * v));
         if (i && j) {

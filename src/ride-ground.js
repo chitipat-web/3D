@@ -83,7 +83,9 @@ export function runs(track, f, min) {
   return out;
 }
 
-export const PIT = { from: -78, to: 96, open: -152, close: 168 }; // metres from the start line: pit wall, and where the lane leaves and joins the road
+// on the right (+1) or left; metres from the start line: the pit wall, and where the lane leaves and joins the road
+const PIT = { side: 1, from: -78, to: 96, open: -152, close: 168 };
+export const pitsOf = (track) => track.course?.pit ?? PIT;
 const PIT_WALL = 9.8;
 const KERB = [6, 7.1]; // from the centre line
 const TRAP = 9.2; // where the gravel starts
@@ -127,9 +129,11 @@ export function layVerges(track) {
     edge[side] = blur(e, 11, 3);
   }
   // the pit wall, and the plastic barriers that close the lane at both ends
-  each(PIT.open / step, PIT.close / step, (i) => { edge.r[i] = PIT_WALL; });
-  edge.r = blur(edge.r, 4, 2);
-  each((PIT.open + 14) / step, (PIT.close - 14) / step, (i) => { edge.r[i] = PIT_WALL; });
+  const pit = pitsOf(track);
+  const by = pit.side < 0 ? 'l' : 'r';
+  each(pit.open / step, pit.close / step, (i) => { edge[by][i] = PIT_WALL; });
+  edge[by] = blur(edge[by], 4, 2);
+  each((pit.open + 14) / step, (pit.close - 14) / step, (i) => { edge[by][i] = PIT_WALL; });
   track.edge = edge;
 }
 
@@ -160,14 +164,15 @@ export function footing(track, p) {
   const i = p.i;
   if (d <= KERB[1] + 0.1) return track.kerbs.some(([a, b]) => i >= a && i <= b) ? 'kerb' : 'road';
   const c = track.corners.find((q) => i >= q.a - 12 && i <= q.b + 6 && q.out * p.off > 0);
-  if (!c) return p.off > 0 && inPits(track, i) ? 'paved' : 'grass';
+  if (!c) return p.off * pitsOf(track).side > 0 && inPits(track, i) ? 'paved' : 'grass';
   const [from, to] = [bedStart(c, i), bedEnd(track, c, i)];
   if (c.apron && d < from) return 'paved';
   return d >= from && d <= to ? c.kind : 'grass';
 }
 export const inPits = (track, i) => {
   const s = i * track.step;
-  return s < PIT.close - 6 || s > track.length + PIT.open + 6;
+  const { open, close } = pitsOf(track);
+  return s < close - 6 || s > track.length + open + 6;
 };
 
 const LEVEL_ROAD = { y: 0, climb: 0, bank: 0, hollow: 0 };
@@ -259,10 +264,11 @@ export function country(track, x, z) {
   }
   const d = Math.sqrt(near);
   let y = sum / all;
-  const far = Math.hypot(x, z - 280);
-  y += ease(d, 28, 170) * (1 - ease(far, 900, 1400)) * ((noise2(x * 0.0042 + 7, z * 0.0042 + 3) - 0.45) * 17 + (noise2(x * 0.013, z * 0.013 + 5) - 0.5) * 4);
+  const { heart = [0, 280], relief = 1, over } = track.course;
+  const far = Math.hypot(x - heart[0], z - heart[1]);
+  y += relief * ease(d, 28, 170) * (1 - ease(far, 900, 1400)) * ((noise2(x * 0.0042 + 7, z * 0.0042 + 3) - 0.45) * 17 + (noise2(x * 0.013, z * 0.013 + 5) - 0.5) * 4);
   // the stands and garages are on level ground
-  const flat = (1 - ease(Math.abs(x - track.x[0] - 10), 100, 170)) * (1 - ease(-(z - track.z[0]), 40, 80)) * (1 - ease(z - track.z[0], 78, 125));
+  const flat = (1 - ease(Math.abs(x - track.x[0] - 10), over ? 140 : 100, over ? 210 : 170)) * (1 - ease(-(z - track.z[0]), over ? 100 : 40, over ? 150 : 80)) * (1 - ease(z - track.z[0], over ? 30 : 78, over ? 60 : 125));
   y += (track.h[0] - y) * flat;
   const { lake } = track.course;
   if (lake) {

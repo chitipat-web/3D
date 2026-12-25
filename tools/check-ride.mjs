@@ -10,7 +10,7 @@ const check = (name, value, lo, hi, unit = '') => {
   if (!ok) fails.push(name);
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${Number(value).toFixed(2)}${unit} (${lo} to ${hi})`);
 };
-check('lap length', t.length, ...(course.id === 'straight' ? [4000, 5000] : [1800, 3500]), ' m');
+check('lap length', t.length, ...(({ straight: [4000, 5000], buriram: [4553, 4555] })[course.id] ?? [1800, 3500]), ' m');
 check('tightest corner', 1 / Math.max(...t.k.map(Math.abs)), WALL + 8, 90, ' m radius');
 // two stretches of road must not run into each other
 let gap = Infinity;
