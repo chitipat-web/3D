@@ -51,6 +51,7 @@ if (await until('the bike', () => $('html.ready'))) {
     console.log('STEP ride');
     ok(V.ride.sim.v * 3.6 > 30, 'rides: ' + Math.round(V.ride.sim.v * 3.6) + ' km/h, ' + $('#ride-fps').textContent + ' pictures a second here');
     console.log('sound: ' + V.engine.mode + ' ' + V.engine.ctx?.state);
+    ok(V.beat.twice === window.ZX6RApp?.fast > 90, 'goes for 120 by itself where the screen can show it: ' + V.beat.twice);
     if (V.beat.twice) { // drawn twice for each time the browser calls
       const n = V.renderer.info.render.frame;
       const t = performance.now();
@@ -64,8 +65,8 @@ if (await until('the bike', () => $('html.ready'))) {
       const seen = new Set();
       const d = c.getImageData(0, 0, 64, 36).data;
       for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
-      const { ratio, fast } = V.pace.steps[V.pace.at];
-      console.log('     called ' + (calls / s).toFixed(0) + ' times a second, best ' + V.beat.best.toFixed(1) + ' ms, drew ' + ((V.renderer.info.render.frame - n) / s).toFixed(0) + ' (each more than one pass), ' + V.pace.fps.toFixed(0) + ' pictures, step ' + V.pace.at + ' of ' + V.pace.steps.length + ': ' + ratio.toFixed(2) + (fast ? ' fast' : ''));
+      const { share, lean, fast, rate } = V.pace;
+      console.log('     called ' + (calls / s).toFixed(0) + ' times a second, best ' + V.beat.best.toFixed(1) + ' ms, drew ' + ((V.renderer.info.render.frame - n) / s).toFixed(0) + ' (each more than one pass), ' + V.pace.fps.toFixed(0) + ' pictures, share ' + share.toFixed(2) + (lean ? ', nothing mirrored' : '') + (fast ? ', fast' : ', settled at 60') + ', asked for ' + rate);
       ok(seen.size > 30, 'drawn through a canvas that was handed over: ' + seen.size + ' colours on the page');
     }
     await w(4000 * slow);
