@@ -7,7 +7,7 @@ import { cage } from './cage.js';
 import { rounded } from './silencer.js';
 import { onBar, turned } from './controls.js';
 import { rimGeometry, hubGeometry } from './chassis.js';
-import { FA, RA, SD, steerAt } from './layout.js';
+import { FA, RA, SD, steerAt, S_UPPER_CLAMP } from './layout.js';
 
 const { clamp, smoothstep } = THREE.MathUtils;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -389,7 +389,73 @@ export function screen(PT) {
   return { glass, edge, heads: merge(heads), sockets: merge(bolts) };
 }
 
+// The screen of another bike, drawn up: its glass keeps its foot and its sides
+// and grows a dome in the middle. d: up along the glass, n: out of it, rise: how
+// much taller, wide: half the width at the top.
+export function raised({ glass, edge }, { d, n, rise, dome, wide }) {
+  const s = (x, y) => x * d[0] + y * d[1];
+  const p = glass.attributes.position;
+  // how far up the glass goes, and where it starts, by the distance from the middle
+  const N = 24;
+  const lo = Array(N + 1).fill(Infinity);
+  const hi = Array(N + 1).fill(-Infinity);
+  for (let i = 0; i < p.count; i++) {
+    const k = Math.min(N, Math.round((Math.abs(p.getZ(i)) / wide) * N));
+    lo[k] = Math.min(lo[k], s(p.getX(i), p.getY(i)));
+    hi[k] = Math.max(hi[k], s(p.getX(i), p.getY(i)));
+  }
+  const at = (list, u) => lerp(list[Math.floor(u)], list[Math.min(N, Math.ceil(u))], u % 1);
+  const lift = (g) => {
+    const out = g.clone();
+    const q = out.attributes.position;
+    for (let i = 0; i < q.count; i++) {
+      const [x, y, z] = [q.getX(i), q.getY(i), q.getZ(i)];
+      const a = Math.min(1, Math.abs(z) / wide);
+      const [l, h] = [at(lo, a * N), at(hi, a * N)];
+      const v = clamp((s(x, y) - l) / Math.max(1e-4, h - l), 0, 1);
+      const side = 1 - a ** 2.4;
+      const up = rise * side * v ** 1.6;
+      const out = dome * (1 - smoothstep(a, 0.12, 0.8)) * smoothstep(v, 0.08, 0.6) * (1 - 0.35 * smoothstep(v, 0.7, 1));
+      q.setXYZ(i, x + d[0] * up + n[0] * out, y + d[1] * up + n[1] * out, z);
+    }
+    out.computeVertexNormals();
+    return out;
+  };
+  return { glass: lift(glass), edge: lift(edge) };
+}
+
 // ----------------------------------------------------------------- seat cowl
+// A hump grown out of the pillion pad of another bike: it covers just that.
+// up: [x, height] along the seat, wide: half its width; pad: the cushion on its
+// front face, between two heights.
+export function seatHump(pillion, { up, pad }) {
+  const rise = kf(up);
+  const shell = pillion.clone();
+  const p = shell.attributes.position;
+  // half the seat's width, every centimetre
+  const w = [];
+  for (let i = 0; i < p.count; i++) {
+    const k = Math.round(-p.getX(i) * 100);
+    w[k] = Math.max(w[k] || 0, Math.abs(p.getZ(i)));
+  }
+  const wide = (x) => {
+    const k = Math.round(-x * 100);
+    return Math.max(0.02, ...[-1, 0, 1].map((d) => w[k + d] || 0));
+  };
+  for (let i = 0; i < p.count; i++) {
+    const a = Math.min(1, Math.abs(p.getZ(i)) / wide(p.getX(i)));
+    p.setY(i, p.getY(i) + rise(p.getX(i)) * (1 - a ** 2.6) ** 1.1);
+  }
+  shell.computeVertexNormals();
+  const { x, y, half, dir } = pad;
+  const cushion = drape([{ geometry: shell }], (u, v) => {
+    const h = lerp(y[0], y[1], u);
+    const z = (v * 2 - 1) * lerp(half[0], half[1], u) * (1 - 0.18 * (2 * u - 1) ** 6);
+    return { from: V(x, h, z), dir: V(...dir).normalize(), uv: [z / 0.05, h / 0.05] };
+  }, 20, 24, [[-0.8, 0.85, -0.15], [-0.5, 1.12, 0.15]], 0.009, V(-0.74, 0.97, 0));
+  return { shell, pad: cushion };
+}
+
 export function seatCowl(PT) {
   const p = {
     f0: PT.p_0, f1: [-0.5411, 0.8926, 0.082], a0: [-0.556, 0.945, 0], a1: [-0.5615, 0.936, 0.089],
@@ -515,8 +581,10 @@ export function sliders() {
 // ---------------------------------------------------------- steering damper
 // Across the bike in front of the tank: its body swivels on a bracket on the
 // frame, its rod is pinned to an arm on the top clamp, so it follows the bars.
-export const DAMPER = { hold: V(0.3455, 0.913, 0.062), pin: V(0.3465, 0.9135, -0.062), axis: SD, stem: steerAt(0) };
-export function damper() {
+// The figures are the ZX-6R's; by: how far from there it sits on another bike,
+// foot: where its bracket is bolted to that one's frame.
+export const damperAt = (by = [0, 0]) => ({ hold: V(0.3455 + by[0], 0.913 + by[1], 0.062), pin: V(0.3465 + by[0], 0.9135 + by[1], -0.062), axis: SD.clone(), stem: steerAt(0) });
+export function damper(at, foot = [0.345, 0.862, 0.12]) {
   const along = (g) => g.rotateX(-Math.PI / 2); // +Y turned to -Z: from the hold towards the pin
   // body and rod in frames at the hold and at the pin, both looking from hold to pin
   const body = along(lathe([[0.0001, -0.034], [0.0092, -0.034], [0.0108, -0.0322], [0.0108, 0.0565], [0.0098, 0.058], [0.0052, 0.0585], [0.0046, 0.058]], 36));
@@ -527,20 +595,20 @@ export function damper() {
   const eye = [new THREE.SphereGeometry(0.0078, 20, 14), stand(cyl(0.0036, 0.0036, 0.022, 14), V(0, 0, 0), SD), stand(cyl(0.0056, 0.0062, 0.0035, 6), V(0, 0, 0).addScaledVector(SD, 0.0098), SD)];
   const clampG = [along(lathe([[0.0108, -0.0075], [0.0142, -0.0075], [0.0148, -0.0066], [0.0148, 0.0066], [0.0142, 0.0075], [0.0108, 0.0075]], 32)), place(rbox(0.012, 0.012, 0.0135, 0.002), { p: [0.002, -0.0155, 0] })];
   // bracket down to the frame spar
-  const h = DAMPER.hold;
-  const bracket = [sweep([V(h.x + 0.002, h.y - 0.0205, h.z), V(h.x + 0.002, h.y - 0.034, h.z + 0.008), V(h.x, 0.866, 0.1), V(h.x - 0.001, 0.858, 0.122)], (t) => rrect(lerp(0.016, 0.024, t), 0.0056, 0.0016, 2), { steps: 20, up: V(1, 0, 0) })];
-  const nuts = [stand(cyl(0.0042, 0.0046, 0.012, 12), V(h.x + 0.002, h.y - 0.0215, h.z), Y), stand(cyl(0.0058, 0.0062, 0.0042, 6), V(h.x - 0.001, 0.864, 0.1185), Y)];
+  const h = at.hold;
+  const bracket = [sweep([V(h.x + 0.002, h.y - 0.0205, h.z), V(h.x + 0.002, h.y - 0.034, h.z + 0.008), V(foot[0] + 0.0005, foot[1] + 0.004, foot[2] - 0.02), V(foot[0] - 0.0005, foot[1] - 0.004, foot[2] + 0.002)], (t) => rrect(lerp(0.016, 0.024, t), 0.0056, 0.0016, 2), { steps: 20, up: V(1, 0, 0) })];
+  const nuts = [stand(cyl(0.0042, 0.0046, 0.012, 12), V(h.x + 0.002, h.y - 0.0215, h.z), Y), stand(cyl(0.0058, 0.0062, 0.0042, 6), V(foot[0] - 0.0005, foot[1] + 0.002, foot[2] - 0.0015), Y)];
   // arm from the top clamp's stem nut out to the pin
-  const q = DAMPER.pin;
-  const foot = steerAt(0.6765);
-  const arm = [stand(lathe([[0.0122, 0], [0.021, 0], [0.0218, 0.0008], [0.0218, 0.0055], [0.021, 0.0063], [0.0122, 0.0063]], 36), foot.clone().addScaledVector(SD, -0.0015), SD), sweep([foot.clone().addScaledVector(SD, 0.0015).add(V(-0.012, -0.004, -0.013)), foot.clone().addScaledVector(SD, 0.001).add(V(-0.03, -0.012, -0.036)), q.clone().addScaledVector(SD, -0.0125)], (t) => rrect(0.0052, lerp(0.02, 0.0135, t), 0.0015, 2), { steps: 16, up: SD })];
+  const q = at.pin;
+  const nut = steerAt(S_UPPER_CLAMP + 0.0245);
+  const arm = [stand(lathe([[0.0122, 0], [0.021, 0], [0.0218, 0.0008], [0.0218, 0.0055], [0.021, 0.0063], [0.0122, 0.0063]], 36), nut.clone().addScaledVector(SD, -0.0015), SD), sweep([nut.clone().addScaledVector(SD, 0.0015).add(V(-0.012, -0.004, -0.013)), nut.clone().addScaledVector(SD, 0.001).add(V(-0.03, -0.012, -0.036)), q.clone().addScaledVector(SD, -0.0125)], (t) => rrect(0.0052, lerp(0.02, 0.0135, t), 0.0015, 2), { steps: 16, up: SD })];
   return { body, caps: merge([...caps, ...clampG]), knob: merge(knob), rod: rodG, eye: merge(eye), bracket: merge(bracket), nuts: merge(nuts), arm: merge(arm) };
 }
 
 // ------------------------------------------------------------------ winglets
 // A closed loop on each side: two small wings joined by a curved end plate.
-export function winglet() {
-  const path = [V(0.664, 0.8185, 0.194), V(0.655, 0.8165, 0.25), V(0.64, 0.8135, 0.302), V(0.632, 0.807, 0.3245), V(0.627, 0.7845, 0.331), V(0.629, 0.763, 0.3225), V(0.636, 0.7565, 0.3), V(0.651, 0.7535, 0.246), V(0.66, 0.7505, 0.187)];
+export function winglet(by = [0, 0, 0]) {
+  const path = [V(0.664, 0.8185, 0.194), V(0.655, 0.8165, 0.25), V(0.64, 0.8135, 0.302), V(0.632, 0.807, 0.3245), V(0.627, 0.7845, 0.331), V(0.629, 0.763, 0.3225), V(0.636, 0.7565, 0.3), V(0.651, 0.7535, 0.246), V(0.66, 0.7505, 0.187)].map((p) => p.add(V(...by)));
   const curve = new THREE.CatmullRomCurve3(path, false, 'centripetal');
   const n = 46;
   // section along x (nose forward), thickness across the path
@@ -599,7 +667,7 @@ export function forgedWheel(front) {
 // ------------------------------------------------------------------ tank pads
 // Pads laid on the tank: a grid shot onto the paint, lifted by the pad's
 // thickness and rounded down to it along the edges.
-export function drape(meshes, grid, rows, cols, reach, lift = 0.0021) {
+export function drape(meshes, grid, rows, cols, reach, lift = 0.0021, from = V(0, 0.84, 0)) {
   const pos = [];
   const shoot = shooter(meshes, reach);
   const hit = (i, j) => {
@@ -632,7 +700,7 @@ export function drape(meshes, grid, rows, cols, reach, lift = 0.0021) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
-  return facing(g, V(0, 0.84, 0));
+  return facing(g, from);
 }
 // centre pad: along the spine of the tank's rear, narrow at the top
 export function tankPad(meshes) {

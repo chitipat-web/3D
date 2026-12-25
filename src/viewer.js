@@ -1862,7 +1862,7 @@ new ResizeObserver(() => {
   resize();
 }).observe(stageEl);
 // the figures end above the dock, however tall its page is
-new ResizeObserver(([e]) => document.documentElement.style.setProperty('--dock', `${Math.ceil(e.borderBoxSize[0].blockSize)}px`)).observe($('.dock'));
+new ResizeObserver(([e]) => document.documentElement.style.setProperty('--dock', `${e.target.offsetHeight}px`)).observe($('.dock'));
 resize();
 controls.addEventListener('start', () => (currentView = null));
 

@@ -109,15 +109,15 @@ export class Race {
           }
           hooks.dress(look);
           for (const w of wheels) w.rotation.z = 0;
-          for (const o of ride.stillChain) o.visible = true;
+          ride.stillChain(true);
           put(k, modelOf({ bike, rider, light }));
         }
         loan?.end();
       }
     } finally {
-      for (const o of ride.stillChain) o.visible = false;
       wheels.forEach((w, i) => (w.rotation.z = spins[i]));
       if (need.size) hooks.dress(own);
+      ride.stillChain(false);
     }
     this.rivals = others.map((r) => {
       const bike = new Rival(track, models.get(JSON.stringify(r.look)), { id: r.id, name: r.name, color: COLORS[r.id] });

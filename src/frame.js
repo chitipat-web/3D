@@ -443,14 +443,9 @@ export function chainLinks(shift = 0, fine = false) {
   return { plates: merge(plates), rollers: merge(rollers), pitch: step };
 }
 
-export function buildChain(M) {
-  const grp = new THREE.Group();
-  grp.name = 'Drive';
+// the front sprocket, on its shaft
+export function frontSprocket() {
   const rf = CHAIN_RF;
-  const { plates, rollers } = chainLinks(0, true);
-  grp.add(mesh(plates, M.chain, 'ChainPlates'));
-  grp.add(mesh(rollers, M.chainPin, 'ChainRollers'));
-  // front sprocket
   const teeth = TEETH[0];
   const sp = [];
   for (let i = 0; i < teeth; i++) {
@@ -461,7 +456,16 @@ export function buildChain(M) {
     sp.push([(rf + 0.003) * Math.cos(a0 + da * 0.6), (rf + 0.003) * Math.sin(a0 + da * 0.6)]);
     sp.push([(rf - 0.006) * Math.cos(a0 + da * 0.9), (rf - 0.006) * Math.sin(a0 + da * 0.9)]);
   }
-  grp.add(mesh(extrude(shape(sp), 0.007, 0.0005, 1, 3).translate(SPROCKET_F.x, SPROCKET_F.y, CHAIN_Z), M.sprocket, 'FrontSprocket'));
+  return extrude(shape(sp), 0.007, 0.0005, 1, 3).translate(SPROCKET_F.x, SPROCKET_F.y, CHAIN_Z);
+}
+
+export function buildChain(M) {
+  const grp = new THREE.Group();
+  grp.name = 'Drive';
+  const { plates, rollers } = chainLinks(0, true);
+  grp.add(mesh(plates, M.chain, 'ChainPlates'));
+  grp.add(mesh(rollers, M.chainPin, 'ChainRollers'));
+  grp.add(mesh(frontSprocket(), M.sprocket, 'FrontSprocket'));
   return grp;
 }
 

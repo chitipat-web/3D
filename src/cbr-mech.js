@@ -288,13 +288,14 @@ export function buildCBRFootControls(M) {
   alu.push(sweep(SH.pedal.map(([x, y], i) => V(x, y, 0.172 + 0.002 * i)), (t) => rrect(0.007, lerp(0.018, 0.012, t), 0.0025, 3), { steps: 26, up: V(0, 0, 1) }), slab(SH.toe, 0.176, 0.212, { bevel: 0.002, r: 0.004 }));
   alu.push(place(cyl(0.015, 0.015, 0.012, 28), { r: [Math.PI / 2, 0, 0], p: [px, py, 0.174] }), place(cyl(0.0125, 0.0125, 0.012, 24), { r: [Math.PI / 2, 0, 0], p: [...SH.pedalBolt[0], 0.168] }), rod(V(...SH.pedalBolt[0], 0.168), V(px, py, 0.17), 0.0075, 14));
   steel.push(bolt(...SH.pedalBolt[0], 0.174, 0.0085, 0.005), rod(V(...SH.master[3], 0.16), V(...SH.master[2], 0.16), 0.0045, 12), place(cyl(0.0085, 0.0085, 0.008, 6), { p: [...SH.master[2], 0.16] }));
-  black.push(rod(V(...SH.master[2], 0.16), V(...SH.master[1], 0.158), 0.0125, 20), rod(V(...SH.master[1], 0.158), V(SH.master[0][0], SH.master[0][1] + 0.012, 0.155), 0.0165, 22));
-  black.push(tube(SH.hose.map(([x, y], i) => V(x, y, [0.06, 0.09, 0.105, 0.112, 0.115, 0.118, 0.124, 0.138, 0.152][i])), 0.0082, 60, 12));
+  const master = [];
+  master.push(rod(V(...SH.master[2], 0.16), V(...SH.master[1], 0.158), 0.0125, 20), rod(V(...SH.master[1], 0.158), V(SH.master[0][0], SH.master[0][1] + 0.012, 0.155), 0.0165, 22));
+  master.push(tube(SH.hose.map(([x, y], i) => V(x, y, [0.06, 0.09, 0.105, 0.112, 0.115, 0.118, 0.124, 0.138, 0.152][i])), 0.0082, 60, 12));
   const R = [-0.525, 0.71, 0.062];
   cup.push(place(rbox(0.056, 0.036, 0.04, 0.005), { p: R }));
   fluid.push(place(rbox(0.0575, 0.024, 0.0415, 0.005), { p: [R[0], R[1] - 0.007, R[2]] }));
   black.push(place(rbox(0.06, 0.008, 0.044, 0.003), { p: [R[0], R[1] + 0.0215, R[2]] }));
-  steel.push(slab([[R[0] - 0.034, R[1] - 0.004], [R[0] + 0.05, R[1] - 0.002], [R[0] + 0.1, R[1] + 0.004], [R[0] + 0.1, R[1] - 0.012], [R[0] + 0.04, R[1] - 0.02], [R[0] - 0.034, R[1] - 0.012]], 0.086, 0.089, { bevel: 0.0008, r: 0.004 }));
+  const stay = slab([[R[0] - 0.034, R[1] - 0.004], [R[0] + 0.05, R[1] - 0.002], [R[0] + 0.1, R[1] + 0.004], [R[0] + 0.1, R[1] - 0.012], [R[0] + 0.04, R[1] - 0.02], [R[0] - 0.034, R[1] - 0.012]], 0.086, 0.089, { bevel: 0.0008, r: 0.004 });
   // gear lever: a long silver rod from the shaft down to the lever (left)
   const [r0, r1] = SH.rod;
   alu.push(rod(V(...r0, -0.148), V(...r1, -0.162), 0.0055, 14), sweep([[SH.rodArm[0][0], SH.rodArm[0][1], -0.138], [(SH.rodArm[0][0] + r0[0]) / 2, r0[1] + 0.001, -0.146], [r0[0], r0[1], -0.148]].map((p) => V(p)), () => rrect(0.008, 0.014, 0.0025, 3), { steps: 8, up: V(0, 0, 1) }));
@@ -313,6 +314,8 @@ export function buildCBRFootControls(M) {
   grp.add(mesh(merge(hang), M.silver, 'RearsetHangers'));
   grp.add(mesh(merge(guard), M.silver, 'HeelGuards'));
   grp.add(mesh(merge(black), M.engineBlack, 'SideStand'));
+  grp.add(mesh(merge(master), M.engineBlack, 'RearMaster'));
+  grp.add(mesh(stay, M.bolt, 'ReservoirStay'));
   grp.add(mesh(merge(cup), M.fluidCup, 'RearReservoir'));
   grp.add(mesh(merge(fluid), M.brakeFluid, 'RearBrakeFluid'));
   return grp;

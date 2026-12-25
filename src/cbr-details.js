@@ -3,6 +3,7 @@
 // surface under the marks of the studio photos: [x, y, z, normal].
 import * as THREE from 'three';
 import { mesh, both, merge, latheZ } from './sport-parts.js';
+import { fuelCap } from './rear.js';
 import { badgeDisc, setOnto, patch } from './r6-details.js';
 import { MARKS } from './cbr-marks.js';
 
@@ -78,6 +79,10 @@ export function buildCBRDetails(M) {
     grp.add(mesh(setOnto(ring.clone(), c, 0.0004), M.chrome, m > 0 ? 'TankLogoRingRight' : 'TankLogoRingLeft'));
     grp.add(mesh(setOnto(seat.clone().scale(1, 1, 0.5), c, -0.0006), M.tankBlack, m > 0 ? 'TankLogoSeatRight' : 'TankLogoSeatLeft'));
   }
+  const cap = fuelCap(M);
+  cap.position.set(-0.014, 0.9785, 0);
+  cap.rotation.z = 0.08;
+  grp.add(cap);
   return grp;
 }
 

@@ -88,6 +88,18 @@ export function useLayout(id) {
 }
 useLayout('zx6r');
 
+// run fn with other sprockets on the bike in use: so many teeth more or less
+export function withTeeth(front, rear, fn) {
+  const was = [TEETH, CHAIN_RF, CHAIN_RR];
+  TEETH = [TEETH[0] + front, TEETH[1] + rear];
+  [CHAIN_RF, CHAIN_RR] = TEETH.map(pitchR);
+  try {
+    return fn();
+  } finally {
+    [TEETH, CHAIN_RF, CHAIN_RR] = was;
+  }
+}
+
 // run fn with another bike's numbers
 export function withLayout(id, fn) {
   const was = BIKE;

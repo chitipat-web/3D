@@ -405,11 +405,11 @@ body {
 .kit-items button[hidden], .kit-no[hidden] { display: none; }
 .kit-no { flex: none; display: inline-flex; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .kit-no input { width: 58px; box-sizing: border-box; margin-left: 6px; padding: 6px 8px; font: 500 16px/1.3 var(--font-mono); color: var(--fg); background: transparent; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
-@media (min-width: 761px) and (min-height: 481px) { #kit-items { display: flex; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding-bottom: 4px; } #kit-items .piece { flex: 0 0 136px; } }
 @media (min-width: 761px) and (max-width: 1500px) and (min-height: 481px) { :root[data-tab="kit"] .spec { display: none; } }
 .kit-row { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: center; align-items: center; flex-basis: 100%; }
 /* a card for each piece: its picture, its name and what it does */
 #kit-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+@media (min-width: 761px) and (min-height: 481px) { #kit-items { max-height: max(200px, 30vh); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; } }
 .panel .piece { position: relative; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; min-width: 0; padding: 0 0 7px; overflow: hidden; text-align: left; white-space: normal; border-radius: 12px; background: rgba(255, 255, 255, 0.07); color: var(--fg); border: 1.5px solid transparent; transition: border-color 0.15s, transform 0.12s; }
 .panel .piece[hidden] { display: none; }
 .piece img { display: block; width: 100%; height: auto; aspect-ratio: 360 / 224; object-fit: cover; background: radial-gradient(circle at 50% 40%, #b4bcc1, #5d666c); -webkit-user-drag: none; }

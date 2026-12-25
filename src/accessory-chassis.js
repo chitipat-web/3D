@@ -99,7 +99,8 @@ const wound = (points, r, steps) => {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (l / 0.0052), uv.getY(i) * 4);
   return g;
 };
-export function brakeLines() {
+// runs: (side) => the hose and the sensor lead of that bike
+export function brakeLines(runs = hoseRuns) {
   const [braid, ends, leads] = [[], [], []];
   // a turned sleeve over the end of a line, between p and q
   const sleeve = (p, q) => {
@@ -107,7 +108,7 @@ export function brakeLines() {
     return stand(lathe([[0.0036, 0], [0.0056, 0.0004], [0.0056, 0.0065], [0.0046, 0.0075], [0.0046, 0.0115], [0.0052, 0.012], [0.0052, 0.02], [0.0036, 0.0212]], 20), p.clone(), n);
   };
   for (const s of [-1, 1]) {
-    const { line, lead } = hoseRuns(s);
+    const { line, lead } = runs(s);
     braid.push(wound(line, 0.0036, 60));
     ends.push(sleeve(line[0], line[1]));
     ends.push(rod(line[0].clone().add(V(-0.0055, -0.002, 0)), line[0].clone().add(V(0.0055, 0.002, 0)), 0.0085, 20));
@@ -121,7 +122,8 @@ export function brakeLines() {
 // ----------------------------------------------------- carbon brake air ducts
 // A scoop beside each fork leg that leads cool air back to the caliper.
 export function brakeDucts() {
-  const path = [V(0.818, 0.377, 0.139), V(0.785, 0.375, 0.1445), V(0.735, 0.369, 0.15), V(0.68, 0.361, 0.1515), V(0.628, 0.352, 0.147), V(0.592, 0.345, 0.133)];
+  const dx = FA.x - 0.7; // they hang on the front axle
+  const path = [V(0.818, 0.377, 0.139), V(0.785, 0.375, 0.1445), V(0.735, 0.369, 0.15), V(0.68, 0.361, 0.1515), V(0.628, 0.352, 0.147), V(0.592, 0.345, 0.133)].map((p) => p.setX(p.x + dx));
   // a D lying on its side: flat towards the wheel, round outside, wide open in front
   const ring = (t, d) => {
     const open = 1 - smoothstep(t, 0, 0.42);
@@ -137,7 +139,7 @@ export function brakeDucts() {
   const shell = (d) => {
     const g = sweep(path, (t) => ring(t, d), { steps: 40, up: V(0, 1, 0), caps: false });
     const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + 0.42 * (p.getY(i) - 0.377) * smoothstep(p.getX(i), 0.735, 0.82));
+    for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + 0.42 * (p.getY(i) - 0.377) * smoothstep(p.getX(i) - dx, 0.735, 0.82));
     g.computeVertexNormals();
     return g;
   };
@@ -150,7 +152,7 @@ export function brakeDucts() {
   for (let i = 0; i < ix.length; i += 3) [ix[i + 1], ix[i + 2]] = [ix[i + 2], ix[i + 1]]; // seen from inside
   flip.computeVertexNormals();
   // two stays to the fork foot
-  const stay = [[0.7, 0.335], [0.652, 0.385]].map(([x, y]) => rod(V(x, y, 0.118), V(x, y, 0.147), 0.0045, 12));
+  const stay = [[0.7, 0.335], [0.652, 0.385]].map(([x, y]) => rod(V(x + dx, y, 0.118), V(x + dx, y, 0.147), 0.0045, 12));
   return { shell: weave(merge([outer, flip].flatMap(both))), lip: merge(both(lip)), stay: merge(stay.flatMap(both)) };
 }
 
@@ -194,28 +196,30 @@ export function forkCaps() {
 
 // Rear shock with a threaded collar, a fat spring and a reservoir across the
 // frame, where the stock one lies.
-export function rearShock() {
-  const top = V(-0.115, 0.6, 0);
-  const bot = V(-0.205, 0.37, 0);
+// top and bot: its two eyes; can: the middle of the reservoir lying across the
+// bike, with its two ends; more: what else the ZX-6R's reservoir carries
+export function rearShock({ top = V(-0.115, 0.6, 0), bot = V(-0.205, 0.37, 0), can = [-0.277, 0.566], ends = [-0.095, 0.08], more = armLines, hose = [V(-0.262, 0.572, 0.1), V(-0.2, 0.6, 0.085), V(-0.135, 0.61, 0.035)] } = {}) {
   const dir = bot.clone().sub(top).normalize();
+  const long = bot.distanceTo(top) - 0.247; // longer than the ZX-6R's
   const on = (h) => top.clone().addScaledVector(dir, h);
   const gold = [stand(lathe([[0.0001, -0.014], [0.018, -0.014], [0.025, -0.006], [0.0265, 0.002], [0.0265, 0.028], [0.0235, 0.031], [0.0235, 0.118], [0.021, 0.121], [0.0001, 0.121]], 36), top, dir)];
   const thread = [];
   for (let h = 0.033; h < 0.06; h += 0.0022) thread.push([0.0236, h], [0.0246, h + 0.0011]);
   const black = [stand(lathe([...thread, [0.0236, 0.061]], 36), top, dir)];
-  const collar = [stand(lathe([[0.024, 0.052], [0.0365, 0.052], [0.0375, 0.0535], [0.0375, 0.0595], [0.0365, 0.061], [0.024, 0.061]], 40), top, dir), stand(lathe([[0.008, 0.2235], [0.0345, 0.2235], [0.036, 0.226], [0.036, 0.232], [0.012, 0.236]], 40), top, dir)];
+  const collar = [stand(lathe([[0.024, 0.052], [0.0365, 0.052], [0.0375, 0.0535], [0.0375, 0.0595], [0.0365, 0.061], [0.024, 0.061]], 40), top, dir), stand(lathe([[0.008, 0.2235], [0.0345, 0.2235], [0.036, 0.226], [0.036, 0.232], [0.012, 0.236]], 40).translate(0, long, 0), top, dir)];
   const rodG = rod(on(0.11), bot, 0.0085, 20);
   const coil = [];
-  const turns = 6;
+  const turns = 6 + Math.round(long * 26);
   const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir);
   for (let i = 0; i <= turns * 24; i++) {
     const a = (i / 24) * TAU;
-    coil.push(V(0.0318 * Math.cos(a), 0.066 + 0.153 * (i / (turns * 24)), 0.0318 * Math.sin(a)).applyQuaternion(q).add(top));
+    coil.push(V(0.0318 * Math.cos(a), 0.066 + (0.153 + long) * (i / (turns * 24)), 0.0318 * Math.sin(a)).applyQuaternion(q).add(top));
   }
   // reservoir, its end cap with the two clickers, and the hose to the shock
-  gold.push(face(lathe([[0.0001, -0.09], [0.0245, -0.09], [0.0258, -0.0885], [0.0258, 0.0835], [0.0245, 0.085], [0.0001, 0.085]], 40), -0.277, 0.566, -0.005));
-  black.push(...armLines(), face(lathe([[0.0001, 0], [0.0262, 0], [0.0268, 0.001], [0.0268, 0.0125], [0.0258, 0.0138], [0.0135, 0.0142], [0.0001, 0.0142]], 40), -0.277, 0.566, -0.0835, -1));
-  collar.push(face(lathe([[0.0001, 0], [0.0085, 0], [0.0092, 0.0008], [0.0092, 0.006], [0.0082, 0.007], [0.0001, 0.007]], 24), -0.277, 0.566, -0.0972, -1));
-  black.push(tube([V(-0.277, 0.566, 0.08), V(-0.262, 0.572, 0.1), V(-0.2, 0.6, 0.085), V(-0.135, 0.61, 0.035), V(-0.118, 0.604, 0.018)], 0.0055, 40, 10));
+  const [e0, e1] = ends;
+  gold.push(face(lathe([[0.0001, e0], [0.0245, e0], [0.0258, e0 + 0.0015], [0.0258, e1 - 0.0015], [0.0245, e1], [0.0001, e1]], 40), ...can, 0));
+  black.push(...more(), face(lathe([[0.0001, 0], [0.0262, 0], [0.0268, 0.001], [0.0268, 0.0125], [0.0258, 0.0138], [0.0135, 0.0142], [0.0001, 0.0142]], 40), ...can, e0 + 0.0115, -1));
+  collar.push(face(lathe([[0.0001, 0], [0.0085, 0], [0.0092, 0.0008], [0.0092, 0.006], [0.0082, 0.007], [0.0001, 0.007]], 24), ...can, e0 - 0.0022, -1));
+  black.push(tube([V(...can, e1), ...hose, V(top.x - 0.003, top.y + 0.004, 0.018)], 0.0055, 40, 10));
   return { gold: merge(gold), black: merge(black), collar: merge(collar), rod: rodG, spring: tube(coil, 0.0056, turns * 24, 10) };
 }

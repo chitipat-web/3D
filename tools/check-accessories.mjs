@@ -57,7 +57,7 @@ function insideOut(g, p, ix) {
   return n;
 }
 // parts that ride mode or the page adds: they need a wheel cut in two, or a canvas
-const PAGE_ONLY = new Set(['Spokes', 'RimTapeText', 'NissinLogo']);
+const PAGE_ONLY = new Set(['SwitchLabel', 'Spokes', 'RimTapeText', 'NissinLogo']);
 // what only puts on other colours
 const COLOURED = new Set(['chain']);
 const points = (m) => {

@@ -31,6 +31,7 @@ export const stockOf = (id) => {
     torque: () => 0, // Nm on top of the bike's curve
     turn: 1, // how quickly it answers the bars
     bite: 1, // how quickly the brakes build up
+    shift: [1, 1], // share of the stock time to change up, down
     damping: 0.05, // of the steering
     grip: 1, // of the tyres, 1 as from the factory
     warm: 0, // C more in the tyres on the grid than after a lap out
@@ -705,7 +706,7 @@ export class RideSim {
   #shift(d) {
     this.gear += d;
     this.sinceShift = 0;
-    this.shiftT = d > 0 ? 0.055 : 0.09;
+    this.shiftT = d > 0 ? 0.055 * this.spec.shift[0] : 0.09 * this.spec.shift[1];
   }
 
   // front wheel's steering angle, + to the right, with the push the other

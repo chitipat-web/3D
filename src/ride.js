@@ -1,7 +1,7 @@
 // Ride mode: puts the model on the circuit, poses its moving parts from the
 // riding model (src/ride-physics.js), and runs the cameras, controls and HUD.
 import * as THREE from 'three';
-import { FA, RA, SD, PIVOT, R_FRONT, R_REAR, CHAIN_RR, steerAt } from './layout.js';
+import { FA, RA, SD, PIVOT, R_FRONT, R_REAR, CHAIN_RR, steerAt, withTeeth } from './layout.js';
 import { Track, RideSim, keySteer, stockOf, SLICK } from './ride-physics.js';
 import { tune, setupKey, pilotLap } from './tuning.js';
 import { LapPath } from './ghost-path.js';
@@ -17,6 +17,7 @@ import { Shade } from './ride-shade.js';
 import { loadTrees } from './ride-trees.js';
 import { bodyPose, newBody } from './rider-pose.js';
 import { chainLinks } from './frame.js';
+import { GEARING } from './accessory-extras.js';
 import { Film, act, actor, fallCamera, onAir, placeCameras } from './replay.js';
 import { ReplayBar } from './replay-bar.js';
 import { Hands } from './hands.js';
@@ -40,6 +41,7 @@ const RIDER_LIFT = { chase: 0.5, both: 0.5, side: 0.16, front: 0.16, rider: 0 };
 const CAMERA_NAMES = { chase: 'ตามหลัง', both: 'สองคัน', side: 'ด้านข้าง', front: 'หน้ารถ', rider: 'มุมคนขี่', tv: 'ถ่ายทอดสด', heli: 'โดรน' };
 const STEERED = ['FrontWheel', 'FrontCalipers', 'FrontFork', 'FrontFender', 'Controls', 'FrontReservoir'];
 const SWUNG = ['RearWheel', 'RearCaliper', 'Swingarm', 'Drive'];
+const STILL = new Set(['ChainPlates', 'ChainRollers', 'GearedPlates', 'GearedRollers']);
 const SLIDING = ['ForkStanchions', 'ForkFeet', 'ForkFootBolts', 'ForkDampers', 'ForkDamperPits', 'FrontAxleEnds', 'FrontAxleBore']; // of the fork
 const LAPS = 'zx6r-ride-laps-4'; // best laps, one for each bike, circuit, mode and set of accessories
 const MODE = 'zx6r-ride-mode'; // 'real' or 'easy'
@@ -302,18 +304,8 @@ export class Ride {
       }
     }
 
-    // the chain in six positions over its two-link pattern
-    const drive = this.parts.Drive;
     this.chain = [];
-    for (let i = 0; i < 6; i++) {
-      const l = chainLinks(i / 3);
-      const g = new THREE.Group();
-      g.add(new THREE.Mesh(l.plates, this.M.chain), new THREE.Mesh(l.rollers, this.M.chainPin));
-      g.visible = false;
-      drive.add(g);
-      this.chain.push(g);
-      this.pitch = l.pitch;
-    }
+    this.#links();
     // bolts and clips are too small for their shadows to show at speed
     this.tiny = new Set();
     bike.updateWorldMatrix(true, true);
@@ -322,8 +314,36 @@ export class Ride {
       if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
       if (o.geometry.boundingSphere.radius < 0.035) this.tiny.add(o);
     });
-    this.stillChain = ['ChainPlates', 'ChainRollers'].map((n) => drive.getObjectByName(n));
     this.scene.add(this.ghost.group);
+  }
+
+  // The chain in six positions over its two-link pattern, on the sprockets
+  // that are fitted.
+  #links() {
+    const teeth = this.hooks.kit.on.has('gearing') ? GEARING : [0, 0];
+    if (this.chain.length && this.teeth === teeth[0]) return;
+    this.teeth = teeth[0];
+    for (const g of this.chain) {
+      g.removeFromParent();
+      for (const o of g.children) o.geometry.dispose();
+    }
+    withTeeth(...teeth, () => {
+      this.chainR = CHAIN_RR;
+      this.chain = Array.from({ length: 6 }, (_, i) => {
+        const l = chainLinks(i / 3);
+        const g = new THREE.Group();
+        g.add(new THREE.Mesh(l.plates, this.M.chain), new THREE.Mesh(l.rollers, this.M.chainPin));
+        g.visible = false;
+        this.parts.Drive.add(g);
+        this.pitch = l.pitch;
+        return g;
+      });
+    });
+  }
+
+  // The chain of the bike standing still, shown or put away.
+  stillChain(on) {
+    for (const o of this.parts.Drive.children) if (STILL.has(o.name)) o.visible = on && !o.userData.off && o.userData.fit !== false;
   }
 
   // Another bike in place of the one before, whose shapes and paint are thrown
@@ -514,7 +534,8 @@ export class Ride {
       to.add(o);
     }
     for (const o of this.sliding) if (!this.saved.parents.has(o)) this.saved.parents.set(o, [o.parent, o.position.clone(), o.rotation.clone()]);
-    for (const o of this.stillChain) o.visible = false;
+    this.#links();
+    this.stillChain(false);
     this.steerHead.quaternion.identity();
     this.swing.rotation.z = 0;
     this.slideIn.position.set(0, 0, 0);
@@ -590,7 +611,7 @@ export class Ride {
     bike.remove(this.steerHead, this.swing);
     this.saved.bikeParent.add(bike);
     bike.position.set(0, 0, 0);
-    for (const o of this.stillChain) o.visible = true;
+    this.stillChain(true);
     for (const g of this.chain) g.visible = false;
     this.#setBlur(0);
     this.hooks.kit.steer(0);
@@ -1290,7 +1311,7 @@ export class Ride {
     this.parts.FrontWheel.rotation.z = -sim.spin.f;
     this.parts.RearWheel.rotation.z = -sim.spin.r;
     this.#setBlur(smoothstep(sim.v, 7, 14));
-    const links = (sim.dist * (CHAIN_RR / R_REAR)) / this.pitch;
+    const links = (sim.dist * (this.chainR / R_REAR)) / this.pitch;
     const k = Math.floor((((links % 2) + 2) % 2) * 3) % 6;
     this.chain.forEach((g, i) => (g.visible = i === k));
     // sun and its shadow follow the bike

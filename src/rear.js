@@ -93,7 +93,15 @@ export function buildTank(M) {
     dm.renderOrder = 1;
     grp.add(dm);
   }
-  // flush filler cap: ring with its screws, sunk lid with the lock flap
+  const cap = fuelCap(M);
+  cap.position.set(0.0385, 0.9825, 0);
+  cap.rotation.z = -0.062;
+  grp.add(cap);
+  return grp;
+}
+
+// flush filler cap: ring with its screws, sunk lid with the lock flap (y = 0 is the tank)
+export function fuelCap(M) {
   const cap = new THREE.Group();
   cap.name = 'FuelCap';
   const lathe = (prof) => new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), 72);
@@ -107,10 +115,7 @@ export function buildTank(M) {
   }
   cap.add(mesh(merge(screws), M.engineDark, 'FuelCapScrews'));
   cap.add(mesh(place(rbox(0.03, 0.0032, 0.017, 0.0014), { p: [-0.006, 0.004, 0] }), M.controlBlack, 'FuelCapFlap'));
-  cap.position.set(0.0385, 0.9825, 0);
-  cap.rotation.z = -0.062;
-  grp.add(cap);
-  return grp;
+  return cap;
 }
 
 // ------------------------------------------------------------------ seats

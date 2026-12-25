@@ -21,7 +21,8 @@ const OWN = {
   smoketail: { see: [[-1, 0.3, 0.42], [-0.76, 0.93, 0], 0.62] },
   yellow: { see: [[1, 0.1, 0.45], [0.7, 0.82, 0], 1.0] },
   glow: { see: [[0.35, 0.14, 1], [0, 0.42, 0], 2.7] },
-  wings: { both: true }, levers: { both: true }, grips: { both: true },
+  wings: { both: true }, levers: { both: true }, grips: { both: true }, hotgrips: { both: true }, clipons: { both: true }, raceswitch: { both: true },
+  cooling: { also: ['RadiatorCore'], dir: [-0.8, 0.35, 0.75], apart: false },
   insert: { only: ['Insert', 'InsertBolt', 'InsertBore', 'InsertDark'], dir: [-0.75, 0.45, 0.75] },
   pads: { only: ['TankPad', 'KneePadRight'] }, lines: { tip: 62 }, fork: { tip: 58 },
 };
@@ -297,6 +298,7 @@ const out = await page.evaluate(async ([own, only, [W, H]]) => {
     let meshes = (kit.parts.get(item.id) || []).filter((m) => m.visible);
     bike.traverse((m) => m.isMesh && m.userData.own && !meshes.includes(m) && meshes.push(m));
     if (item.id === 'chain') bike.traverse((m) => m.isMesh && [kit.M.chain, kit.M.sprocket].includes(m.material) && meshes.push(m));
+    if (o.also) bike.traverse((m) => o.also.includes(m.name) && meshes.push(m));
     if (o.only) meshes = meshes.filter((m) => o.only.includes(m.name));
     if (o.see || !meshes.length) {
       // the bike there, as it looks with it

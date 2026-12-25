@@ -1,7 +1,7 @@
 // Checks what the accessories do to the ride: every one has an effect in the
 // right direction, sets add up in any order, and the tuned bike keeps to the
 // road.  node tools/check-tuning.mjs   (prints the table used in the README)
-import { ITEMS, SETS } from '../src/accessories.js';
+import { itemsFor, SETS } from '../src/accessories.js';
 import { course, track } from './each-course.mjs';
 import { RideSim, STOCK, ROAD_HALF } from '../src/ride-physics.js';
 import { EFFECTS, bench, effectText, pilotLap, setupKey, tune } from '../src/tuning.js';
@@ -19,11 +19,12 @@ const line = (name, r) => {
 console.log(`     stock: ${stock.kg} kg, ${stock.ps.toFixed(1)} PS, 0-100 ${stock.t100.toFixed(2)} s, 0-200 ${stock.t200.toFixed(2)} s, ${stock.top.toFixed(0)} km/h, lap ${stock.lap.toFixed(2)} s`);
 ok(JSON.stringify(tune([])) === JSON.stringify(STOCK) && setupKey([]) === '', 'no accessories: the stock bike');
 ok(stock.lap < pilotLap(STOCK, track).t, 'the limit lap is quicker than the autopilot');
-ok(ITEMS.every((q) => EFFECTS[q.id] && ['zx6r', 'r6', 'cbr600rr'].every((bike) => effectText(q.id, bike).length > 5)) && Object.keys(EFFECTS).length === ITEMS.length, 'every accessory has an effect and says so');
+const lists = ['zx6r', 'r6', 'cbr600rr'].map((bike) => [bike, itemsFor(bike).map((q) => q.id)]);
+ok(lists.every(([bike, ids]) => ids.every((id) => EFFECTS[id] && effectText(id, bike).length > 5)) && Object.keys(EFFECTS).length === new Set(lists.flatMap(([, ids]) => ids)).size, 'every accessory has an effect and says so');
 
 const one = {};
-for (const { id } of ITEMS) line(id, (one[id] = bench(tune([id]), track)));
-ok(ITEMS.every(({ id }) => Math.abs(one[id].kg - stock.kg - (EFFECTS[id].kg || 0)) < 1e-9), 'weights');
+for (const id of lists[0][1]) line(id, (one[id] = bench(tune([id]), track)));
+ok(lists[0][1].every((id) => Math.abs(one[id].kg - stock.kg - (EFFECTS[id].kg || 0)) < 1e-9), 'weights');
 // the exhausts against the makers' figures: [bike, exhaust, kg, [rpm, Nm or kW]...]
 for (const [bike, id, kg, ...at] of [
   ['zx6r', 'exhaust', -2.8, [7500, 1.7, 'Nm'], [9000, 1.4, 'kW']], ['r6', 'exhaust', -1.2], ['r6', 'fullsys', -6.1, [9050, 6.9, 'Nm'], [12700, 7.8, 'kW']],
@@ -37,6 +38,9 @@ for (const [bike, id, kg, ...at] of [
 for (const id of ['exhaust', 'tail', 'seat', 'carbon', 'forged', 'chain']) ok(one[id].lap < stock.lap && one[id].t200 < stock.t200, `${id}: quicker`);
 ok(one.sliders.lap > stock.lap && one.sliders.t200 > stock.t200, 'sliders: weight costs a little time');
 ok(one.screen.top > stock.top + 1, 'screen: higher top speed');
+ok(one.ecu.lap < one.filter.lap && one.filter.lap < stock.lap, 'filter and race ECU: quicker, the ECU more so');
+ok(one.gearing.t200 < stock.t200 && one.gearing.top < stock.top - 10, 'short gearing: quicker to 200, lower top speed');
+ok(one.quickshift.t200 < stock.t200, 'quickshifter: quicker to 200');
 ok(one.wings.top < stock.top && one.wings.lap < stock.lap, 'winglets: lower top speed, quicker lap');
 
 for (const [k, s] of Object.entries(SETS)) {

@@ -109,10 +109,14 @@ export function headers({ back = 0, lift = 0, tuck = 0 } = {}) {
 
 // ------------------------------------------------------------- bodywork
 // Catch pan for the race track: closes the bottom between the lower panels.
-export function bellyPan() {
-  const lo = kf([[-0.34, 0.196], [-0.322, 0.158], [-0.28, 0.134], [-0.1, 0.13], [0.2, 0.129], [0.34, 0.133], [0.388, 0.147], [0.404, 0.172]]);
-  const w = kf([[-0.34, 0.066], [-0.28, 0.092], [-0.1, 0.108], [0.1, 0.118], [0.3, 0.12], [0.404, 0.112]]);
-  const hi = kf([[-0.34, 0.214], [-0.28, 0.206], [-0.12, 0.204], [0, 0.199], [0.2, 0.184], [0.32, 0.17], [0.404, 0.176]]);
+// low: its underside, wide: half its width, high: its upper edge, all along the bike
+const PAN = {
+  low: [[-0.34, 0.196], [-0.322, 0.158], [-0.28, 0.134], [-0.1, 0.13], [0.2, 0.129], [0.34, 0.133], [0.388, 0.147], [0.404, 0.172]],
+  wide: [[-0.34, 0.066], [-0.28, 0.092], [-0.1, 0.108], [0.1, 0.118], [0.3, 0.12], [0.404, 0.112]],
+  high: [[-0.34, 0.214], [-0.28, 0.206], [-0.12, 0.204], [0, 0.199], [0.2, 0.184], [0.32, 0.17], [0.404, 0.176]],
+};
+export function bellyPan({ low, wide, high } = PAN) {
+  const [lo, w, hi] = [low, wide, high].map(kf);
   const xs = [0.404, 0.398, 0.388, 0.365, 0.33, 0.27, 0.2, 0.12, 0.04, -0.04, -0.12, -0.2, -0.26, -0.295, -0.318, -0.332, -0.34];
   const rows = xs.map((x) => {
     const [y0, y1, z1] = [lo(x), hi(x), w(x)];
@@ -123,21 +127,23 @@ export function bellyPan() {
   // rolled lip all round the top edge, two drain plugs underneath
   const last = rows[0].length - 1;
   const lip = tube([...rows.map((r) => r[0]), ...rows.slice().reverse().map((r) => r[last])].map((p) => V(...p)), 0.0028, 200, 8, true);
-  const plugs = [-0.16, 0.24].map((x) => stand(lathe([[0.0001, 0.004], [0.007, 0.004], [0.0085, 0.0028], [0.0085, -0.001]], 20), V(x, 0.1305, 0), V(0, -1, 0)));
+  const plugs = [-0.16, 0.24].map((x) => stand(lathe([[0.0001, 0.004], [0.007, 0.004], [0.0085, 0.0028], [0.0085, -0.001]], 20), V(x, lo(x) + 0.001, 0), V(0, -1, 0)));
   return { shell: weave(g, 0.03), lip, plugs: merge(plugs) };
 }
 
 // Carbon guards moulded over the flanks of the swing arm: the arm is felt from
 // the side for its outline, and the skin laid on it.
-export function armGuards(arm) {
+// between: how far along the arm the plates go
+export function armGuards(arm, between = [-0.66, -0.3]) {
   const one = (s) => {
-    const box = s > 0 ? [[-0.7, 0.24, 0.02], [-0.22, 0.6, 0.2]] : [[-0.7, 0.24, -0.2], [-0.22, 0.6, -0.02]];
+    const to = Math.max(-0.22, between[1] + 0.05);
+    const box = s > 0 ? [[-0.7, 0.24, 0.02], [to, 0.6, 0.2]] : [[-0.7, 0.24, -0.2], [to, 0.6, -0.02]];
     const shoot = shooter([arm], box);
     const hit = (x, y) => {
       const h = shoot(V(x, y, s * 0.4), V(0, 0, -s));
       return h && Math.abs(h.p.z) > 0.095;
     };
-    const xs = [...Array(19)].map((_, i) => lerp(-0.66, -0.3, i / 18));
+    const xs = [...Array(19)].map((_, i) => lerp(...between, i / 18));
     const edge = xs.map((x) => {
       let best = null;
       let from = null;
@@ -295,25 +301,37 @@ export function fuelCap() {
 // ------------------------------------------------------------- foot controls
 // Machined plates with a grid of mounting holes; the pegs stay where the
 // rider's feet are.
-export function rearsets() {
+// The figures are the ZX-6R's. For another bike, base and peg: how far its frame
+// bolts and its footpegs are from there; low: how much lower the left one is;
+// brake, shift: where the toes are; push: the rear brake's master cylinder.
+const SETS = {
+  base: [0, 0], peg: [0, 0], low: 0.02, bolts: [[-0.197, 0.452], [-0.185, 0.37]], brake: [-0.2, 0.3185], shift: [-0.172, 0.3222],
+  pivot: [-0.2694, 0.3399], link: [[-0.186, 0.318, -0.168], [-0.078, 0.321, -0.152], [-0.058, 0.327, -0.15]], push: [-0.262, 0.362],
+};
+export function rearsets(bike = SETS) {
   const [alu, black, carbon, steel, rods] = [[], [], [], [], []];
+  // from the frame's end to the peg's
+  const at = ([x, y]) => {
+    const t = clamp((-0.2 - x) / 0.085, 0, 1);
+    return [x + lerp(bike.base[0], bike.peg[0], t), y + lerp(bike.base[1], bike.peg[1], t)];
+  };
   for (const s of [1, -1]) {
     const z = s * 0.158;
-    const low = s < 0 ? 0.02 : 0;
+    const low = s < 0 ? bike.low : 0;
     // base on the two frame bolts, then the adjustable peg plate on it
-    const base = round([[-0.172, 0.468], [-0.21, 0.474], [-0.262, 0.452], [-0.3, 0.424], [-0.312, 0.39], [-0.296, 0.362], [-0.262, 0.352], [-0.2, 0.348], [-0.17, 0.362], [-0.176, 0.41]], 0.012);
-    const window1 = round([[-0.196, 0.432], [-0.232, 0.434], [-0.252, 0.412], [-0.206, 0.39]].reverse(), 0.007);
+    const base = round([[-0.172, 0.468], [-0.21, 0.474], [-0.262, 0.452], [-0.3, 0.424], [-0.312, 0.39], [-0.296, 0.362], [-0.262, 0.352], [-0.2, 0.348], [-0.17, 0.362], [-0.176, 0.41]].map(at), 0.012);
+    const window1 = round([[-0.196, 0.432], [-0.232, 0.434], [-0.252, 0.412], [-0.206, 0.39]].map(at).reverse(), 0.007);
     const grid = [];
-    for (const [x, y] of [[-0.24, 0.372], [-0.256, 0.384], [-0.272, 0.372], [-0.272, 0.436], [-0.288, 0.422]]) grid.push(circlePts(x, y, 0.0042, 18, true));
+    for (const [x, y] of [[-0.24, 0.372], [-0.256, 0.384], [-0.272, 0.372], [-0.272, 0.436], [-0.288, 0.422]]) grid.push(circlePts(...at([x, y]), 0.0042, 18, true));
     alu.push(flat(base, z - s * 0.004, 0.009, [window1, ...grid], 0.0014));
-    const px = -0.29 + low * 0.5;
-    const py = 0.39 - low;
+    const px = -0.29 + low * 0.5 + bike.peg[0];
+    const py = 0.39 - low + bike.peg[1];
     black.push(flat(round([[px + 0.03, py + 0.022], [px - 0.004, py + 0.026], [px - 0.022, py + 0.004], [px - 0.012, py - 0.022], [px + 0.016, py - 0.022], [px + 0.036, py - 0.002]], 0.009), z + s * 0.0045, 0.008, [], 0.0014));
-    for (const [x, y] of [[-0.197, 0.452], [-0.185, 0.37]]) steel.push(pin(x, y, z + s * 0.0005, s, [[0.0001, 0.0062], [0.003, 0.0062], [0.0068, 0.0058], [0.0074, 0.0045], [0.0074, 0]]));
+    for (const [x, y] of bike.bolts) steel.push(pin(x, y, z + s * 0.0005, s, [[0.0001, 0.0062], [0.003, 0.0062], [0.0068, 0.0058], [0.0074, 0.0045], [0.0074, 0]]));
     for (const [x, y] of [[px + 0.022, py + 0.012], [px + 0.02, py - 0.012]]) steel.push(pin(x, y, z + s * 0.0085, s, [[0.0001, 0.004], [0.0046, 0.004], [0.0052, 0.003], [0.0052, 0]]));
     // knurled peg
     const a = V(px, py, z + s * 0.008);
-    const b = V(-0.322 + low * 0.5, 0.4 - low, z + s * 0.082);
+    const b = V(px - 0.032, py + 0.01, z + s * 0.082);
     const dir = b.clone().sub(a);
     const len = dir.length();
     const prof = [[0.0001, 0], [0.0135, 0], [0.0135, 0.006], [0.0102, 0.0075], [0.0102, 0.012]];
@@ -322,12 +340,12 @@ export function rearsets() {
     alu.push(stand(lathe(prof, 30), a, dir));
     steel.push(stand(cyl(0.0052, 0.0052, 0.0012, 6), b, dir));
     // carbon heel guard
-    const heel = round([[-0.262, 0.462], [-0.3, 0.474], [-0.352, 0.516], [-0.378, 0.54], [-0.388, 0.528], [-0.37, 0.482], [-0.336, 0.434], [-0.306, 0.41], [-0.29, 0.424]], 0.011);
+    const heel = round([[-0.262, 0.462], [-0.3, 0.474], [-0.352, 0.516], [-0.378, 0.54], [-0.388, 0.528], [-0.37, 0.482], [-0.336, 0.434], [-0.306, 0.41], [-0.29, 0.424]].map(at), 0.011);
     carbon.push(flat(heel, z + s * 0.004, 0.0028, [], 0.0008));
-    for (const [x, y] of [[-0.29, 0.45], [-0.306, 0.432]]) steel.push(pin(x, y, z + s * 0.005, s, [[0.0001, 0.0034], [0.004, 0.0034], [0.0048, 0.0024], [0.0048, 0]]));
+    for (const [x, y] of [[-0.29, 0.45], [-0.306, 0.432]].map(at)) steel.push(pin(x, y, z + s * 0.005, s, [[0.0001, 0.0034], [0.004, 0.0034], [0.0048, 0.0024], [0.0048, 0]]));
     // pedal: milled arm with holes and a small turned toe piece
-    const pivot = s > 0 ? [px, py] : [-0.2694, 0.3399];
-    const toe = s > 0 ? [-0.2, 0.3185] : [-0.172, 0.3222];
+    const pivot = s > 0 || !bike.pivot ? [px, py] : bike.pivot;
+    const toe = s > 0 ? bike.brake : bike.shift;
     const ang = Math.atan2(toe[1] - pivot[1], toe[0] - pivot[0]);
     const L = Math.hypot(toe[0] - pivot[0], toe[1] - pivot[1]);
     const on = (u, v) => [pivot[0] + u * Math.cos(ang) - v * Math.sin(ang), pivot[1] + u * Math.sin(ang) + v * Math.cos(ang)];
@@ -342,21 +360,37 @@ export function rearsets() {
     alu.push(pin(...toe, armZ + s * 0.004, s, tp, 26));
     if (s < 0) {
       // gear rod with ball joints, forward to the gearbox shaft
-      const g0 = V(-0.186, 0.318, -0.168);
-      const g1 = V(-0.078, 0.321, -0.152);
+      const [g0, g1, g2] = bike.link.map((q) => V(...q));
       rods.push(rod(g0, g1, 0.0052, 6));
       for (const [p, q] of [[g0, g1], [g1, g0]]) steel.push(new THREE.SphereGeometry(0.0072, 14, 10).translate(...p.toArray()), rod(p, p.clone().lerp(q, 0.17), 0.0042, 14));
-      steel.push(rod(g1, V(-0.058, 0.327, -0.15), 0.0055, 10), rod(V(-0.186, 0.318, -0.176), g0, 0.0036, 12));
-      black.push(flat(round([[-0.2614, 0.3706], [-0.27, 0.3668], [-0.2762, 0.337], [-0.264, 0.334]], 0.004), -0.171, 0.007, [], 0.001));
-      steel.push(pin(-0.143, 0.268, -0.161, -1, [[0.0001, 0.005], [0.0085, 0.005], [0.0095, 0.004], [0.0095, 0]], 6));
-    } else steel.push(pin(-0.262, 0.362, 0.17, 1, [[0.0001, 0.004], [0.005, 0.004], [0.0056, 0.003], [0.0056, 0]]), rod(V(...on(0.02, 0), armZ - 0.004), V(-0.262, 0.362, 0.165), 0.0036, 12));
+      steel.push(rod(g1, g2, 0.0055, 10), rod(V(g0.x, g0.y, -0.176), g0, 0.0036, 12));
+      if (bike.pivot) black.push(flat(round([[-0.2614, 0.3706], [-0.27, 0.3668], [-0.2762, 0.337], [-0.264, 0.334]], 0.004), -0.171, 0.007, [], 0.001));
+      if (bike.pivot) steel.push(pin(-0.143, 0.268, -0.161, -1, [[0.0001, 0.005], [0.0085, 0.005], [0.0095, 0.004], [0.0095, 0]], 6));
+    } else {
+      steel.push(pin(...bike.push, 0.17, 1, [[0.0001, 0.004], [0.005, 0.004], [0.0056, 0.003], [0.0056, 0]]), rod(V(...on(0.02, 0), armZ - 0.004), V(...bike.push, 0.165), 0.0036, 12));
+      // its master cylinder, where the bike's own goes with the hangers
+      if (bike.master) {
+        const [m0, m1] = bike.master.map((q) => V(...q, 0.168));
+        black.push(rod(m0, m1, 0.0105, 24), rod(m0.clone().lerp(m1, 0.12), m0.clone().lerp(m1, 0.5), 0.0132, 24));
+        steel.push(rod(V(...bike.push, 0.166), m0, 0.0042, 12));
+        if (bike.hose) black.push(tube(bike.hose.map((q) => V(...q)), 0.0078, 48, 12));
+      }
+    }
   }
   return { alu: merge(alu), black: merge(black), carbon: weave(merge(carbon)), steel: merge(steel), rods: merge(rods) };
 }
 
 // ------------------------------------------------------------- guards
 // thick covers over the engine cases, with a machined plate let into each
-export function caseGuards() {
+// covers: [middle x, y, side, radius by angle, foot, top, share of the plate, screws]
+export const bite = (a, a0, w, d) => 1 - d * (1 - smoothstep(Math.abs(Math.atan2(Math.sin(a - a0), Math.cos(a - a0))), w * 0.6, w));
+const CASES = [
+  // clutch side: the oil filler at the top keeps its bite out of the rim
+  [-0.025, 0.378, 1, (a) => 0.0885 * bite(a, 1.32, 0.42, 0.3) * bite(a, 0.72, 0.5, 0.18), 0.166, 0.2125, 0.46, [0.05, 2.3, 3.5, 4.7, 5.6]],
+  [0.092, 0.492, 1, () => 0.0475, 0.166, 0.2055, 0.56, [0.5, 2.6, 4.4]],
+  [0.1075, 0.4185, -1, (a) => 0.0725 * bite(a, 2.9, 0.4, 0.1), 0.158, 0.2215, 0.5, [0.35, 1.75, 3.5, 4.9]],
+];
+export function caseGuards(covers = CASES) {
   const [shell, plate, bolts] = [[], [], []];
   const N = 72;
   const dome = (cx, cy, s, R, prof) => facing(loft(prof.map(([k, z]) => [...Array(N)].map((_, i) => {
@@ -374,11 +408,7 @@ export function caseGuards() {
       bolts.push(pin(cx + r * Math.cos(a), cy + r * Math.sin(a), s * (z1 - 0.0025), s, [[0.0001, 0.0042], [0.0024, 0.0042], [0.0046, 0.004], [0.0058, 0.0028], [0.006, 0]], 22));
     }
   };
-  // clutch side: the oil filler at the top keeps its bite out of the rim
-  const bite = (a, a0, w, d) => 1 - d * (1 - smoothstep(Math.abs(Math.atan2(Math.sin(a - a0), Math.cos(a - a0))), w * 0.6, w));
-  add(-0.025, 0.378, 1, (a) => 0.0885 * bite(a, 1.32, 0.42, 0.3) * bite(a, 0.72, 0.5, 0.18), 0.166, 0.2125, 0.46, [0.05, 2.3, 3.5, 4.7, 5.6]);
-  add(0.092, 0.492, 1, () => 0.0475, 0.166, 0.2055, 0.56, [0.5, 2.6, 4.4]);
-  add(0.1075, 0.4185, -1, (a) => 0.0725 * bite(a, 2.9, 0.4, 0.1), 0.158, 0.2215, 0.5, [0.35, 1.75, 3.5, 4.9]);
+  for (const c of covers) add(...c);
   return { shell: merge(shell), plate: merge(plate), bolts: merge(bolts) };
 }
 
@@ -450,9 +480,9 @@ export function lapTimer() {
 }
 
 // a small camera on a sticky mount beside the screen, looking ahead
-export function actionCamera(nose) {
+export function actionCamera(nose, [x, z] = [0.676, -0.1475]) {
   const shoot = shooter([nose], [[0.55, 0.8, -0.25], [0.85, 1.02, 0]]);
-  const h = shoot(V(0.676, 1.1, -0.1475), V(0, -1, 0)) || { p: V(0.676, 0.93, -0.1475), n: V(0.3, 0.75, -0.58) };
+  const h = shoot(V(x, 1.1, z), V(0, -1, 0)) || { p: V(x, 0.93, z), n: V(0.3, 0.75, -0.58) };
   const n = h.n.clone().normalize();
   if (n.y < 0) n.negate();
   const base = stand(lathe([[0.0001, 0.006], [0.015, 0.006], [0.0185, 0.003], [0.019, -0.002]], 32), h.p, n);
@@ -469,9 +499,9 @@ export function actionCamera(nose) {
 }
 
 // soft bag strapped onto the pillion seat
-export function tailBag() {
-  const ang = -0.31; // the seat climbs towards the back
-  const m = new THREE.Matrix4().makeRotationZ(ang).setPosition(-0.702, 0.996, 0);
+// climb: the seat rises towards the back; at: the middle of the pad
+export function tailBag({ climb = -0.31, at = [-0.702, 0.996] } = {}) {
+  const m = new THREE.Matrix4().makeRotationZ(climb).setPosition(...at, 0);
   const put = (g) => g.applyMatrix4(m);
   const N = 40;
   const ring = (y, l, w, r, dx = 0) => {

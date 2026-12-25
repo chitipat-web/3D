@@ -7,6 +7,7 @@
 // No page code in here, so it runs in node too (tools/check-tuning.mjs).
 import { along } from './bikes.js';
 import { RideSim, Track, RIDER, STOP, stockOf, torqueAt } from './ride-physics.js';
+import { LAYOUTS } from './layout.js';
 
 // kg       change of weight
 // spin     further kg saved (or added) in turning parts, felt when speeding up
@@ -18,6 +19,8 @@ import { RideSim, Track, RIDER, STOP, stockOf, torqueAt } from './ride-physics.j
 // damping  share of critical damping in the steering
 // grip     how much better the tyres hold, share
 // warm     C the tyres are warmer at the start (realistic mode)
+// teeth    [front, rear] teeth more or less on the sprockets
+// shift    share of the stock time that changing up and down takes
 // nothing at all: it is there for the looks
 export const EFFECTS = {
   exhaust: { kg: -2.8, torque: [[4500, 0], [6000, 1.2], [7500, 1.7], [9000, 1.5], [11000, 1.3], [13500, 1], [16000, 0.8]] },
@@ -65,6 +68,23 @@ export const EFFECTS = {
   bag: { kg: 2.4 },
   stands: {},
   warmers: { warm: 22 },
+  filter: { kg: -0.05, torque: [[5000, 0], [8000, 0.2], [11000, 0.4], [13500, 0.5], [16000, 0.5]] },
+  ecu: { torque: [[4000, 0], [6500, 0.8], [9000, 1.2], [11500, 1.8], [13500, 2.1], [16000, 2.1]] }, // see the README
+  battery: { kg: -2.1 },
+  cooling: { kg: 0.4 },
+  oilcap: {},
+  gearing: { kg: 0.05, teeth: [-1, 2] },
+  stripes: {},
+  racepads: { bite: 0.09 },
+  forkguard: { kg: 0.15 },
+  pegs: { kg: -0.9, cda: -0.003 },
+  clipons: { kg: -0.3, turn: 0.02 },
+  raceswitch: { kg: -0.35 },
+  hotgrips: { kg: 0.35 },
+  reservoir: { kg: 0.05 },
+  quickshift: { kg: 0.15, shift: [0.85, 0.5] },
+  usb: { kg: 0.1 },
+  stacks: { kg: 0.15, torque: [[7000, 0], [9000, -0.3], [11500, 0.5], [13500, 1.1], [16300, 1.2]] },
 };
 
 // What is different on the other bikes. R6: slip-ons 1.0 to 1.6 kg lighter and
@@ -108,6 +128,12 @@ export function tune(ids, bike = 'zx6r') {
     s.grip += e.grip || 0;
     s.warm += e.warm || 0;
     if (e.torque) more.push(e.torque);
+    if (e.shift) s.shift = e.shift;
+    if (e.teeth) {
+      const [front, rear] = LAYOUTS[bike].teeth;
+      const k = ((rear + e.teeth[1]) / rear) * (front / (front + e.teeth[0]));
+      s.bike = { ...s.bike, ratio: s.bike.ratio.map((r) => r * k) };
+    }
   }
   if (more.length) s.torque = (rpm) => (rpm > s.bike.limit + 200 ? 0 : more.reduce((t, c) => t + along(c, rpm), 0));
   return s;
@@ -212,6 +238,8 @@ export function effectText(id, bike) {
   if (e.bite) out.push(`เบรกติดไวขึ้น ${pc(e.bite)}`);
   if (e.damping) out.push('แฮนด์แทบไม่สะบัด');
   if (e.grip) out.push(`เกาะถนนขึ้น ${pc(e.grip)}`);
+  if (e.teeth) out.push('อัตราทดจัดขึ้น เร่งแรงขึ้นแต่เกียร์หมดเร็วขึ้น');
+  if (e.shift) out.push(`เข้าเกียร์ไวขึ้น ลดเกียร์เร็วขึ้น ${pc(1 - e.shift[1])}`);
   if (e.warm) out.push(`ยางอุ่นขึ้น ${e.warm} องศาตั้งแต่ออกตัว (โหมดสมจริง)`);
   if (!out.length) out.push('แต่งสวยงาม ไม่มีผลต่อการขี่');
   return out.join(' ');
