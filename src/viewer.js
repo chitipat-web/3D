@@ -62,7 +62,11 @@ let renderer;
 // view: the canvas on the page; paper: the same, or its inside where it was handed over
 const quickScreen = phoneApp?.fast > 90; // the iPhone app knows its screen
 const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && quickScreen);
-const { view, paper } = canvases(wantsQuick());
+// The app can show two pictures of one canvas in turn, which costs the least.
+// Where that did not work, the canvas is handed over as in Safari.
+const PAIRS = 'zx6r-pairs';
+const pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== 'no';
+const { view, paper } = canvases(wantsQuick() && !pairs);
 try {
   // (edges are made smooth in the picture itself, see picture.js, and nothing
   // solid is ever drawn straight onto the canvas)
@@ -1703,6 +1707,7 @@ const beat = new Beat({
   draw: frame,
   pace: () => (clip.filming ? 'free' : settings.fps === 30 ? 'slow' : ride.active && pace.fast ? 'quick' : 'steady'),
   twice: paper !== view,
+  pair: pairs,
   stuck: startAgain,
 });
 let tired = false; // 120 was too much; asked for, it is tried again with every ride, else when the game is opened again
@@ -1745,6 +1750,7 @@ async function measure(tell) {
   const line = ride.race?.line;
   line?.hold?.(true); // a race against computer riders waits as well
   trying = true;
+  pairUp(false);
   try {
     const found = await tryPhone({
       gl: renderer.getContext(),
@@ -1842,6 +1848,7 @@ paper.addEventListener('webglcontextlost', () => engine.ctx?.suspend());
 // ---- a video of the replay: the picture gets the size of the video meanwhile
 // and every pixel of it, whatever the ride can afford
 function sizeTo(w, h) {
+  picture.pair = false;
   picture.share = 1;
   picture.size(w, h, 1);
   camera.aspect = w / h;
@@ -1880,7 +1887,7 @@ function lookForEmpty() { // straight after drawing
   const gl = renderer.getContext();
   if (emptied > 4 || gl.isContextLost()) return;
   renderer.setRenderTarget(null);
-  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  gl.readPixels(0, picture.pair && !picture.low ? picture.own[1] : 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
   if (pixel[0] || pixel[1] || pixel[2] || pixel[3]) return;
   emptied++;
   console.warn('the canvas stayed empty: asking for another');
@@ -1938,7 +1945,17 @@ let lastQualityCheck = 0;
 let shown = 0; // when the frame rate was last written out
 let work = 0; // ms the page itself is busy with a picture
 renderer.setAnimationLoop((t) => beat.call(t));
-function frame(t) {
+// The canvas has room for two pictures only as long as both are drawn. Changed
+// before drawing: what it held is gone then.
+function pairUp(on) {
+  if (picture.pair === on) return;
+  picture.pair = on;
+  picture.size(...picture.box);
+  sinceResize = 0;
+}
+function frame(t, low) {
+  pairUp(low !== undefined && ride.active && !clip.filming);
+  picture.low = low ?? null;
   const raw = clock.getDelta();
   const even = beat.even(t); // steadier than when each one happened to be drawn
   const dt = Math.min(0.05, raw);

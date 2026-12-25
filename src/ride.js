@@ -951,7 +951,7 @@ export class Ride {
     this.letGo();
     this.resting = on && this.active && !this.race && !this.show;
     // the bike moves out from behind the settings
-    const { clientWidth: w, clientHeight: h } = this.canvas;
+    const { clientWidth: w, clientHeight: h } = this.canvas.parentElement;
     const box = on && this.active && document.querySelector('.set-box')?.getBoundingClientRect();
     if (box && w > h && box.left > w * 0.25) this.camera.setViewOffset(w, h, (w - box.left) / 2, 0, w, h);
     else this.camera.clearViewOffset();

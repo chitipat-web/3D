@@ -142,6 +142,11 @@ export class Picture {
     this.crisp = 0.5;
     this.glow = false;
     this.own = [4, 4]; // the canvas, in pixels
+    // Two pictures in one canvas, one above the other, that the iPhone app shows
+    // in turn (beat.js). own is then the size of one of them.
+    this.pair = false;
+    this.low = null; // which of them is drawn: the lower one, the upper (false), or both alike
+    this.box4 = new THREE.Vector4();
     const at = { px: { value: new THREE.Vector2() }, part: { value: new THREE.Vector2(1, 1) }, last: { value: new THREE.Vector2(1, 1) } };
     this.last = pass(SHOW, { map: { value: null }, glow: { value: null }, crisp: { value: 0 }, shine: { value: 0 }, same: { value: true }, ...at });
     this.bright = pass(BRIGHT, { map: { value: null }, ...at });
@@ -204,10 +209,12 @@ export class Picture {
     this.box = [w, h, ratio];
     ratio *= this.part;
     const own = [Math.max(1, Math.floor(w * ratio)), Math.max(1, Math.floor(h * ratio))];
-    if (own[0] === this.own[0] && own[1] === this.own[1] && this.sized) return;
+    if (own[0] === this.own[0] && own[1] === this.own[1] && this.sized && this.paired === this.pair) return;
     this.sized = true;
+    this.paired = this.pair;
     this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(w, h, false);
+    this.renderer.setSize(w, this.pair ? (own[1] * 2 + 0.01) / ratio : h, false);
+    this.renderer.domElement.style?.setProperty('height', this.pair ? '200%' : '100%');
     this.own = own;
     this.room = 0;
     this.halos.forEach((t) => t.dispose());
@@ -270,8 +277,24 @@ export class Picture {
       u.shine.value = this.glow;
     }
     renderer.setRenderTarget(null);
-    last.render(renderer);
+    if (this.pair) {
+      for (const low of this.low === null ? [false, true] : [this.low]) {
+        this.#lay(low);
+        last.render(renderer);
+      }
+      renderer.state.setScissorTest(false);
+    } else last.render(renderer);
     renderer.shadowMap.autoUpdate = autoUpdate;
+  }
+
+  // draw only the upper or the lower half of the canvas from now on
+  #lay(low) {
+    const { state } = this.renderer;
+    const [w, h] = this.own;
+    this.box4.set(0, low ? 0 : h, w, h);
+    state.viewport(this.box4);
+    state.scissor(this.box4);
+    state.setScissorTest(true);
   }
 
   // light that spreads from the brightest spots
