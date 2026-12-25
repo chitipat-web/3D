@@ -46,7 +46,7 @@ const PAGES = [
   {
     id: 'game', name: 'เกม', lines: [
       { key: '.mode', name: 'ฟิสิกส์', note: (w) => (w.game.mode.value() === 'real' ? 'ยางลื่น ล้มได้ เบรกและคันเร่งมีน้ำหนัก' : 'ไม่ล้ม เลี้ยวง่าย'), of: [['real', 'สมจริง'], ['easy', 'ขี่ง่าย']] },
-      { key: '.aids', name: 'KTRC และ ABS', note: () => 'ช่วยกันล้อหมุนฟรีและล้อล็อก' },
+      { key: '.aids', name: 'กันล้อหมุนฟรีและ ABS', note: () => 'ช่วยกันล้อหมุนฟรีและล้อล็อก' },
       { key: '.light', name: 'แสงของวัน', of: (w) => w.game.light.list() },
       { key: '.rider', name: 'แสดงคนขี่' },
       { key: 'map', name: 'แสดงแผนที่สนาม' },

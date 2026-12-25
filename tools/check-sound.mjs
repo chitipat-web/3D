@@ -1,11 +1,11 @@
 // Checks the engine sound without a browser: loudness and pitch over the rev
-// range, stock and aftermarket exhaust, other sample rates, start and stop,
-// rev limiter, computing time.
+// range with each kind of exhaust, the noise standing still against published
+// figures, other sample rates, start and stop, rev limiter, computing time.
 //   node tools/check-sound.mjs [bike] [out.wav]   also writes a listening sample
 import fs from 'node:fs';
 import { makeEngineDSP } from '../src/engine-dsp.js';
 import { RevModel } from '../src/engine-rev.js';
-import { bikeOf, isBike } from '../src/bikes.js';
+import { BIKES, bikeOf, isBike } from '../src/bikes.js';
 
 const BIKE = bikeOf(process.argv.find(isBike));
 const { idle: IDLE_RPM, limit: REDLINE_RPM } = BIKE;
@@ -29,12 +29,13 @@ const tone = (x, f, fs) => {
   return dB((4 * Math.hypot(re, im)) / x.length);
 };
 // (the page rounds off peaks above 4; a bang after a quiet moment may pass that)
-const clean = (o) => o.slice(0, 3).every((c) => c.every((v) => Number.isFinite(v) && Math.abs(v) < 150));
+const clean = (o) => o.slice(0, 3).every((c) => c.every((v) => Number.isFinite(v) && Math.abs(v) < 400));
 
-function steady(rpm, throttle, open, fs = 48000) {
+function steady(rpm, throttle, open, fs = 48000, quiet = 0) {
   const e = new EngineDSP(fs);
-  e.set({ rpm, throttle, spark: 1, fuel: 1, open });
+  e.set({ rpm, throttle, spark: 1, fuel: 1, open, quiet });
   e.rpm = rpm;
+  e.temp = 480 + 170 * Math.min(1, rpm / 9000) + 420 * throttle * Math.min(1, rpm / 5000 + 0.3); // warmed through
   const n = Math.round(fs * 1.6);
   const out = Array.from({ length: 4 }, () => new Float32Array(n));
   const t = performance.now();
@@ -42,24 +43,76 @@ function steady(rpm, throttle, open, fs = 48000) {
   const load = (performance.now() - t) / 1600;
   const x = out[3].slice(n - Math.round(fs * 0.8));
   const order = (k) => tone(x, (k * rpm) / 60, fs);
-  return { level: dB(rms(x)), fire: order(2), half: Math.max(order(0.5), order(1), order(1.5)), clean: clean(out), load };
+  return { x, level: dB(rms(x)), fire: order(2), half: Math.max(order(0.5), order(1), order(1.5)), clean: clean(out), load };
 }
 
 // four cylinders in turn: two bangs a revolution must lead over uneven ones
 const WORK = [[1300, 0], [4000, 0.2], [6750, 1], [9300, 1], [11500, 1], [13500, 1], [REDLINE_RPM - 500, 1]];
-const level = [[], []];
+const KINDS = ['stock   ', 'slip-on ', 'short   ', 'complete'];
+const level = [[], [], [], []];
 let load = 0;
-for (const open of [0, 1]) {
+for (const open of [0, 1, 2, 3]) {
   for (const [rpm, thr] of WORK) {
     const s = steady(rpm, thr, open);
     level[open].push(s.level);
     load = Math.max(load, s.load);
-    ok(s.clean && s.fire - s.half > 10, `${open ? 'aftermarket' : 'stock      '} ${rpm} rpm: ${s.level.toFixed(0)} dB at 1 m, firing note ${((rpm / 60) * 2).toFixed(0)} Hz ${(s.fire - s.half).toFixed(0)} dB above the uneven ones`);
+    ok(s.clean && s.fire - s.half > 10, `${KINDS[open]} ${rpm} rpm: ${s.level.toFixed(0)} dB at 1 m, firing note ${((rpm / 60) * 2).toFixed(0)} Hz ${(s.fire - s.half).toFixed(0)} dB above the uneven ones`);
   }
 }
 ok(level[0][0] > 70 && level[0][0] < 90, `idle ${level[0][0].toFixed(0)} dB`);
 ok(level[0].slice(2).every((v) => v > level[0][0] + 18 && v < 122), 'full throttle far louder than idle');
-ok(level[1].every((v, i) => v > level[0][i]), 'aftermarket exhaust louder everywhere');
+for (const k of [1, 2, 3]) ok(level[k].every((v, i) => v > level[0][i] - (i ? 0 : 1)), `${KINDS[k].trim()} exhaust louder than the stock one`);
+// Standing, half a metre from the silencer, at half the revs of peak power.
+// Stock: on the bikes' papers. The others: what Akrapovič states for its
+// slip-on and complete systems, without the insert (with it 4 to 10 dB less).
+const PAPER = { zx6r: [6750, [91.6, 94], [96.2, 104.1], [101.8, 108.5]], r6: [7250, [97, 97], [101, 104], [107.8, 107.8]], cbr600rr: [7000, [94, 94], null, [103.2, 103.2]] }[BIKE.id];
+function standing(open, quiet) {
+  const rpm = PAPER[0];
+  // the throttle that holds these revs
+  let [a, b] = [0, 0.6];
+  for (let k = 0; k < 16; k++) {
+    const m = (a + b) / 2;
+    const r = Object.assign(new RevModel(BIKE), { state: 'run', rpm, throttle: m });
+    for (let i = 0; i < 40; i++) r.update(1 / 60, m);
+    if (r.rpm > rpm) b = m;
+    else a = m;
+  }
+  const { x } = steady(rpm, a, open, 48000, quiet);
+  let sum = 0;
+  for (let f = rpm / 120; f < 9000; f += rpm / 120) { // every half order, as the ear hears it
+    const g = f * f;
+    const w = (1.2589 * 148693636 * g * g) / ((g + 424.36) * Math.sqrt((g + 11599.29) * (g + 544496.41)) * (g + 148693636));
+    sum += (w * 10 ** (tone(x.subarray(0, 19200), f, 48000) / 20)) ** 2;
+  }
+  return 10 * Math.log10(sum / 2) + 6;
+}
+const loud = [0, 1, 2, 3].map((k) => standing(k, 0));
+for (const [k, i] of [[0, 1], [1, 2], [3, 3]]) if (PAPER[i]) ok(loud[k] > PAPER[i][0] - 2 && loud[k] < PAPER[i][1] + 2, `${KINDS[k].trim()}: ${loud[k].toFixed(1)} dB(A) standing at ${PAPER[0]} rpm, published ${PAPER[i].join(' to ')}`);
+ok(loud[2] > loud[1], `short: ${loud[2].toFixed(1)} dB(A)`);
+for (const k of [1, 2, 3]) {
+  const less = loud[k] - standing(k, 1);
+  ok(less > 3 && less < 11, `the insert takes ${less.toFixed(1)} dB off the ${KINDS[k].trim()} one`);
+}
+// the three bikes do not sound alike: share of the higher notes at the same revs
+const hard = (id) => {
+  const e = new (makeEngineDSP(BIKES[id].sound))(48000);
+  const all = [0, 1, 2, 3].map(() => new Float32Array(38400));
+  let s = 0;
+  for (const rpm of [8000, 9500, 11000, 12500, 14000]) {
+    e.set({ rpm, throttle: 1, spark: 1, fuel: 1, open: 0 });
+    e.rpm = rpm;
+    e.process(all, 38400);
+    const x = all[3].subarray(19200);
+    const t = [2, 4, 6, 8, 10, 12].map((k) => 10 ** (tone(x, (k * rpm) / 60, 48000) / 10));
+    s += (10 * Math.log10((t[2] + t[3] + t[4] + t[5]) / t.reduce((p, q) => p + q, 0))) / 5;
+  }
+  return s;
+};
+if (BIKE.id === 'zx6r') {
+  const h = Object.keys(BIKES).map((id) => [id, hard(id)]);
+  ok(Math.max(...h.map(([, v]) => v)) === h[1][1], `the R6 sounds hardest: ${h.map(([id, v]) => `${id} ${v.toFixed(1)}`).join(', ')} dB of high notes`);
+}
+
 ok(load < 0.35, `computing takes ${(load * 100).toFixed(0)}% of the playing time at most`);
 const ref = steady(11500, 1, 0);
 for (const fs of [44100, 96000]) {

@@ -1,9 +1,9 @@
 // What each accessory does to the way a bike rides. Weight and power of the
-// exhausts follow makers' figures for the ZX-6R, on the other bikes too: slip-on 2.8 kg lighter, +1.9
-// PS at 9,000 rpm, +1.7 Nm at 7,500 rpm; short can 3.6 kg lighter, +3.2 hp; full
-// titanium system about 8 kg lighter, +7.7 hp. Forged wheels are 16-33% lighter
-// than cast ones, carbon ones another 1.4 kg lighter. The rest are careful
-// estimates, there is no published measurement.
+// exhausts follow makers' figures for each bike. ZX-6R: slip-on 2.8 kg lighter,
+// +1.9 PS at 9,000 rpm, +1.7 Nm at 7,500 rpm; short can 3.6 kg lighter, +3.2 hp;
+// full titanium system about 8 kg lighter, +7.7 hp. R6 and CBR600RR: see OWN.
+// Forged wheels are 16-33% lighter than cast ones, carbon ones another 1.4 kg
+// lighter. The rest are careful estimates, there is no published measurement.
 // No page code in here, so it runs in node too (tools/check-tuning.mjs).
 import { along } from './bikes.js';
 import { RideSim, Track, RIDER, STOP, stockOf, torqueAt } from './ride-physics.js';
@@ -33,6 +33,7 @@ export const EFFECTS = {
   forged: { kg: -2.2, spin: -1.2, turn: 0.06 },
   chain: { kg: -0.9, spin: -0.3 },
   shorty: { kg: -3.6, torque: [[4500, 0], [7000, 0.8], [9000, 1.4], [11000, 1.7], [13500, 1.7], [16000, 1.2]] },
+  insert: { kg: 0.1, torque: [[5000, 0], [8000, -0.2], [11000, -0.5], [13500, -0.7], [16000, -0.8]] },
   fullsys: { kg: -8, torque: [[3500, 0], [6000, 2.4], [8000, 3], [10000, 3.6], [12000, 4.1], [13500, 4.1], [16000, 3]] },
   carbonwheel: { kg: -3.6, spin: -2.1, turn: 0.09 },
   slicks: { kg: -0.6, grip: 0.06 },
@@ -66,6 +67,25 @@ export const EFFECTS = {
   warmers: { warm: 22 },
 };
 
+// What is different on the other bikes. R6: slip-ons 1.0 to 1.6 kg lighter and
+// little more power, the stock engine is let down by its catalyst; a full titanium
+// system 6.1 kg lighter, +6.9 Nm at 9,050 rpm, +7.8 kW at 12,700. CBR600RR:
+// slip-on 1.6 kg lighter, +1.0 Nm at 7,500 rpm, +1.0 kW at 7,600; full system 4.7
+// kg lighter, +2.7 Nm at 6,000, +5.2 kW at 14,000. The short ones are estimates.
+const OWN = {
+  r6: {
+    exhaust: { kg: -1.2, torque: [[4500, 0], [9000, 0.4], [11000, 0.5], [13700, 0.4], [16300, 0.3]] },
+    shorty: { kg: -1.7, torque: [[4500, 0], [7000, 0.3], [9000, 0.7], [11000, 1.1], [13700, 1.2], [16300, 0.8]] },
+    fullsys: { kg: -6.1, torque: [[3500, 0], [6000, 3], [7500, 5.4], [9050, 6.9], [11000, 6.3], [12700, 5.9], [14500, 2.7], [16300, 1.6]] },
+  },
+  cbr600rr: {
+    exhaust: { kg: -1.6, torque: [[4500, 0], [6000, 0.7], [7500, 1], [9500, 0.7], [12000, 0.5], [15300, 0.4]] },
+    shorty: { kg: -3.4, torque: [[4500, 0], [7000, 0.6], [9500, 1.1], [12000, 1.6], [14000, 1.6], [15300, 1.2]] },
+    fullsys: { kg: -4.7, torque: [[3500, 0], [6000, 2.7], [8000, 2.4], [10500, 2.9], [12500, 3.4], [14000, 3.6], [15300, 2.8]] },
+  },
+};
+export const effectOf = (id, bike = 'zx6r') => OWN[bike]?.[id] || EFFECTS[id];
+
 // the same accessories always give the same name, in any order; those without
 // an effect do not count
 export const setupKey = (ids) => [...ids].filter((id) => EFFECTS[id] && Object.keys(EFFECTS[id]).length).sort().join('+');
@@ -76,7 +96,7 @@ export function tune(ids, bike = 'zx6r') {
   const { cda } = s;
   const more = [];
   for (const id of ids) {
-    const e = EFFECTS[id];
+    const e = effectOf(id, bike);
     if (!e) continue;
     s.mass += e.kg || 0;
     s.spin += e.spin || 0;
@@ -177,12 +197,15 @@ export function pilotLap(spec, track, standing = false, real = false) {
 }
 
 // the effect of one accessory in words, for the page
-export function effectText(id) {
-  const e = EFFECTS[id];
+export function effectText(id, bike) {
+  const e = effectOf(id, bike);
   const pc = (v) => `${+(Math.abs(v) * 100).toFixed(1)}%`;
   const out = [];
   if (e.kg) out.push(`${e.kg < 0 ? 'เบาลง' : 'หนักขึ้น'} ${Math.abs(e.kg)} กก.`);
-  if (e.torque) out.push(`แรงบิดเพิ่มสูงสุด ${Math.max(...e.torque.map((q) => q[1]))} Nm`);
+  if (e.torque) {
+    const [up, down] = [Math.max(...e.torque.map((q) => q[1])), Math.min(...e.torque.map((q) => q[1]))];
+    out.push(up > 0 ? `แรงบิดเพิ่มสูงสุด ${up} Nm` : `แรงบิดรอบสูงลดลง ${-down} Nm`);
+  }
   if (e.cda) out.push(`${e.cda < 0 ? 'แรงต้านลมลดลง' : 'แรงต้านลมเพิ่มขึ้น'} ${pc(e.cda)}`);
   if (e.down) out.push(`กดหน้ารถราว ${Math.round((0.6 * e.down * (250 / 3.6) ** 2) / 9.81)} กก. ที่ 250 กม./ชม.`);
   if (e.turn) out.push(e.turn > 0 ? `พลิกรถไวขึ้น ${pc(e.turn)}` : `แฮนด์หนืดขึ้น ${pc(e.turn)}`);

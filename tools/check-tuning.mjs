@@ -19,11 +19,20 @@ const line = (name, r) => {
 console.log(`     stock: ${stock.kg} kg, ${stock.ps.toFixed(1)} PS, 0-100 ${stock.t100.toFixed(2)} s, 0-200 ${stock.t200.toFixed(2)} s, ${stock.top.toFixed(0)} km/h, lap ${stock.lap.toFixed(2)} s`);
 ok(JSON.stringify(tune([])) === JSON.stringify(STOCK) && setupKey([]) === '', 'no accessories: the stock bike');
 ok(stock.lap < pilotLap(STOCK, track).t, 'the limit lap is quicker than the autopilot');
-ok(ITEMS.every((q) => EFFECTS[q.id] && effectText(q.id).length > 5) && Object.keys(EFFECTS).length === ITEMS.length, 'every accessory has an effect and says so');
+ok(ITEMS.every((q) => EFFECTS[q.id] && ['zx6r', 'r6', 'cbr600rr'].every((bike) => effectText(q.id, bike).length > 5)) && Object.keys(EFFECTS).length === ITEMS.length, 'every accessory has an effect and says so');
 
 const one = {};
 for (const { id } of ITEMS) line(id, (one[id] = bench(tune([id]), track)));
 ok(ITEMS.every(({ id }) => Math.abs(one[id].kg - stock.kg - (EFFECTS[id].kg || 0)) < 1e-9), 'weights');
+// the exhausts against the makers' figures: [bike, exhaust, kg, [rpm, Nm or kW]...]
+for (const [bike, id, kg, ...at] of [
+  ['zx6r', 'exhaust', -2.8, [7500, 1.7, 'Nm'], [9000, 1.4, 'kW']], ['r6', 'exhaust', -1.2], ['r6', 'fullsys', -6.1, [9050, 6.9, 'Nm'], [12700, 7.8, 'kW']],
+  ['cbr600rr', 'exhaust', -1.6, [7500, 1, 'Nm'], [7600, 0.8, 'kW']], ['cbr600rr', 'fullsys', -4.7, [6000, 2.7, 'Nm'], [14000, 5.2, 'kW']],
+]) {
+  const [s, was] = [tune([id], bike), tune([], bike)];
+  const got = at.map(([rpm, want, unit]) => [unit === 'Nm' ? s.torque(rpm) : (s.torque(rpm) * rpm) / 9549, want, unit, rpm]);
+  ok(Math.abs(s.mass - was.mass - kg) < 1e-9 && got.every(([v, want]) => Math.abs(v - want) < 0.15), `${bike} ${id}: ${kg} kg${got.map(([v, , unit, rpm]) => `, +${v.toFixed(1)} ${unit} at ${rpm}`).join('')}`);
+}
 // lighter or stronger must never be slower, and the other way round
 for (const id of ['exhaust', 'tail', 'seat', 'carbon', 'forged', 'chain']) ok(one[id].lap < stock.lap && one[id].t200 < stock.t200, `${id}: quicker`);
 ok(one.sliders.lap > stock.lap && one.sliders.t200 > stock.t200, 'sliders: weight costs a little time');

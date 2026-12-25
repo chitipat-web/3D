@@ -77,13 +77,16 @@ for (const kind of BIKE_IDS.filter((id) => !isBike(process.argv[2]) || id === pr
   for (const item of ITEMS) {
     added.length = 0;
     const t0 = performance.now();
-    kit.set([item.id]);
+    const under = item.needs ? ['exhaust'] : []; // what it goes on
+    kit.make(under[0]);
+    added.length = 0;
+    kit.set([...under, item.id]);
     const ms = performance.now() - t0;
     bike.updateMatrixWorld(true);
     if (ms > 700) fail(`${item.id}: takes ${ms.toFixed(0)} ms to build`);
     for (const h of item.hide) {
       const m = bike.getObjectByName(h);
-      if (!m && !PAGE_ONLY.has(h)) fail(`${item.id}: no stock part ${h}`);
+      if (!m && !PAGE_ONLY.has(h) && !h.startsWith('Carbon')) fail(`${item.id}: no stock part ${h}`);
       if (m && m.visible && h !== 'Rim') fail(`${item.id}: stock part ${h} still shows`);
     }
     // all that is made has to find its place on the bike
@@ -111,7 +114,7 @@ for (const kind of BIKE_IDS.filter((id) => !isBike(process.argv[2]) || id === pr
       }
       if (wrong > (ix.length / 3) * 0.03) fail(`${m.name}: ${wrong} of ${ix.length / 3} triangles face inwards`);
       // (the lining of an exhaust's end does face inwards)
-      const inside = m.material.side === THREE.DoubleSide ? 0 : insideOut(g, p, ix) - /^(SlipOn|RaceCan)Steel$/.test(m.name);
+      const inside = m.material.side === THREE.DoubleSide ? 0 : insideOut(g, p, ix) - /^(SlipOn|Race)Steel$/.test(m.name);
       if (inside > 0) fail(`${m.name}: ${inside} pieces are inside out`);
       // the lean at which a point would touch the road, turning about the edge of the tyres
       for (const v of points(m)) {

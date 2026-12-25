@@ -2,7 +2,7 @@
 // strapped, clamped or rolled up to the bike. Generic shapes without any
 // maker's design or marks, on the model's own mounts (metres).
 import * as THREE from 'three';
-import { loft, sweep, merge, mergeGeometries, mirrorZ, flipGeometry, cyl, rod, tube, extrude, shape, circlePts, place, rbox, rrect, lerp, kf } from './geom.js';
+import { loft, sweep, merge, mergeGeometries, mirrorZ, flipGeometry, cyl, rod, tube, extrude, shape, circlePts, place, rbox, rrect, lerp, smooth, kf } from './geom.js';
 import { both, stand, lathe, weave, weaveRound, facing, shooter, heatTint, drape } from './accessory-parts.js';
 import { onBar, turned } from './controls.js';
 import { FA, RA, SD, PF, OFFSET, FORK_Z, S_UPPER_CLAMP, steerAt } from './layout.js';
@@ -31,17 +31,21 @@ const round = (pts, r, seg = 5) => { // polygon with rounded corners
 };
 
 // ------------------------------------------------------------- exhausts
-// Short megaphone for the track: it ends beside the footpeg.
-export function shortCan() {
-  const a = V(-0.372, 0.327, 0.172);
-  const d = V(-0.86, 0.47, 0.13).normalize();
+// Short megaphone for the track: it ends beside the footpeg. a: its front end,
+// d: its axis, run: the pipe in front of it, hang: the arm it hangs from.
+const SHORT = {
+  a: V(-0.372, 0.327, 0.172), d: V(-0.86, 0.47, 0.13).normalize(),
+  run: [V(-0.262, 0.236, 0.095), V(-0.298, 0.262, 0.126), V(-0.334, 0.296, 0.154)], hang: [V(-0.352, 0.525, 0.166), V(-0.4, 0.5, 0.176)], up: V(1, 0, 0),
+};
+export const shortEnd = ({ a, d } = SHORT) => [a.clone().addScaledVector(d, 0.262), d, 0.0396];
+export function shortCan({ a, d, run, hang, up } = SHORT) {
   const at = (s) => a.clone().addScaledVector(d, s);
   const turn = (prof, seg = 56) => stand(lathe(prof, seg), a, d);
   const body = turn([[0.0275, -0.012], [0.03, 0], [0.034, 0.02], [0.0445, 0.075], [0.0485, 0.105], [0.0495, 0.13], [0.0495, 0.232]]);
   const cone = turn([[0.0495, 0.232], [0.0515, 0.2325], [0.0515, 0.246], [0.049, 0.262], [0.0445, 0.274], [0.0425, 0.2755], [0.0405, 0.273], [0.0395, 0.262], [0.0385, 0.236]]);
   const bands = merge([turn([[0.0495, 0.108], [0.0512, 0.1085], [0.0512, 0.1195], [0.0495, 0.12]]), turn([[0.0495, 0.222], [0.0512, 0.2225], [0.0512, 0.2315], [0.0495, 0.232]])]);
   const mesh = turn([[0.0385, 0.236], [0.03, 0.232], [0.0001, 0.231]]); // the net across the end
-  const pts = [V(-0.262, 0.236, 0.095), V(-0.298, 0.262, 0.126), V(-0.334, 0.296, 0.154), at(-0.02), at(0.0)];
+  const pts = [...run, at(-0.02), at(0.0)];
   const pipe = tube(pts, 0.0258, 64, 28);
   heatTint(pipe, (i) => 0.45 + 0.5 * pipe.attributes.uv.getX(i));
   const p = body.attributes.position;
@@ -56,14 +60,16 @@ export function shortCan() {
   }
   const strap = turn([[0.0497, 0.15], [0.0515, 0.1505], [0.0515, 0.1735], [0.0497, 0.174]]);
   const top = at(0.162).addScaledVector(V(0.45, 0.89, -0.1).normalize(), 0.052);
-  const arm = sweep([V(-0.352, 0.525, 0.166), V(-0.4, 0.5, 0.176), top], (t) => rrect(lerp(0.022, 0.018, t), 0.005, 0.002, 2), { steps: 12, up: V(1, 0, 0) });
-  const bolts = [stand(cyl(0.0052, 0.0056, 0.006, 6), V(-0.355, 0.524, 0.172), V(0, 0, 1)), stand(cyl(0.0048, 0.0052, 0.005, 6), top.clone().add(V(0, 0, 0.004)), V(0, 0.2, 1))];
+  const arm = sweep([...hang, top], (t) => rrect(lerp(0.022, 0.018, t), 0.005, 0.002, 2), { steps: 12, up });
+  const bolts = [stand(cyl(0.0052, 0.0056, 0.006, 6), hang[0].clone().add(V(-0.003, -0.001, 0.006)), V(0, 0, 1)), stand(cyl(0.0048, 0.0052, 0.005, 6), top.clone().add(V(0, 0, 0.004)), V(0, 0.2, 1))];
   return { body, cone: weave(cone), bands, mesh, pipe, steel: merge(steel), strap: merge([strap, arm]), bolts: merge(bolts) };
 }
 
 // Four titanium headers into two into one, in place of the stock ones and the
-// box under the engine.
-export function headers() {
+// box under the engine. To go on another bike: back: how much further back its
+// engine sits, lift: how much higher its belly pan, tuck: how much closer the
+// outlet runs to the middle.
+export function headers({ back = 0, lift = 0, tuck = 0 } = {}) {
   const pipes = [];
   const rings = [];
   const flanges = [];
@@ -93,7 +99,12 @@ export function headers() {
   heatTint(one, (i) => 0.84 + 0.14 * one.attributes.uv.getX(i));
   pipes.push(one);
   rings.push(new THREE.TorusGeometry(0.0277, 0.0013, 6, 44).rotateY(Math.PI / 2 - 0.15).translate(-0.056, 0.179, 0.005));
-  return { pipes: mergeGeometries(pipes), welds: merge(rings), steel: merge(flanges), bolts: merge(bolts) };
+  const all = { pipes: mergeGeometries(pipes), welds: merge(rings), steel: merge(flanges), bolts: merge(bolts) };
+  for (const g of Object.values(all)) {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) - back, p.getY(i) + lift * (1 - smooth(0.22, 0.42, p.getY(i))), p.getZ(i) - tuck * smooth(-0.06, -0.24, p.getX(i)));
+  }
+  return all;
 }
 
 // ------------------------------------------------------------- bodywork

@@ -4,11 +4,13 @@
 // gears, power, weight and wheelbase are the makers' figures. The curves between
 // them, the drag areas and the rev limits are fitted: the ZX-6R's to road tests
 // of that bike, the others' to what is known of theirs (see the README).
+import { SOUNDS } from './bike-sounds.js';
+
 const bike = (o) => ({ ...o, ratio: o.gears.map((g) => o.primary * o.final * g) }); // whole ratios
 
 export const BIKES = {
   zx6r: bike({
-    id: 'zx6r', name: 'ZX-6R', full: 'Kawasaki Ninja ZX-6R', over: 'NINJA', year: '2019', file: 'kawasaki-zx6r-2019', cc: 636, number: '636',
+    id: 'zx6r', name: 'ZX-6R', full: 'Kawasaki Ninja ZX-6R', over: 'NINJA', year: '2019', file: 'kawasaki-zx6r-2019', cc: 636, number: '636', aid: 'KTRC',
     liveries: ['krt', 'gray', 'green27', 'silver27', 'blue27', 'black27', 'gray26'],
     // 2019 ZX636G: primary 76/40, final 43/15
     primary: 76 / 40, final: 43 / 15, gears: [37 / 13, 33 / 15, 37 / 20, 32 / 20, 27 / 19, 26 / 20],
@@ -22,11 +24,10 @@ export const BIKES = {
     // The bike alone (196 kg) stands 50.6 % on the front wheel, as weighed by PS
     // magazine; the rider (85 kg) sits further back and higher.
     cg: { b: 0.642, h: 0.69, L: 1.4 },
-    // sound: bore, stroke, compression; exhaust and intake lengths in metres
-    sound: {},
+    sound: SOUNDS.zx6r,
   }),
   r6: bike({
-    id: 'r6', name: 'YZF-R6', full: 'Yamaha YZF-R6', over: 'YAMAHA', year: '2017', file: 'yamaha-yzf-r6-2017', cc: 599, number: '6',
+    id: 'r6', name: 'YZF-R6', full: 'Yamaha YZF-R6', over: 'YAMAHA', year: '2017', file: 'yamaha-yzf-r6-2017', cc: 599, number: '6', aid: 'TCS',
     liveries: ['r6blue', 'r6white', 'r6black'],
     // 85/41, 45/16
     primary: 85 / 41, final: 45 / 16, gears: [31 / 12, 32 / 16, 30 / 18, 26 / 18, 27 / 21, 23 / 20],
@@ -36,10 +37,10 @@ export const BIKES = {
     up: [5700, 9900], down: [3100, 4800], guard: 14000, launch: 11800,
     kg: 190, cda: 0.305,
     cg: { b: 0.632, h: 0.69, L: 1.375 },
-    sound: { stroke: 0.0425, squeeze: 13.1, horn: 0.092, link: 0.5, can: 0.075, tail: 0.075 },
+    sound: SOUNDS.r6,
   }),
   cbr600rr: bike({
-    id: 'cbr600rr', name: 'CBR600RR', full: 'Honda CBR600RR', over: 'HONDA', year: '2021', file: 'honda-cbr600rr-2021', cc: 599, number: '1',
+    id: 'cbr600rr', name: 'CBR600RR', full: 'Honda CBR600RR', over: 'HONDA', year: '2021', file: 'honda-cbr600rr-2021', cc: 599, number: '1', aid: 'HSTC',
     liveries: ['cbrred', 'cbrblack'],
     primary: 2.111, final: 2.625, gears: [2.615, 2, 1.666, 1.444, 1.304, 1.208],
     // 63 Nm at 11,500 rpm, 89 kW (121 PS) at 14,250
@@ -48,7 +49,7 @@ export const BIKES = {
     up: [5500, 9400], down: [3000, 4500], guard: 13200, launch: 11000,
     kg: 194, cda: 0.315,
     cg: { b: 0.63, h: 0.69, L: 1.37 },
-    sound: { stroke: 0.0425, squeeze: 12.2, horn: 0.1, link: 0.68, can: 0.12, tail: 0.11 },
+    sound: SOUNDS.cbr600rr,
   }),
 };
 export const BIKE_IDS = Object.keys(BIKES);

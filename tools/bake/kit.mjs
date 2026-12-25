@@ -22,6 +22,7 @@ const OWN = {
   yellow: { see: [[1, 0.1, 0.45], [0.7, 0.82, 0], 1.0] },
   glow: { see: [[0.35, 0.14, 1], [0, 0.42, 0], 2.7] },
   wings: { both: true }, levers: { both: true }, grips: { both: true },
+  insert: { only: ['Insert', 'InsertBolt', 'InsertBore', 'InsertDark'], dir: [-0.75, 0.45, 0.75] },
   pads: { only: ['TankPad', 'KneePadRight'] }, lines: { tip: 62 }, fork: { tip: 58 },
 };
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript' };
@@ -290,7 +291,7 @@ const out = await page.evaluate(async ([own, only, [W, H]]) => {
   for (const item of kit.items) {
     if (!want(item.id)) continue;
     const o = own[item.id] || {};
-    kit.set([item.id], { color: 'gold', wheel: 'stock' });
+    kit.set([...(item.needs ? ['exhaust'] : []), item.id], { color: 'gold', wheel: 'stock' });
     kit.lights();
     bike.updateMatrixWorld(true);
     let meshes = (kit.parts.get(item.id) || []).filter((m) => m.visible);

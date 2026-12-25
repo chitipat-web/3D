@@ -728,7 +728,7 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', throttleOff); // the key comes up elsewhere
 // What is heard depends on where the camera is: the exhaust from behind, the
 // intake from the front, the machine close up. Points are on the bike.
-const hears = () => PAGES[kind.id].hear.map((p) => new THREE.Vector3(...p));
+const hears = (pipe = null) => PAGES[kind.id].hear.map((p, i) => new THREE.Vector3(...((!i && pipe) || p)));
 let HEAR = hears();
 engine.setBike(kind);
 const earAt = new THREE.Vector3();
@@ -825,7 +825,10 @@ function showKit() {
   $$('[data-kit]').forEach((b) => b.setAttribute('aria-pressed', String(kit.on.has(b.dataset.kit))));
   $$('[data-anod]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.anod === kit.color)));
   $$('[data-wheel]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.wheel === kit.wheel)));
-  engine.open = kit.on.has('shorty') ? 1.3 : kit.on.has('fullsys') ? 1.15 : kit.on.has('exhaust') ? 1 : 0;
+  const pipe = kit.items.find((q) => q.pipe && kit.on.has(q.id));
+  engine.open = pipe?.pipe || 0;
+  HEAR = hears(pipe?.hear);
+  engine.quiet = kit.on.has('insert');
   for (const b of $$('[data-group]')) {
     const n = kit.items.filter((q) => q.group === b.dataset.group && kit.on.has(q.id)).length;
     b.querySelector('small').textContent = n || '';
@@ -946,15 +949,15 @@ function showItems() {
     number.before(b);
   }
   for (const item of kit.items) {
-    const b = pieceCard(item.id, item.id, item.group, item.name, effectText(item.id));
+    const b = pieceCard(item.id, item.id, item.group, item.name, effectText(item.id, kind.id));
     b.dataset.kit = item.id;
     b.title = item.note;
     b.setAttribute('aria-pressed', 'false');
     b.addEventListener('click', async () => {
       const on = !kit.on.has(item.id);
       if (on) lookAt(item.see);
-      if (!(await dress(b, on ? [...kit.on, item.id] : [...kit.on].filter((q) => q !== item.id)))) return;
-      note.textContent = on ? `${item.name}: ${item.note} · ${effectText(item.id)}` : `ถอด${item.name}แล้ว`;
+      if (!(await dress(b, on ? [...kit.on, ...(kit.ready(item) ? [] : ['exhaust']), item.id] : [...kit.on].filter((q) => q !== item.id)))) return;
+      note.textContent = on ? `${item.name}: ${item.note} · ${effectText(item.id, kind.id)}` : `ถอด${item.name}แล้ว`;
     });
     number.before(b);
   }
@@ -1145,7 +1148,14 @@ function showNames(of = kind) {
   }
   $('.home-main .logo sup').textContent = of.year;
   $$('[data-bike]').forEach((b) => b.type === 'button' && b.setAttribute('aria-pressed', String(b.dataset.bike === of.id)));
-  $('#spec dl').replaceChildren(...spec.flatMap((row) => row.map((words, i) => Object.assign(document.createElement(i ? 'dd' : 'dt'), { textContent: words }))));
+  const say = (tag, words) => Object.assign(document.createElement(tag), { textContent: words });
+  $('#spec-rows').replaceChildren(...spec.flatMap(([section, rows]) => {
+    const dl = document.createElement('dl');
+    dl.append(...rows.flatMap(([what, much]) => [say('dt', what), say('dd', much)]));
+    return [say('h3', section), dl];
+  }));
+  $('#ride-aids').textContent = `${of.aid}/ABS`;
+  $('#ride-tc').textContent = of.aid;
   $('#spec .note').textContent = `โมเดลแฟนเมด สร้างด้วยโค้ดทั้งหมด ไม่ได้เกี่ยวข้องกับ ${maker}`;
   stageEl.setAttribute('aria-label', `โมเดล 3 มิติ ${of.full} ${of.year} หมุนและซูมได้`);
   showAR();
@@ -1851,6 +1861,8 @@ new ResizeObserver(() => {
   if (ride && ride.active) pace.load(steps()); // turned on its side: other steps
   resize();
 }).observe(stageEl);
+// the figures end above the dock, however tall its page is
+new ResizeObserver(([e]) => document.documentElement.style.setProperty('--dock', `${Math.ceil(e.borderBoxSize[0].blockSize)}px`)).observe($('.dock'));
 resize();
 controls.addEventListener('start', () => (currentView = null));
 

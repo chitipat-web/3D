@@ -51,7 +51,8 @@ export class EngineSound {
     this.drive = null;
     this.muted = false;
     this.levels = { volume: 1, engine: 1, wind: 1, others: 1 }; // as set by the player, 0–1
-    this.open = 0; // aftermarket exhaust: how loud, 1 for a slip-on
+    this.open = 0; // which exhaust: 0 as built, 1 slip-on, 2 short and open, 3 complete system
+    this.quiet = false; // with the insert that quietens it
     this.bike = BIKES.zx6r;
     this.revs = new RevModel(this.bike);
     this.mode = ''; // 'worklet' or 'page' once it plays
@@ -315,6 +316,7 @@ export class EngineSound {
       q.speed = this.drive ? this.drive.speed : 0;
     }
     q.open = +this.open;
+    q.quiet = +this.quiet;
     this.rpm = q.rpm;
     if (!this.master) return this.rpm;
     const t = this.now;
@@ -354,6 +356,7 @@ export class SoundTake extends EngineSound {
     super();
     this.ctx = new OfflineAudioContext(2, Math.ceil(seconds * 48000), 48000);
     this.open = like.open;
+    this.quiet = like.quiet;
     this.bike = like.bike;
     this.loops = like.loops;
     Object.assign(this.levels, like.levels, { volume: 1 });

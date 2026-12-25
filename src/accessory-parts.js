@@ -126,9 +126,15 @@ export function shooter(meshes, [lo, hi]) {
 
 // ------------------------------------------------------------------ exhaust
 // Slip-on: an eight-sided titanium can on the stock can's line, with a carbon
-// end cap and strap, and a heat-coloured link pipe.
-const CAN = { A: V(-0.562, 0.406, 0), d: V(-0.88, 0.475, 0).normalize(), u: V(0.475, 0.88, 0).normalize(), z: 0.196 };
-const canAt = (s, a, z) => CAN.A.clone().addScaledVector(CAN.d, s).addScaledVector(CAN.u, a).setZ(CAN.z + z);
+// end cap and strap, and a heat-coloured link pipe. Where it goes: A its front
+// end, d its axis, u and w across it, less: metres shorter than the ZX-6R's,
+// flat: its thickness along w, run: the pipe in front of it, hang: from where
+// it hangs.
+const CAN = {
+  A: V(-0.562, 0.406, 0.196), d: V(-0.88, 0.475, 0).normalize(), u: V(0.475, 0.88, 0).normalize(), w: V(0, 0, 1), less: 0, flat: 1,
+  run: [V(-0.262, 0.236, 0.095), V(-0.315, 0.276, 0.138), V(-0.375, 0.318, 0.176), V(-0.44, 0.351, 0.193)],
+  hang: [V(-0.61, 0.556, 0.176), V(-0.634, 0.532, 0.177)], up: V(1, 0, 0),
+};
 export const HEAT = [[0, '#66708c'], [0.34, '#5a6d99'], [0.45, '#6f659a'], [0.54, '#93707f'], [0.63, '#b08f66'], [0.74, '#aca08c'], [0.84, '#a49c93'], [0.885, '#a78f62'], [0.915, '#86699a'], [0.95, '#5470a4'], [1, '#6f7a90']];
 
 export function heatTint(g, t) {
@@ -147,7 +153,31 @@ export function heatTint(g, t) {
   return g;
 }
 
-export function exhaust(shield) {
+// The insert that quietens an open can: a plate across the outlet with a narrow
+// perforated tube through it, held by one bolt. at: middle of the outlet's rim,
+// d: the way out, r: radius of the outlet.
+export function insert(at, d, r) {
+  const n = r * 0.56;
+  const plate = stand(lathe([[r - 0.0006, -0.016], [r - 0.0006, -0.006], [r - 0.0012, -0.004], [r - 0.004, -0.0035], [n + 0.003, 0], [n + 0.0026, 0.004], [n + 0.0012, 0.0062], [n, 0.004], [n - 0.0004, 0]], 44), at, d);
+  const side = V(0, 0, 1).addScaledVector(d, -d.z).normalize();
+  const bolt = stand(cyl(0.0036, 0.0038, 0.004, 6), at.clone().addScaledVector(d, -0.001).addScaledVector(side, (n + r) / 2), d);
+  const bore = flipGeometry(stand(new THREE.CylinderGeometry(n - 0.0006, n - 0.0006, 0.05, 32, 1, true).translate(0, -0.024, 0), at, d));
+  // the tube behind the plate, with its rows of holes
+  const tube = stand(lathe([[n - 0.0006, -0.052], [n + 0.001, -0.052], [n + 0.001, -0.0005]], 32), at, d);
+  const dark = [stand(cyl(n - 0.0008, n - 0.0008, 0.001, 32), at.clone().addScaledVector(d, -0.046), d)];
+  const up = d.clone().cross(side);
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 12; j++) {
+    const a = ((j + (i % 2) / 2) / 12) * Math.PI * 2;
+    const q = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
+    dark.push(stand(new THREE.CircleGeometry(0.0017, 8).rotateX(-Math.PI / 2), at.clone().addScaledVector(d, -0.012 - i * 0.008).addScaledVector(q, n + 0.0012), q));
+  }
+  return { plate: merge([plate, tube]), bolt, bore, dark: merge(dark) };
+}
+export const canEnd = ({ A, d, u, less } = CAN) => [A.clone().addScaledVector(u, -0.006).addScaledVector(d, 0.374 - less), d, 0.0254];
+
+export function exhaust(shield, where = CAN) {
+  const { A, d, u, w, less, flat, up, hang } = where;
+  const canAt = (s, a, z) => A.clone().addScaledVector(d, s - less * clamp((s - 0.016) / 0.264, 0, 1)).addScaledVector(u, a).addScaledVector(w, z * flat);
   const oct = rounded([[0.066, 0.015, 0.007], [0.038, 0.049, 0.013], [-0.038, 0.049, 0.013], [-0.066, 0.015, 0.007], [-0.066, -0.015, 0.007], [-0.038, -0.049, 0.013], [0.038, -0.049, 0.013], [0.066, -0.015, 0.007]], 4);
   const slant = (s) => -0.2 * smoothstep(s, 0.27, 0.34); // the end is cut a little obliquely
   // ring at s: from a circle of radius r (mix 0) to the can's section (mix 1)
@@ -183,7 +213,7 @@ export function exhaust(shield) {
   const rivets = [];
   for (const s of [0.026, 0.283]) for (const [a, z] of [[0.052, 0.034], [0.018, 0.05], [-0.018, 0.05], [-0.052, 0.034], [0.067, 0], [-0.067, 0], [0.052, -0.034], [-0.052, -0.034], [0.018, -0.05], [-0.018, -0.05]]) {
     const k = grow(s) * 1.016;
-    const n = CAN.u.clone().multiplyScalar(Math.abs(z) > 0.045 ? 0 : a / 0.066).add(V(0, 0, z / 0.05));
+    const n = u.clone().multiplyScalar(Math.abs(z) > 0.045 ? 0 : a / 0.066).addScaledVector(w, z / 0.05);
     rivets.push(stand(lathe([[0, 0.0015], [0.0018, 0.0012], [0.0028, 0.0002], [0.0029, -0.002]], 12), canAt(s, a * k, z * k), n));
   }
   // carbon end cap, turned in over a thick lip
@@ -191,27 +221,31 @@ export function exhaust(shield) {
   const inner = skin([ring(0.368, 0.712), ring(0.36, 0.69), ring(0.34, 0.68)], false);
   const floor = loft([ring(0.341, 0.69), ring(0.341, 0.02)], { closed: true, su: 1, sv: 1 });
   // the outlet: a rolled steel pipe with a perforated core
-  const tip = (r0, h0, r1, h1) => stand(new THREE.CylinderGeometry(r1, r0, h1 - h0, 40, 1, true).translate(0, (h0 + h1) / 2, 0), canAt(0, -0.006, 0), CAN.d);
-  const lip = stand(new THREE.TorusGeometry(0.0276, 0.0022, 10, 44).rotateX(Math.PI / 2).translate(0, 0.374, 0), canAt(0, -0.006, 0), CAN.d);
+  const tip = (r0, h0, r1, h1) => stand(new THREE.CylinderGeometry(r1, r0, h1 - h0, 40, 1, true).translate(0, (h0 + h1) / 2 - less, 0), canAt(0, -0.006, 0), d);
+  const lip = stand(new THREE.TorusGeometry(0.0276, 0.0022, 10, 44).rotateX(Math.PI / 2).translate(0, 0.374 - less, 0), canAt(0, -0.006, 0), d);
   const steel = [tip(0.0276, 0.338, 0.0276, 0.374), lip];
   const bore = flipGeometry(tip(0.0254, 0.3, 0.0254, 0.374));
   const holes = [];
   for (let i = 0; i < 3; i++) for (let j = 0; j < 16; j++) {
     const a = ((j + (i % 2) / 2) / 16) * Math.PI * 2;
-    const n = CAN.u.clone().multiplyScalar(Math.cos(a)).add(V(0, 0, Math.sin(a)));
+    const n = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(w, Math.sin(a));
     holes.push(stand(new THREE.CircleGeometry(0.0021, 8).rotateX(-Math.PI / 2), canAt(0.366 - i * 0.009, -0.006, 0).addScaledVector(n, 0.0252), n.negate()));
   }
-  const dark = [facing(floor, canAt(1, 0, 0), false), stand(cyl(0.026, 0.026, 0.001, 32), canAt(0.318, -0.006, 0), CAN.d)];
+  const dark = [facing(floor, canAt(1, 0, 0), false), stand(cyl(0.026, 0.026, 0.001, 32), canAt(0.318, -0.006, 0), d)];
 
   // hanger: a carbon strap round the can and a plate up to the stock bush
   const strap = band(0.098, 0.122, 1.03);
   const top = canAt(0.11, 0.0665, -0.012);
-  const plate = flipGeometry(sweep([V(-0.61, 0.556, 0.176), V(-0.634, 0.532, 0.177), top.clone().add(V(0.002, 0.012, 0)), top.clone().addScaledVector(CAN.u, -0.002)], (t) => rrect(lerp(0.024, 0.02, t), 0.005, 0.002, 2), { steps: 14, up: V(1, 0, 0) }));
-  const bolts = [stand(cyl(0.0052, 0.0056, 0.005, 6), top.clone().add(V(0.004, 0.008, 0.004)), V(0.3, 0.2, 1))];
+  const plate = [];
+  const bolts = [];
+  if (hang) {
+    plate.push(facing(sweep([...hang, top.clone().add(V(0.002, 0.012, 0)), top.clone().addScaledVector(u, -0.002)], (t) => rrect(lerp(0.024, 0.02, t), 0.005, 0.002, 2), { steps: 14, up }), hang[1].clone().lerp(top, 0.4)));
+    bolts.push(stand(cyl(0.0052, 0.0056, 0.005, 6), top.clone().add(V(0.004, 0.008, 0.004)), V(0.3, 0.2, 1)));
+  }
 
   // link pipe from behind the heat shield, over it and into the can
   const j = canAt(-0.036, 0, 0);
-  const run = [V(-0.262, 0.236, 0.095), V(-0.315, 0.276, 0.138), V(-0.375, 0.318, 0.176), V(-0.44, 0.351, 0.193), j.clone().addScaledVector(CAN.d, -0.03), j];
+  const run = [...where.run, j.clone().addScaledVector(d, -0.03), j];
   const pipe = tube(run, 0.0262, 90, 28);
   heatTint(pipe, (i) => pipe.attributes.uv.getX(i));
   // rubber seal where it comes out through the heat shield
@@ -240,7 +274,7 @@ export function exhaust(shield) {
     const loop = lines.map((_, k) => lines[(k0 + k) % lines.length][1]);
     if (loop.length > 5) seal.push(tube(loop, 0.0024, 80, 8), ...[loop[0], loop[loop.length - 1]].map((q) => new THREE.SphereGeometry(0.0024, 10, 8).translate(...q.toArray())));
   }
-  const collar = stand(lathe([[0.0262, -0.004], [0.0292, -0.003], [0.0298, 0.0], [0.0298, 0.018], [0.029, 0.02], [0.0262, 0.0205]], 40), canAt(-0.048, 0, 0), CAN.d);
+  const collar = stand(lathe([[0.0262, -0.004], [0.0292, -0.003], [0.0298, 0.0], [0.0298, 0.018], [0.029, 0.02], [0.0262, 0.0205]], 40), canAt(-0.048, 0, 0), d);
   // two springs hold the can on the pipe
   const springs = [];
   for (const [a, z] of [[0.03, 0.018], [-0.03, 0.02]]) {
@@ -268,7 +302,7 @@ export function exhaust(shield) {
     label.computeVertexNormals();
   }
   return {
-    can: skin(body), bands: merge([band(0.018, 0.034), band(0.274, 0.292)]), cap: weave(merge([cap, strap])), steel: merge([...steel, inner, collar, plate]),
+    can: skin(body), bands: merge([band(0.018, 0.034), band(0.274, 0.292)]), cap: weave(merge([cap, strap])), steel: merge([...steel, inner, collar, ...plate]),
     welds: merge([weld(-0.03, 1, 0, 0.0282), weld(0.01, 0.885, 1)]), bolts: merge([...rivets, ...bolts, ...springs]), dark: merge([...dark, ...holes]), bore, pipe, label, seal: seal.length ? merge(seal) : null,
   };
 }

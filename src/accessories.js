@@ -270,16 +270,28 @@ export const GROUPS = {
 // Each item: name and note for the page, the stock meshes it replaces, and
 // make(M, A, find) -> [parent, name, geometry, material] rows. `see` is the
 // close-up the page shows when the item goes on: camera side, target, distance.
-// Of the items with the same `one` only one can be on. `park` items stay in the
+// Of the items with the same `one` only one can be on. `pipe`: which exhaust
+// the sound model plays, see engine-dsp.js. `park` items stay in the
 // garage: they come off for a ride. `wear` gives stock
 // meshes another finish: (M, A) => { mesh name: material, or mesh => material }.
+const canRows = (name, g, M, A, label = A.etched) => [
+  ['Can', g.can, A.titanium], ['Bands', g.bands, A.bandSteel], ['Carbon', g.cap, A.carbon], ['Steel', g.steel, A.bandSteel], ['Welds', g.welds, A.weld], ['Bolts', g.bolts, M.bolt], ['Dark', g.dark, M.ventDark],
+  ['Bore', g.bore, M.exhaustHot2], ['Pipe', g.pipe, A.heated], ['Label', g.label, label], ['Seal', g.seal, M.rubber],
+].filter(([, shape]) => shape).map(([part, ...rest]) => ['Exhaust', name + part, ...rest]);
+const shortRows = (g, M, A) => [
+  ['ShortCan', g.body, A.heated], ['ShortCanCone', g.cone, A.carbon], ['ShortCanBands', g.bands, A.bandSteel], ['ShortCanNet', g.mesh, M.exhaustHot2], ['ShortCanPipe', g.pipe, A.heated], ['ShortCanSteel', g.steel, A.bandSteel],
+  ['ShortCanStrap', g.strap, A.satin], ['ShortCanBolts', g.bolts, M.bolt],
+].map((row) => ['Exhaust', ...row]);
+// the insert, in the outlet of whichever can is fitted
+const LONG = ['exhaust', 'fullsys'];
+const insertRows = (can, short, M, A) => [[LONG, 'Insert', P.insert(...P.canEnd(can))], [['shorty'], 'ShortInsert', P.insert(...F.shortEnd(short))]].flatMap(([fits, name, g]) => [
+  ['Exhaust', name, g.plate, A.bandSteel, { fits }], ['Exhaust', name + 'Bolt', g.bolt, M.bolt, { fits }], ['Exhaust', name + 'Bore', g.bore, M.exhaustHot2, { fits }], ['Exhaust', name + 'Dark', g.dark, M.ventDark, { fits }],
+]);
+const headerRows = (h, M, A) => [['RaceHeaders', h.pipes, A.heated], ['RaceHeaderWelds', h.welds, A.weld], ['RaceHeaderFlanges', h.steel, A.bandSteel], ['RaceHeaderBolts', h.bolts, M.bolt]].map((row) => ['Exhaust', ...row]);
 export const ITEMS = [
   {
-    id: 'exhaust', group: 'exhaust', one: 'can', name: 'ท่อไทเทเนียม', note: 'ท่อสลิปออนปลายคาร์บอน เสียงดุขึ้น', hide: AFTER, see: [[-0.35, 0.16, 1], [-0.56, 0.45, 0.17], 1.55],
-    make: (M, A, find) => {
-      const g = P.exhaust(find('HeatGuards'));
-      return [['Exhaust', 'SlipOnCan', g.can, A.titanium], ['Exhaust', 'SlipOnBands', g.bands, A.bandSteel], ['Exhaust', 'SlipOnCarbon', g.cap, A.carbon], ['Exhaust', 'SlipOnSteel', g.steel, A.bandSteel], ['Exhaust', 'SlipOnWelds', g.welds, A.weld], ['Exhaust', 'SlipOnBolts', g.bolts, M.bolt], ['Exhaust', 'SlipOnDark', g.dark, M.ventDark], ['Exhaust', 'SlipOnBore', g.bore, M.exhaustHot2], ['Exhaust', 'SlipOnPipe', g.pipe, A.heated], ['Exhaust', 'SlipOnLabel', g.label, A.etched], ['Exhaust', 'SlipOnSeal', g.seal, M.rubber]];
-    },
+    id: 'exhaust', group: 'exhaust', one: 'can', pipe: 1, name: 'ท่อไทเทเนียม', note: 'ท่อสลิปออนปลายคาร์บอน เสียงดุขึ้น', hide: AFTER, see: [[-0.35, 0.16, 1], [-0.56, 0.45, 0.17], 1.55],
+    make: (M, A, find) => canRows('SlipOn', P.exhaust(find('HeatGuards')), M, A),
   },
   {
     id: 'tail', group: 'body', name: 'ท้ายสั้น', note: 'ขายึดป้ายชิดไฟท้าย ไฟเลี้ยว LED เส้นบาง', hide: ARM, see: [[-1, 0.32, 0.62], [-0.8, 0.88, 0], 1.5],
@@ -412,20 +424,16 @@ export const ITEMS = [
     },
   },
   {
-    id: 'shorty', group: 'exhaust', one: 'can', name: 'ท่อสั้น GP', note: 'ปลายท่อสั้นทรงโทรโข่งแบบรถแข่ง เสียงดังที่สุด', hide: AFTER, see: [[-0.3, 0.12, 1], [-0.44, 0.36, 0.17], 1.35],
-    make: (M, A) => {
-      const g = F.shortCan();
-      return [['Exhaust', 'ShortCan', g.body, A.heated], ['Exhaust', 'ShortCanCone', g.cone, A.carbon], ['Exhaust', 'ShortCanBands', g.bands, A.bandSteel], ['Exhaust', 'ShortCanNet', g.mesh, M.exhaustHot2], ['Exhaust', 'ShortCanPipe', g.pipe, A.heated], ['Exhaust', 'ShortCanSteel', g.steel, A.bandSteel], ['Exhaust', 'ShortCanStrap', g.strap, A.satin], ['Exhaust', 'ShortCanBolts', g.bolts, M.bolt]];
-    },
+    id: 'shorty', group: 'exhaust', one: 'can', pipe: 2, name: 'ท่อสั้น GP', note: 'ปลายท่อสั้นทรงโทรโข่งแบบรถแข่ง เสียงดังที่สุด', hide: AFTER, hear: [-0.62, 0.46, 0.21], see: [[-0.3, 0.12, 1], [-0.44, 0.36, 0.17], 1.35],
+    make: (M, A) => shortRows(F.shortCan(), M, A),
   },
   {
-    id: 'fullsys', group: 'exhaust', one: 'can', name: 'ท่อไทเทเนียมทั้งเส้น', note: 'คอท่อไทเทเนียม 4-2-1 ไล่สีจากความร้อน ถอดหม้อพักใต้เครื่องออก', hide: [...AFTER, 'Headers', 'PreChamber', 'HeatGuards', 'ShieldBolts', 'HeatGuardBolts', 'CarbonHeatGuards'], see: [[0.45, -0.02, 1], [0.0, 0.36, 0.05], 2.1],
-    make: (M, A) => {
-      const g = P.exhaust(null);
-      const h = F.headers();
-      return [['Exhaust', 'RaceHeaders', h.pipes, A.heated], ['Exhaust', 'RaceHeaderWelds', h.welds, A.weld], ['Exhaust', 'RaceHeaderFlanges', h.steel, A.bandSteel], ['Exhaust', 'RaceHeaderBolts', h.bolts, M.bolt],
-        ['Exhaust', 'RaceCan', g.can, A.titanium], ['Exhaust', 'RaceCanBands', g.bands, A.bandSteel], ['Exhaust', 'RaceCanCarbon', g.cap, A.carbon], ['Exhaust', 'RaceCanSteel', g.steel, A.bandSteel], ['Exhaust', 'RaceCanWelds', g.welds, A.weld], ['Exhaust', 'RaceCanBolts', g.bolts, M.bolt], ['Exhaust', 'RaceCanDark', g.dark, M.ventDark], ['Exhaust', 'RaceCanBore', g.bore, M.exhaustHot2], ['Exhaust', 'RaceCanPipe', g.pipe, A.heated], ['Exhaust', 'RaceCanLabel', g.label, A.racing]];
-    },
+    id: 'fullsys', group: 'exhaust', one: 'can', pipe: 3, name: 'ท่อไทเทเนียมทั้งเส้น', note: 'คอท่อไทเทเนียม 4-2-1 ไล่สีจากความร้อน ถอดหม้อพักใต้เครื่องออก', hide: [...AFTER, 'Headers', 'PreChamber', 'HeatGuards', 'ShieldBolts', 'HeatGuardBolts', 'CarbonHeatGuards'], see: [[0.45, -0.02, 1], [0.0, 0.36, 0.05], 2.1],
+    make: (M, A) => [...headerRows(F.headers(), M, A), ...canRows('Race', P.exhaust(null), M, A, A.racing)],
+  },
+  {
+    id: 'insert', group: 'exhaust', needs: 'can', name: 'ไส้ลดเสียง', note: 'ไส้ลดเสียง (dB killer) ขันในปลายท่อ เสียงเบาลงราว 4–5 เดซิเบล แลกกับแรงม้ารอบสูงนิดหน่อย', hide: [], see: [[-1, 0.4, 0.42], [-0.86, 0.56, 0.2], 0.9],
+    make: (M, A) => insertRows(undefined, undefined, M, A),
   },
   {
     id: 'belly', group: 'body', name: 'อกล่างปิด', note: 'อกล่างคาร์บอนแบบสนาม รองน้ำมันใต้เครื่อง', hide: [], see: [[0.25, 0.02, 1], [0.04, 0.24, 0.05], 1.7],
@@ -512,7 +520,7 @@ export const ITEMS = [
     id: 'glow', group: 'light', name: 'ไฟใต้ท้อง', note: 'ไฟเส้น LED ใต้แฟริ่ง สีเดียวกับชุดแต่ง', hide: [], see: [[0.35, 0.12, 1], [0.02, 0.3, 0], 2.4],
     make: (M, A) => {
       const g = F.glow();
-      return [['Frame', 'GlowStrips', g.strips, A.glow], ['Frame', 'GlowPool', g.pool, A.pool, true]];
+      return [['Frame', 'GlowStrips', g.strips, A.glow], ['Frame', 'GlowPool', g.pool, A.pool, { park: true }]];
     },
   },
   {
@@ -585,12 +593,26 @@ const barmirrors = (kind, hide) => ({
   },
 });
 const numbers = (panel, where) => (M, A, find) => F.numberPlates([find(panel + 'Right'), find(panel + 'Left')], where).map((g, i) => ['Bodywork', i ? 'NumberLeft' : 'NumberRight', g, A.number]);
+// The exhausts of the R6 and the CBR600RR: the same kinds of can, on the lines
+// of those bikes. The Honda's comes out under the seat, but a short one ends
+// beside the footpeg as on the others.
+const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const line = (d, side) => {
+  const u = side || v3(0, 1, 0).addScaledVector(d, -d.y).normalize();
+  const w = d.clone().cross(u);
+  if (w.z < 0 || (side && w.y < 0)) w.negate();
+  return { d, u, w };
+};
+const R6_CAN = { A: v3(-0.392, 0.334, 0.151), ...line(v3(-0.906, 0.35, 0.24).normalize()), less: 0.085, flat: 1, run: [v3(-0.2, 0.2, 0.06), v3(-0.25, 0.225, 0.095), v3(-0.3, 0.272, 0.124)], hang: [v3(-0.362, 0.412, 0.166), v3(-0.4, 0.414, 0.172)], up: v3(0, 1, 0) };
+const R6_SHORT = { a: v3(-0.33, 0.302, 0.136), d: v3(-0.89, 0.4, 0.21).normalize(), run: [v3(-0.2, 0.2, 0.06), v3(-0.25, 0.228, 0.096), v3(-0.285, 0.263, 0.116)], hang: [v3(-0.362, 0.412, 0.166), v3(-0.4, 0.412, 0.172)], up: v3(0, 1, 0) };
+const CBR_CAN = { A: v3(-0.765, 0.8745, 0), ...line(v3(-0.979, 0.205, 0).normalize(), v3(0, 0, 1)), less: 0.14, flat: 0.86, run: [v3(-0.6, 0.765, 0.03), v3(-0.655, 0.815, 0.008)], hang: null };
+// from the box under the engine up behind the footpeg and along the rear frame
+const CBR_UP = [v3(-0.28, 0.251, 0.061), v3(-0.301, 0.292, 0.079), v3(-0.291, 0.35, 0.099), v3(-0.268, 0.42, 0.1), v3(-0.254, 0.5, 0.087), v3(-0.28, 0.57, 0.082), v3(-0.342, 0.617, 0.08), v3(-0.42, 0.664, 0.074), v3(-0.507, 0.708, 0.06), v3(-0.6, 0.765, 0.03), v3(-0.655, 0.815, 0.008)];
+const CBR_SHORT = { a: v3(-0.372, 0.336, 0.168), d: v3(-0.86, 0.45, 0.14).normalize(), run: [v3(-0.2, 0.212, 0.034), v3(-0.25, 0.229, 0.05), v3(-0.287, 0.264, 0.075), v3(-0.318, 0.301, 0.12)], hang: [v3(-0.335, 0.47, 0.166), v3(-0.38, 0.455, 0.174)], up: v3(1, 0, 0) };
+const STOCK_CAN = ['Silencer', 'SilencerCap', 'SilencerTip', 'SilencerBore'];
+const R6_AFTER = [...STOCK_CAN, 'HeatGuards', 'CarbonHeatGuards', 'HeatGuardBolts', 'LinkPipe'];
+const CBR_AFTER = [...STOCK_CAN, 'HeatGuards', 'PipeShield', 'LinkPipe'];
 const COMMON = {
-  exhaust: {
-    name: 'ปลอกท่อไทเทเนียม', note: 'ปลอกไทเทเนียม ฝาท้ายคาร์บอน ไส้โล่งขึ้น เสียงดุขึ้น', hide: ['SilencerCap'],
-    wear: (M, A) => ({ Silencer: A.titanium }),
-    make: (M, A, find) => [['Exhaust', 'SlipOnCarbon', P.weave(find('SilencerCap').geometry), A.carbon]],
-  },
   tail: { name: 'ถอดขาป้าย', note: 'ถอดขาป้ายทะเบียนกับไฟเลี้ยวหลังแบบรถสนาม', hide: PLATE, make: () => [] },
   sliders: {
     name: 'กันล้มแกนล้อ', note: 'ลูกกันล้มปลายแกนล้อหน้าและหลัง กับปุ่มยกสแตนด์',
@@ -613,6 +635,13 @@ for (const id of ['forged', 'slicks', 'letters', 'chain', 'radguard', 'smoketail
 const OTHERS = {
   r6: {
     ...COMMON,
+    exhaust: { hide: R6_AFTER, see: [[-0.35, 0.16, 1], [-0.5, 0.38, 0.17], 1.4], make: (M, A) => canRows('SlipOn', P.exhaust(null, R6_CAN), M, A) },
+    insert: { see: [[-1, 0.4, 0.5], [-0.62, 0.43, 0.2], 0.9], make: (M, A) => insertRows(R6_CAN, R6_SHORT, M, A) },
+    shorty: { hide: R6_AFTER, hear: [-0.58, 0.41, 0.2], see: [[-0.3, 0.12, 1], [-0.42, 0.35, 0.16], 1.3], make: (M, A) => shortRows(F.shortCan(R6_SHORT), M, A) },
+    fullsys: {
+      hide: [...R6_AFTER, 'Headers', 'PreChamber'],
+      make: (M, A) => [...headerRows(F.headers({ lift: 0.022 }), M, A), ...canRows('Race', P.exhaust(null, { ...R6_CAN, run: [v3(-0.262, 0.258, 0.095), v3(-0.31, 0.288, 0.122)] }), M, A, A.racing)],
+    },
     blockoffs: { hide: EARS_R6, note: 'ถอดกระจกพร้อมไฟเลี้ยวหน้าที่ฝังอยู่ ปิดรูด้วยแผ่นคาร์บอน ลู่ลมขึ้น', make: blockoffs('r6') },
     barmirrors: barmirrors('r6', EARS_R6),
     carbon: {
@@ -626,6 +655,10 @@ const OTHERS = {
   },
   cbr600rr: {
     ...COMMON,
+    exhaust: { note: 'ท่อสลิปออนใต้เบาะ ปลายคาร์บอน เสียงดุขึ้น', hide: STOCK_CAN, see: [[-0.9, 0.35, 0.75], [-0.85, 0.88, 0], 1.3], make: (M, A) => canRows('SlipOn', P.exhaust(null, CBR_CAN), M, A) },
+    insert: { see: [[-1, 0.3, 0.4], [-0.98, 0.92, 0], 0.9], make: (M, A) => insertRows(CBR_CAN, CBR_SHORT, M, A) },
+    shorty: { note: 'ย้ายท่อจากใต้เบาะลงข้างพักเท้าแบบรถแข่ง เสียงดังที่สุด', hide: CBR_AFTER, hear: [-0.62, 0.46, 0.21], see: [[-0.3, 0.12, 1], [-0.42, 0.36, 0.17], 1.35], make: (M, A) => shortRows(F.shortCan(CBR_SHORT), M, A) },
+    fullsys: { hide: [...CBR_AFTER, 'Headers', 'PreChamber'], make: (M, A) => [...headerRows(F.headers({ back: 0.018, lift: 0.015, tuck: 0.034 }), M, A), ...canRows('Race', P.exhaust(null, { ...CBR_CAN, run: CBR_UP }), M, A, A.racing)] },
     tail: { ...COMMON.tail, hide: [...PLATE, 'PlateHolderBolts', 'PlateHolderSockets'] },
     discs: {},
     carbon: {
@@ -752,7 +785,7 @@ export class Kit {
     const A = this.#materials();
     const find = (n) => this.bike.getObjectByName(n);
     const list = [];
-    for (const [to, name, geometry, material, park = item.park] of item.make(this.M, A, find)) {
+    for (const [to, name, geometry, material, { park = item.park, fits = null } = {}] of item.make(this.M, A, find)) {
       if (!geometry) continue;
       const m = new THREE.Mesh(geometry, material);
       m.name = name;
@@ -761,6 +794,7 @@ export class Kit {
       if (material === A.smoke) m.renderOrder = 2;
       if (BLURRED.has(name)) m.userData.spokes = true;
       if (park) m.userData.park = true;
+      m.userData.fits = fits;
       let parent = find(to);
       if (!parent && to.startsWith('damper')) {
         // two frames that swing with the steering
@@ -787,6 +821,11 @@ export class Kit {
     return list;
   }
 
+  // is there what this item goes on?
+  ready(item, on = this.on) {
+    return !item.needs || this.items.some((q) => q.one === item.needs && on.has(q.id));
+  }
+
   // fit exactly these items; { color, wheel, number } are optional
   set(ids, { color = this.color, wheel = this.wheel, number: no = this.number } = {}) {
     this.on = new Set();
@@ -797,6 +836,8 @@ export class Kit {
       for (const q of this.items) if (q !== item && clash(q, item)) this.on.delete(q.id);
       this.on.add(id);
     }
+    // an insert is nothing without a can to put it in
+    for (const item of this.items) if (!this.ready(item)) this.on.delete(item.id);
     if (ANOD[color]) this.color = color;
     if (WHEELS[wheel]) this.wheel = wheel;
     this.#number(no);
@@ -807,7 +848,7 @@ export class Kit {
       if (on) item.hide.forEach((n) => off.add(n));
     }
     for (const item of this.items) for (const m of this.parts.get(item.id) || []) {
-      m.userData.fit = this.on.has(item.id) && !off.has(m.name);
+      m.userData.fit = this.on.has(item.id) && !off.has(m.name) && (!m.userData.fits || m.userData.fits.some((id) => this.on.has(id)));
       m.visible = m.userData.fit && (this.parked || !m.userData.park);
     }
     this.#dress();
