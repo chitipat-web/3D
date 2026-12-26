@@ -171,14 +171,15 @@ export class Nooks {
     });
     this.camera = new THREE.OrthographicCamera(-this.radius, this.radius, this.radius, -this.radius, 0, 2 * this.radius);
     this.center = center.clone();
+    const tall = { value: this.tall }; // as a value, not in the text: the iPhone app has its shaders ready made
     const spot = `
       ivec2 at = ivec2( gl_VertexID % ${WIDE}, gl_VertexID / ${WIDE} );
-      gl_Position = vec4( ( vec2( at ) + 0.5 ) / vec2( ${WIDE}.0, ${this.tall}.0 ) * 2.0 - 1.0, 0.0, 1.0 );
+      gl_Position = vec4( ( vec2( at ) + 0.5 ) / vec2( ${WIDE}.0, tall ) * 2.0 - 1.0, 0.0, 1.0 );
       gl_PointSize = 1.0;`;
     this.flat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
     this.look = new THREE.ShaderMaterial({
-      uniforms: { map: { value: this.depth.depthTexture }, see: { value: new THREE.Matrix4() }, dir: { value: new THREE.Vector3() }, px: { value: 1 / size }, slack: { value: 0.0016 / (2 * this.radius) } },
-      vertexShader: `uniform sampler2D map; uniform mat4 see; uniform vec3 dir; uniform float px, slack; varying vec4 vHid;
+      uniforms: { map: { value: this.depth.depthTexture }, see: { value: new THREE.Matrix4() }, dir: { value: new THREE.Vector3() }, px: { value: 1 / size }, tall, slack: { value: 0.0016 / (2 * this.radius) } },
+      vertexShader: `uniform sampler2D map; uniform mat4 see; uniform vec3 dir; uniform float px, tall, slack; varying vec4 vHid;
         void main() {
           float up = dot( normal, dir );
           vHid = vec4( 0.0 );
@@ -194,8 +195,8 @@ export class Nooks {
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation, depthTest: false, depthWrite: false, transparent: true, toneMapped: false,
     });
     this.fit = new THREE.ShaderMaterial({
-      uniforms: { sum: { value: this.sum.texture }, dirs: { value: this.dirs } },
-      vertexShader: `uniform sampler2D sum; uniform vec3 dirs[ ${this.sides} ]; varying vec4 vFit;
+      uniforms: { sum: { value: this.sum.texture }, tall, dirs: { value: this.dirs } },
+      vertexShader: `uniform sampler2D sum; uniform float tall; uniform vec3 dirs[ ${this.sides} ]; varying vec4 vFit;
         void main() {
           vec4 h = texelFetch( sum, ivec2( gl_VertexID % ${WIDE}, gl_VertexID / ${WIDE} ), 0 );
           vec3 s = vec3( 1e-4 );

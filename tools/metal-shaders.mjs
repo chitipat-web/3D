@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { kindOf } from '../src/far.js';
 const run = promisify(execFile);
 const [from, to, check] = process.argv.slice(2);
 const room = mkdtempSync(join(tmpdir(), 'shaders-'));
@@ -105,9 +106,11 @@ async function translate(name, [corners, pixels]) {
   if (check) back[name] = essl;
 }
 
-const wanted = Object.entries(JSON.parse(readFileSync(from, 'utf8'))).filter(([name]) => !library[name] || (check && !back[name]));
+const given = Object.entries(JSON.parse(readFileSync(from, 'utf8')));
+const wanted = given.filter(([name]) => !library[name] || (check && !back[name]));
 const bad = [];
 for (let i = 0; i < wanted.length; i += 4) await Promise.all(wanted.slice(i, i + 4).map((w) => translate(...w).catch((e) => bad.push(e.message))));
+for (const [name, texts] of given) if (library[name]) library[name].like = kindOf(texts.join('\n//\n')); // for one that is not here
 const lines = Object.keys(library).sort().map((name) => `${JSON.stringify(name)}:${JSON.stringify(library[name])}`);
 writeFileSync(to, `{\n${lines.join(',\n')}\n}\n`);
 if (check) writeFileSync(check, JSON.stringify(back));

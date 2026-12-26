@@ -24,6 +24,15 @@ export function nameOf(text) {
   return (b >>> 0).toString(16).padStart(8, '0') + (a >>> 0).toString(16).padStart(8, '0');
 }
 
+// What two shaders may differ in and still look much the same: [the name of all
+// of its kind, which of these it has].
+const SMALL = /^#define (SHADER_TYPE \w+|USE_FOG|OPAQUE|DOUBLE_SIDED|FLIP_SIDED|USE_SHADOWMAP|SHADOWMAP_TYPE_\w+)[ \t]*\n/gm;
+export function kindOf(text) {
+  const has = new Set();
+  const rest = text.replace(SMALL, (_, what) => (has.add(what), ''));
+  return [nameOf(rest), [...has].sort()];
+}
+
 export const SAY = {
   end: 0, // of a picture: its number
   pass: 1, // target, colour in (0 as it was, 1 clear, 2 whatever), colour out (0 thrown away, 1 kept, 2 put together, 3 both), put together into, depth in, depth out (0, 1), r, g, b, a, depth
@@ -124,6 +133,9 @@ export class Far {
     this.shaders = shaders;
     this.link = link;
     this.lack = new Map(); // shaders nobody has translated: name -> their text
+    this.near = new Map(); // those that another one of their kind stands in for: name -> its name
+    this.kinds = new Map(); // kind -> the names of all that are known
+    for (const [name, { like }] of Object.entries(shaders)) if (like) this.kinds.set(like[0], [...(this.kinds.get(like[0]) ?? []), name]);
     this.odd = new Map(); // what could not be passed on -> how often
     this.keep = false; // the page wants to have the pictures itself: they come onto "sheet", and are not shown
     this.sheet = document.createElement('canvas');
@@ -285,9 +297,21 @@ export class Far {
   validateProgram() {}
 
   linkProgram(p) {
-    const name = nameOf(p.texts.join('\n//\n'));
-    const known = this.shaders[name];
-    if (!known) return void this.lack.set(name, p.texts);
+    let name = nameOf(p.texts.join('\n//\n'));
+    let known = this.shaders[name];
+    if (!known) {
+      this.lack.set(name, p.texts);
+      // better a part without its haze than none at all
+      const [kind, has] = kindOf(p.texts.join('\n//\n'));
+      const far = (other) => {
+        const theirs = this.shaders[other].like[1];
+        return has.filter((w) => !theirs.includes(w)).length + theirs.filter((w) => !has.includes(w)).length;
+      };
+      const best = (this.kinds.get(kind) ?? []).sort((a, b) => far(a) - far(b))[0];
+      if (!best) return;
+      this.near.set(name, best);
+      known = this.shaders[(name = best)];
+    }
     p.known = known;
     p.texts = null;
     for (const [n, first, next, column, type, many = 0] of known.values) {
@@ -714,7 +738,10 @@ export class Far {
     const from = this.#target(this.from);
     const to = this.#target(this.into);
     const pass = this.last.get(from);
-    if (!pass || !from.samples || !to.colour || x1 - x0 !== from.w || a1 - a0 !== from.w) return void this.#strange('a copy that is no putting together');
+    // The corner in use, or all of it: the card puts the whole store together
+    // either way, and nobody reads what lies outside the corner.
+    const corner = !x0 && !y0 && !a0 && !b0 && a1 === x1 && b1 === y1 && x1 <= from.w && y1 <= from.h && to.w === from.w && to.h === from.h;
+    if (!pass || !from.samples || !to.colour || !corner) return void this.#strange(`a copy that is no putting together: ${[!!pass, from.samples, !!to.colour, x0, y0, x1, y1, a0, b0, a1, b1, from.w, from.h, to.w, to.h]}`);
     if (mask & 0x100 && this.into.depth?.t) this.#strange('depth put together');
     this.tape.ints[pass.at + 2] |= 2;
     this.tape.ints[pass.at + 3] = to.id;
