@@ -3,8 +3,10 @@
 // app draws the same pictures from it with Metal, so that the two ways can be
 // compared on the same phone: same shapes, same shaders, same order.
 //
-// The file: a store of pieces, each beginning at a multiple of 16 bytes; the head
-// that points into it, as JSON; the length of the head; "ZXM1". The pictures themselves are one long tape of 32-bit words, see TAPE.
+// The file: the pictures themselves, one long tape of 32-bit words, see TAPE; a store
+// of pieces, each beginning at a multiple of 16 bytes; the head that points into
+// both, as JSON; the length of the head; "ZXM1". A phone ends a page that takes too
+// much memory: so all of it leaves the page as soon as it is known, in small pieces.
 
 // what is on the tape: a word that says what, then so many more
 export const TAPE = {
@@ -84,6 +86,7 @@ const TYPES = {
 const FORMATS = { 0x8058: 'rgba8', 0x8c43: 'srgb8', 0x881a: 'rgba16f', 0x8814: 'rgba32f', 0x8229: 'r8', 0x822b: 'rg8', 0x8051: 'rgb8', 0x8c3a: 'rg11b10f', 0x822d: 'r16f', 0x822f: 'rg16f', 0x822e: 'r32f', 0x8059: 'rgb10a2', 0x81a5: 'depth16', 0x81a6: 'depth24', 0x8cac: 'depth32f', 0x88f0: 'depth24s8', 0x8cad: 'depth32fs8', 0x1908: 'rgba8', 0x1907: 'rgb8' };
 const SIZE = { rgba8: 4, srgb8: 4, rgb8: 4, r8: 1, rg8: 2, rgb10a2: 4, rgba32f: 16 }; // bytes a pixel, as they are written down; the others: half floats, 8
 const words = (b) => new Uint32Array(b.buffer, b.byteOffset, b.byteLength >> 2);
+const SOME = 1 << 19; // numbers of a texture that are read at once
 
 // library: { [nameOf(shaders)]: { block: bytes, values: [[name, first word, words from one of a list to the next, from one column to the next], …] } }, or nothing: to find out which shaders there are
 export class Recorder {
@@ -98,6 +101,7 @@ export class Recorder {
     this.known = new Map(); // of all of those
     this.tape = new Uint32Array(1 << 20);
     this.at = 0;
+    this.gone = 0; // words that have left already
     this.floats = new Float32Array(this.tape.buffer);
     this.own = {}; // the gl functions as they were
     this.events = [];
@@ -162,8 +166,9 @@ export class Recorder {
     if (one.at < 0 && !one.drawn) one.at = this.#keep(one.b ? this.#corners(one) : this.#pixels(one))[0];
   }
 
-  // what is in a texture: rows from the bottom up, as WebGL has them
-  #read(t, info, level, layer, x, y, w, h) {
+  // What is in a texture: rows from the bottom up, as WebGL has them. All that is
+  // given back is written over by the next one, if it is to go into the same box.
+  #read(t, info, level, layer, x, y, w, h, box = null) {
     const { gl } = this;
     const own = this.own.bindFramebuffer ? this.own : { bindFramebuffer: gl.bindFramebuffer.bind(gl), bindBuffer: gl.bindBuffer.bind(gl) };
     const was = gl.getParameter(0x8caa);
@@ -180,13 +185,12 @@ export class Recorder {
     if (gl.checkFramebufferStatus(0x8ca8) !== 0x8cd5) this.#strange(`cannot read ${name ?? info.format}`);
     else {
       const n = w * h * 4;
-      if (name === 'rgba32f') gl.readPixels(x, y, w, h, 0x1908, 0x1406, (out = new Float32Array(n)));
-      else if (fine) gl.readPixels(x, y, w, h, 0x1908, 0x140b, (out = new Uint16Array(n)));
-      else gl.readPixels(x, y, w, h, 0x1908, 0x1401, (out = new Uint8Array(n)));
-      out = new Uint8Array(out.buffer);
+      const Kind = name === 'rgba32f' ? Float32Array : fine ? Uint16Array : Uint8Array;
+      gl.readPixels(x, y, w, h, 0x1908, name === 'rgba32f' ? 0x1406 : fine ? 0x140b : 0x1401, (out = box ? new Kind(box, 0, n) : new Kind(n)));
+      out = new Uint8Array(out.buffer, 0, out.byteLength);
       if (few > 1) {
         const all = out;
-        out = new Uint8Array(n / few);
+        out = box ? all.subarray(0, n / few) : new Uint8Array(n / few); // each comes before what is still to be read
         if (few === 4) for (let i = 0; i < out.length; i++) out[i] = all[i * 4];
         else for (let i = 0, k = 0; i < n; i += 4) {
           out[k++] = all[i];
@@ -220,15 +224,24 @@ export class Recorder {
     });
   }
 
-  // all that is in it: every size, unless the smaller ones are made from the first
-  #pixels(one) {
+  // all that is in it, some rows at a time: every size, unless the smaller ones are made from the first
+  *#rows(one) {
     const info = texts.get(one.t);
-    const parts = [];
+    this.box ??= new ArrayBuffer(SOME * 4);
     for (let level = 0; level < (one.made ? 1 : one.levels); level++) {
       const [w, h] = [Math.max(1, one.w >> level), Math.max(1, one.h >> level)];
       const d = one.kind === 0x806f ? Math.max(1, one.d >> level) : one.d;
-      for (let layer = 0; layer < d; layer++) parts.push(this.#read(one.t, info, level, layer, 0, 0, w, h) ?? new Uint8Array(w * h * (SIZE[one.format] ?? 8)));
+      const few = Math.max(1, Math.floor(SOME / 4 / w));
+      const box = w * 16 > this.box.byteLength ? null : this.box;
+      for (let layer = 0; layer < d; layer++) for (let y = 0; y < h; y += few) {
+        const n = Math.min(few, h - y);
+        yield this.#read(one.t, info, level, layer, 0, y, w, n, box) ?? new Uint8Array(w * n * (SIZE[one.format] ?? 8));
+      }
     }
+  }
+
+  #pixels(one) {
+    const parts = [...this.#copies(this.#rows(one))];
     const all = new Uint8Array(parts.reduce((s, p) => s + p.length, 0));
     let at = 0;
     for (const p of parts) {
@@ -236,6 +249,10 @@ export class Recorder {
       at += p.length;
     }
     return all;
+  }
+
+  *#copies(rows) {
+    for (const p of rows) yield p.slice();
   }
 
   #program(p) {
@@ -661,8 +678,16 @@ export class Recorder {
     }
     for (const e of ahead) this.#event(e);
     this.#put(TAPE.end);
-    head.frames.push(this.at);
+    head.frames.push(this.gone + this.at);
     this.events = [];
+  }
+
+  // What is on the tape by now, to be sent off before the next picture.
+  taken() {
+    const some = new Uint8Array(this.tape.buffer, 0, this.at * 4);
+    this.gone += this.at;
+    this.at = 0;
+    return some;
   }
 
   #event(e) {
@@ -689,29 +714,44 @@ export class Recorder {
     }
   }
 
-  // The whole file, piece by piece: a phone has no room for all of it at once.
-  // What never changed is only read now. how(share): how far it is
+  // The rest of the file, once all of the tape is gone: what never changed is only
+  // read now. Each piece has to be used before the next is asked for. how(share): how far it is
   // shot: { frame, pixels } one of the pictures as it was on the screen here
   async *file(more = {}, shot = null, how = () => {}) {
     const { head } = this;
+    if (this.at) throw new Error('some of the tape is still here');
+    this.tape = this.floats = null;
     const rest = [...head.buffers, ...head.textures].filter((one) => one.at < 0 && !one.drawn);
     const give = function* (list) {
       yield* list.splice(0);
     };
+    // the store begins behind the tape
+    const long = this.gone * 4;
+    const pad = -long & 15;
+    yield new Uint8Array(pad);
+    for (const one of [...head.buffers, ...head.textures]) if (one.at >= 0) one.at += long + pad;
+    for (const one of head.programs) one.start += long + pad;
+    this.length += long + pad;
     yield* give(this.store);
     for (const [i, one] of rest.entries()) {
-      one.at = this.#keep(one.b ? this.#corners(one) : this.#pixels(one))[0];
+      if (one.b) one.at = this.#keep(this.#corners(one))[0];
+      else {
+        one.at = this.length;
+        for (const p of this.#rows(one)) {
+          this.length += p.length;
+          yield p;
+        }
+        this.#keep(new Uint8Array(-this.length & 15));
+      }
       yield* give(this.store);
       how((i + 1) / rest.length);
     }
     if (this.eye) this.gl.deleteFramebuffer(this.eye);
-    this.eye = null;
-    const at = this.#keep(new Uint8Array(this.tape.buffer, 0, this.at * 4))[0];
-    yield* give(this.store);
+    this.eye = this.box = null;
     const at2 = shot ? this.#keep(shot.pixels)[0] : -1;
     yield* give(this.store);
     const plain = ({ t, b, used, ...one }) => one;
-    const text = new TextEncoder().encode(JSON.stringify({ ...head, ...more, buffers: head.buffers.map(plain), textures: head.textures.map(plain), tape: [at, this.at], shot: shot ? [shot.frame, at2] : null }));
+    const text = new TextEncoder().encode(JSON.stringify({ ...head, ...more, buffers: head.buffers.map(plain), textures: head.textures.map(plain), tape: [0, this.gone], shot: shot ? [shot.frame, at2] : null }));
     yield text;
     const end = new Uint8Array(8);
     new DataView(end.buffer).setUint32(0, text.length, true);

@@ -31,28 +31,36 @@ if (recording) {
 
 const breath = () => new Promise((r) => setTimeout(r));
 
-// The pieces of the file, in the size the app takes them.
-async function send(pieces, app) {
-  const PIECE = 3 << 19; // a multiple of 3, so that they join
-  const box = new Uint8Array(PIECE);
-  let n = 0;
-  const give = async (bytes) => {
+// The file, in pieces of the size the app takes them.
+class Post {
+  constructor(app) {
+    this.app = app;
+    this.box = new Uint8Array(3 << 18); // a multiple of 3, so that they join
+    this.n = 0;
+  }
+
+  async #give(bytes) {
     let text = '';
     for (let i = 0; i < bytes.length; i += 0x6000) text += btoa(String.fromCharCode(...bytes.subarray(i, i + 0x6000)));
-    if (!(await app.add(text))) throw new Error('no room for the file');
-  };
-  for await (const p of pieces) {
-    for (let at = 0; at < p.length;) {
-      const some = p.subarray(at, at + PIECE - n);
-      box.set(some, n);
-      n += some.length;
+    if (!(await this.app.add(text))) throw new Error('ที่ว่างในเครื่องไม่พอ');
+  }
+
+  async put(bytes) {
+    for (let at = 0; at < bytes.length;) {
+      const some = bytes.subarray(at, at + this.box.length - this.n);
+      this.box.set(some, this.n);
+      this.n += some.length;
       at += some.length;
-      if (n < PIECE) break;
-      await give(box);
-      n = 0;
+      if (this.n < this.box.length) break;
+      await this.#give(this.box);
+      this.n = 0;
     }
   }
-  if (n) await give(box.subarray(0, n));
+
+  async end() {
+    if (this.n) await this.#give(this.box.subarray(0, this.n));
+    this.n = 0;
+  }
 }
 
 // stage: { ride, renderer, picture, draw(), app, stop(): the page's own loop, shaders: address of the translated ones }
@@ -60,14 +68,29 @@ export async function record({ ride, renderer, picture, draw, app, stop, shaders
   const line = Object.assign(document.createElement('div'), { id: 'record-said' });
   line.style.cssText = 'position:fixed;z-index:99;left:50%;bottom:9%;transform:translateX(-50%);padding:10px 20px;border-radius:12px;background:rgba(6,8,7,.86);color:#fff;font:600 15px/1.5 "IBM Plex Sans Thai",sans-serif;text-align:center';
   document.body.append(line);
-  const tell = async (text) => {
+  const say = (text) => {
     line.textContent = text;
-    await breath();
+    app.doing?.(text); // should the phone end this page, the app still knows where
+  };
+  // The phone can take the drawing alone away as well: not a case for starting again (lost.js).
+  let lost = () => {};
+  const gone = new Promise((_, no) => {
+    lost = () => no(new Error('เครื่องหยุดการวาดของหน้าเกมกลางทาง'));
+  });
+  gone.catch(() => {});
+  window.addEventListener('webglcontextlost', (e) => {
+    e.stopImmediatePropagation();
+    lost();
+  }, true);
+  const alive = (what) => Promise.race([what, gone]);
+  const tell = (text) => {
+    say(text);
+    return alive(breath());
   };
   await tell('กำลังเปิดสนาม…');
-  const library = await (await fetch(shaders)).json();
+  let library = await (await fetch(shaders)).json();
   // the lights count down as soon as all is there
-  for (const t = performance.now(); !ride.active || !ride.race?.room.at; await new Promise((r) => setTimeout(r, 200))) if (performance.now() - t > 240000) throw new Error('the race did not begin');
+  for (const t = performance.now(); !ride.active || !ride.race?.room.at; await alive(new Promise((r) => setTimeout(r, 200)))) if (performance.now() - t > 240000) throw new Error('การแข่งไม่เริ่ม');
   stop();
   const gl = renderer.getContext();
   const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
@@ -119,7 +142,10 @@ export async function record({ ride, renderer, picture, draw, app, stop, shaders
     if (row > 60) break; // no use in measuring this any better
   }
   // ---- written down
+  if (!(await app.save('ride.zxm', ''))) throw new Error('ที่ว่างในเครื่องไม่พอ');
+  const post = new Post(app);
   const tape = new Recorder(gl, library);
+  library = null;
   let shot = null;
   tape.start();
   try {
@@ -130,6 +156,7 @@ export async function record({ ride, renderer, picture, draw, app, stop, shaders
         shot = new Uint8Array(w * h * 4);
         tape.look(0, 0, w, h, shot);
       }
+      await alive(post.put(tape.taken()));
       if (i % 12 === 0) await tell(`กำลังบันทึกการแข่ง ${Math.round((i / PICTURES) * 100)}%`);
     }
   } finally {
@@ -138,16 +165,16 @@ export async function record({ ride, renderer, picture, draw, app, stop, shaders
   if (tape.lack.size) console.warn('shaders nobody has translated:', [...tape.lack.keys()].join(' '));
   if (tape.odd.size) console.warn('not written down:', JSON.stringify([...tape.odd]));
   await tell('กำลังส่งให้แอป…');
-  if (!(await app.save('ride.zxm', ''))) throw new Error('no room for the file');
   let said = 0;
-  await send(tape.file({ size: [w, h], hz: 120, web, lack: Object.fromEntries(tape.lack), odd: [...tape.odd.keys()] }, { frame: SHOT, pixels: shot }, (share) => {
+  const file = tape.file({ size: [w, h], hz: 120, web, lack: Object.fromEntries(tape.lack), odd: [...tape.odd.keys()] }, { frame: SHOT, pixels: shot }, (share) => {
     if (share - said < 0.04 && share < 1) return;
     said = share;
-    line.textContent = `กำลังส่งให้แอป ${Math.round(share * 100)}%`;
-  }), app);
+    say(`กำลังส่งให้แอป ${Math.round(share * 100)}%`);
+  });
+  for await (const piece of file) await alive(post.put(piece));
+  await post.end();
   await tell('กำลังเปิดตัววาดใหม่…');
-  // its memory is for the app now; not to be taken for an accident (lost.js)
-  window.addEventListener('webglcontextlost', (e) => e.stopImmediatePropagation(), true);
+  // its memory is for the app now
   gl.getExtension('WEBGL_lose_context')?.loseContext();
   await app.play();
 }

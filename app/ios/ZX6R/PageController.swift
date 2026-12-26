@@ -9,13 +9,44 @@ final class PageController: UIViewController {
     private static let model = URL(string: "https://chitipat-web.github.io/3D/models/kawasaki-zx6r-2019.usdz")!
     private static let stage = UIColor(red: 0x06 / 255, green: 0x08 / 255, blue: 0x07 / 255, alpha: 1)
 
-    private var web: WKWebView!
+    private var web: WKWebView?
     private var saving: (file: FileHandle, at: URL)?
     private var shown: URL? // the model in the AR view
     private let turns = Turns()
-    private var playing = false // the trial
+    private var trying = false // the page writes a race down for the trial
+    private var doing = "กำลังเปิดหน้า" // and is at this
 
     override func loadView() {
+        view = UIView()
+        view.backgroundColor = Self.stage
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        open(Self.home)
+    }
+
+    private func open(_ url: URL) {
+        close()
+        let web = page()
+        web.frame = view.bounds
+        web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(web)
+        self.web = web
+        web.load(URLRequest(url: url))
+    }
+
+    /// The page goes with its process, and with it all the memory it held.
+    private func close() {
+        guard let web else { return }
+        turns.keep(false, in: web)
+        web.navigationDelegate = nil
+        web.configuration.userContentController.removeAllScriptMessageHandlers()
+        web.removeFromSuperview()
+        self.web = nil
+    }
+
+    private func page() -> WKWebView {
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(PageFiles(), forURLScheme: "zx6r")
         c.allowsInlineMediaPlayback = true
@@ -45,13 +76,14 @@ final class PageController: UIViewController {
                 invite: (text) => { ask('invite', text); },
                 metal: () => { ask('metal'); },
                 play: (why) => ask('play', why),
+                doing: (what) => { ask('doing', what); },
               };
             })();
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #if DEBUG
         c.userContentController.addUserScript(WKUserScript(source: Trial.watch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #endif
-        web = WKWebView(frame: .zero, configuration: c)
+        let web = WKWebView(frame: .zero, configuration: c)
         web.navigationDelegate = self
         web.isOpaque = false
         web.backgroundColor = Self.stage
@@ -59,12 +91,7 @@ final class PageController: UIViewController {
         web.scrollView.isScrollEnabled = false
         web.scrollView.bounces = false
         web.scrollView.contentInsetAdjustmentBehavior = .never // the page knows about the notch
-        view = web
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        web.load(URLRequest(url: Self.home))
+        return web
     }
 
     override var prefersStatusBarHidden: Bool { true }
@@ -110,34 +137,55 @@ final class PageController: UIViewController {
         #if DEBUG
         many = ProcessInfo.processInfo.environment["ZX6R_PICTURES"] ?? ""
         #endif
-        web.load(URLRequest(url: URL(string: "zx6r://app/index.html?record=" + many)!))
+        // The game takes up most of what iOS allows one page. So the trial gets a page
+        // of its own, some moments after the one before has gone.
+        trying = true
+        doing = "กำลังเปิดหน้า"
+        Task {
+            try? await Task.sleep(nanoseconds: 300_000_000) // its last question is answered
+            close()
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            open(URL(string: "zx6r://app/index.html?record=" + many)!)
+        }
+    }
+
+    /// Which phone, for a picture of the message to tell.
+    private static var phone: String {
+        var name = utsname()
+        uname(&name)
+        let model = withUnsafeBytes(of: &name.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let room = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
+        return "\(model) · \(Int(room.rounded(.up))) GB · iOS \(UIDevice.current.systemVersion)"
     }
 
     /// The page has written it all down. It makes room for the trial, and comes back afterwards.
     private func play(_ why: String?) -> Bool {
         let taken = saving
         saving = nil
+        trying = false
         try? taken?.file.close()
         guard why == nil, let at = taken?.at else {
             if let at = taken?.at { try? FileManager.default.removeItem(at: at) }
             #if DEBUG
             print("BAD ride: \(why ?? "no file")")
             #endif
-            let sorry = UIAlertController(title: "ทดลองไม่สำเร็จ", message: why, preferredStyle: .alert)
-            sorry.addAction(UIAlertAction(title: "กลับไปที่เกม", style: .default) { [weak self] _ in self?.web.load(URLRequest(url: Self.home)) })
+            let sorry = UIAlertController(title: "ทดลองไม่สำเร็จ", message: "\(why ?? "ไม่มีไฟล์")\nหยุดตอน: \(doing)\n\(Self.phone)", preferredStyle: .alert)
+            sorry.addAction(UIAlertAction(title: "ลองอีกครั้ง", style: .default) { [weak self] _ in self?.trial() })
+            sorry.addAction(UIAlertAction(title: "กลับไปที่เกม", style: .cancel) { [weak self] _ in self?.open(Self.home) })
             present(sorry, animated: true)
             return false
         }
-        playing = true
-        web.load(URLRequest(url: URL(string: "about:blank")!))
         UIApplication.shared.isIdleTimerDisabled = true
-        present(RideController(at) { [weak self] in
-            guard let self else { return }
-            playing = false
-            UIApplication.shared.isIdleTimerDisabled = false
-            try? FileManager.default.removeItem(at: at)
-            web.load(URLRequest(url: Self.home))
-        }, animated: false)
+        Task {
+            try? await Task.sleep(nanoseconds: 300_000_000) // its last question is answered
+            close()
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            present(RideController(at) { [weak self] in
+                UIApplication.shared.isIdleTimerDisabled = false
+                try? FileManager.default.removeItem(at: at)
+                self?.open(Self.home)
+            }, animated: false)
+        }
         return true
     }
 
@@ -168,7 +216,7 @@ extension PageController: WKScriptMessageHandlerWithReply {
             UIApplication.shared.isIdleTimerDisabled = yes
             return (true, nil)
         case "quick":
-            turns.keep(yes, in: web)
+            if let web { turns.keep(yes, in: web) }
             return (true, nil)
         case "shown": return (turns.count(), nil)
         case "save": return (start(text ?? "file"), nil)
@@ -181,6 +229,9 @@ extension PageController: WKScriptMessageHandlerWithReply {
             trial()
             return (true, nil)
         case "play": return (play(text), nil)
+        case "doing":
+            doing = text ?? ""
+            return (true, nil)
         case "invite": // a few words to a friend
             share(text ?? "")
             return (true, nil)
@@ -207,9 +258,9 @@ extension PageController: WKNavigationDelegate {
         #if DEBUG
         print("PAGE ended by the system")
         #endif
-        guard !playing else { return }
-        if saving != nil || webView.url?.query?.hasPrefix("record") == true { // writing it down took too much
-            _ = play("เครื่องเหลือหน่วยความจำไม่พอ ลองปิดแอปอื่นก่อนแล้วลองใหม่")
+        guard webView === web else { return }
+        if trying { // writing it down took too much
+            _ = play("iOS ปิดหน้านี้กลางทาง มักเป็นเพราะหน่วยความจำไม่พอ")
             return
         }
         webView.load(URLRequest(url: Self.home))

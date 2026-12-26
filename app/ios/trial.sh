@@ -13,9 +13,23 @@ xcrun simctl install booted "$app"
 # as if its screen showed 120: a simulated one never does, but the drawing is the same
 [ "$(uname -m)" = arm64 ] && export SIMCTL_CHILD_ZX6R_FAST=${FAST:-120}
 # the trial of drawing without the browser: how much of the ride
-[ "${PART:-all}" = metal ] && export SIMCTL_CHILD_ZX6R_PICTURES=${PICTURES:-480}
+if [ "${PART:-all}" = metal ]; then
+  export SIMCTL_CHILD_ZX6R_PICTURES=${PICTURES:-480}
+  export SIMCTL_CHILD_ZX6R_FIRST="${SIMCTL_CHILD_ZX6R_FIRST:-}; { let was; setInterval(() => { const t = document.querySelector('#record-said')?.textContent; if (t && t !== was) console.log('DOING ' + (was = t)); }, 200); }"
+fi
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1}; window.__part = '${PART:-all}';
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
+# How much memory the page, its drawing and the app hold, every two seconds: a phone
+# ends a page that takes too much, a simulated one does not.
+sizes() {
+  while sleep 2; do
+    ps -axo pid=,comm= | grep -E 'WebKit\.(WebContent|GPU)|/ZX6R$' | sed 's|[^ ]*/||; s/com.apple.WebKit.//' > "$out/who.txt"
+    top -l 1 -stats pid,mem | awk 'NR == FNR { who[$1] = $2; next } $1 in who { printf "%s %s; ", who[$1], $2 }' "$out/who.txt" -
+    grep -a DOING "$log" | tail -1 | sed 's/.*DOING/|/'
+    [ -s "$out/who.txt" ] || echo
+  done
+}
+[ "${PART:-all}" = metal ] && { sizes > "$out/memory.txt" 2>&1 & trap "kill $!" EXIT; }
 few() { # few <seconds> <command>: for so long at most
   local most=$1; shift
   "$@" & local it=$!
