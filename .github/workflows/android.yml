@@ -68,6 +68,7 @@ jobs:
         run: SLOW=3 node app/android/trial.mjs out/zx6r-test.apk out/trial
         env:
           PART: ${{ matrix.part }}
+          STACKS: ${{ github.ref_name != 'main' && matrix.part == 'all' && '1' || '' }}
           COURSES: ${{ matrix.courses }}
       - name: The signed app opens as well
         if: matrix.part == 'all'

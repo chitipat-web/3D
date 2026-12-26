@@ -3,6 +3,7 @@
 //   node tools/build-apk.mjs --test zx6r-test.apk
 //   node app/android/trial.mjs zx6r-test.apk <folder for the pictures>
 // PART=far: instead, everything that the app draws by itself (FarPlayer.java).
+// STACKS=1: notes every 15 s what the app is at (stacks.txt; a simulated phone only).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
@@ -80,6 +81,17 @@ async function connect() {
   });
 }
 
+if (process.env.STACKS) {
+  try { adb('root'); adb('wait-for-device'); } catch (e) { say('no stacks: ' + e.message); }
+  const file = fs.openSync(path.join(out, 'stacks.txt'), 'w');
+  const note = () => {
+    const pid = alive();
+    if (!/^\d+$/.test(pid)) return;
+    fs.writeSync(file, `==== ${new Date().toISOString()}\n`);
+    spawn('adb', ['shell', `timeout 12 debuggerd -b ${pid}`], { stdio: ['ignore', file, 'ignore'] });
+  };
+  setInterval(note, 15000).unref();
+}
 const most = part === 'far' ? 30 : 22;
 setTimeout(() => { // the page may never answer
   say('BAD  gave up after ' + most + ' minutes; the app: ' + alive());

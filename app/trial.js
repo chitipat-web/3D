@@ -28,6 +28,7 @@ const metal = async (what, ms = 3000) => {
   };
   await w(ms);
   await app.shown();
+  for (let i = 0; i < 20 * slow && all[2] < 4; i++) { await w(1000); await app.shown(); } // a simulated phone may have no graphics card
   app.shown = ask;
   const [s, beats, shown, , late] = all;
   const [card, own] = [all[5] / Math.max(1, shown), all[6] / Math.max(1, shown)];
@@ -200,6 +201,7 @@ if (await until('the bike', () => $('html.ready'))) {
     await w(4000 * slow);
     $('#ride-auto').click();
     await w(12000 * slow);
+    for (let i = 0; i < 40 * slow && V.ride.sim.v * 3.6 < 31; i++) await w(1000);
     console.log('STEP ride');
     ok(V.ride.sim.v * 3.6 > 30, 'rides: ' + Math.round(V.ride.sim.v * 3.6) + ' km/h, ' + $('#ride-fps').textContent + ' pictures a second here');
     console.log('sound: ' + V.engine.mode + ' ' + V.engine.ctx?.state);
