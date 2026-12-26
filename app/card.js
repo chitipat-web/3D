@@ -44,6 +44,9 @@ try {
     const from = best(3)[0];
     console.log('CARD -- at 0.8 without: ' + from.toFixed(2));
     const without = (name, list) => { const gone = list.filter((o) => o?.visible); if (!gone.length) return; for (const o of gone) o.visible = false; say2('- ' + name, best(), from); for (const o of gone) o.visible = true; };
+    const zoom = (V.camera.projectionMatrix.elements[5] * V.renderer.domElement.height) / 2;
+    for (const [name, z] of [['every triangle of the circuit', 1e9], ['half as many far ones', zoom / 3], ['very few far ones', zoom / 12]]) { ride.world.userData.look(V.camera.position, z); say2(name, best(), from); }
+    ride.world.userData.look(V.camera.position, zoom);
     ride.casting = false; say2('- shadow drawn', best(), from); ride.casting = true;
     ride.shiny = false; say2('- mirrored', best(), from); ride.shiny = true;
     without('our bike and rider', [ride.rig]);

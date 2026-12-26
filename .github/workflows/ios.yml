@@ -23,7 +23,7 @@ jobs:
         # its screen showed 120 pictures a second; far: all that the app draws by
         # itself. On the Intel Macs the page draws. The older Macs and iPhones:
         # macos-15-intel only when asked for from the Actions tab
-        include: [{"mac":"xcode-27","part":"card"}]
+        include: [{"mac":"macos-26","part":"card"},{"mac":"macos-15","part":"card"}]
     steps:
       - uses: actions/checkout@v4
         with:

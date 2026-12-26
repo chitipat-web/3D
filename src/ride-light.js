@@ -20,7 +20,7 @@ const nm = new THREE.Matrix3();
 
 // Corners that are the same in every array become one. arrays: [data, size,
 // step], values closer than half a step count as equal.
-function weld(count, index, arrays) {
+export function weld(count, index, arrays) {
   const size = 1 << Math.ceil(Math.log2(count * 1.5 + 8));
   const table = new Int32Array(size).fill(-1);
   const wide = arrays.reduce((s, [, n]) => s + n, 0);
@@ -56,7 +56,7 @@ function weld(count, index, arrays) {
   }
   return { index: out, keep };
 }
-const pick = (a, n, keep) => {
+export const pick = (a, n, keep) => {
   const out = new Float32Array(keep.length * n);
   keep.forEach((i, j) => { for (let k = 0; k < n; k++) out[j * n + k] = a[i * n + k]; });
   return out;

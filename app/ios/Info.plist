@@ -5,5 +5,10 @@
 	<!-- up to 120 pictures a second; everything else comes from Shared.xcconfig -->
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<!-- Game Mode: iOS keeps other work off the processor and the graphics card meanwhile (iOS 18.6 on, and before) -->
+	<key>LSSupportsGameMode</key>
+	<true/>
+	<key>GCSupportsGameMode</key>
+	<true/>
 </dict>
 </plist>

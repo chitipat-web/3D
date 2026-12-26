@@ -1778,7 +1778,7 @@ export class Ride {
       this.rain.mesh.position.copy(pos);
       this.rain.update(pos, dt);
     }
-    this.world.userData.look?.(pos);
+    this.world.userData.look?.(pos, (camera.projectionMatrix.elements[5] * this.renderer.domElement.height) / 2);
   }
 
   // ---------------------------------------------------------------- HUD

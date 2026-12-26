@@ -1824,7 +1824,7 @@ let glass = null;
 let odd = 0; // seconds that something was not as it should be
 let why = ''; // 120 was given up
 async function lookAtGlass() {
-  const [s, beats, upper, lower, late, card, own, uneven, known, , under, hot] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
+  const [s, beats, upper, lower, late, card, own, uneven, known, , under, hot, waited] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
   if (!(s > 0.5 && s < 3) || !ride.active || !(pace.fast || far)) return;
   glass = { rate: Math.round(beats / s), seen: Math.round((upper + lower) / s), card, even: known > 5 ? Math.max(0, Math.round(100 * (1 - (uneven + late) / beats))) : null }; // even: came when it should
   if (far && upper + lower > 5) {
@@ -1832,7 +1832,8 @@ async function lookAtGlass() {
     // the share of the time that the card was at work, where the app counts it without what overlaps
     if (under !== undefined) pace.busy = Math.min(1, (card * (upper + lower)) / (s * 1000));
   }
-  Object.assign(glass, { busy: far ? pace.busy : null, own: far ? own : undefined, late: known > 5 ? late / s : undefined, uneven: known > 5 ? uneven / s : undefined, hot });
+  Object.assign(glass, { busy: far ? pace.busy : null, own: far ? own : undefined, waited: far ? waited : undefined, late: known > 5 ? late / s : undefined, uneven: known > 5 ? uneven / s : undefined, hot });
+  if (far) phoneApp.passes?.().then((l) => record.clock(l, pace, drawnInto), () => {});
   if (!(picture.pair || (far && pace.fast)) || document.hidden) return;
   const held = glass.rate < 100; // a power saver, heat, or as set for the whole phone
   odd = held || (picture.pair && !lower) ? odd + 1 : 0;
@@ -1848,12 +1849,22 @@ const lacking = () => {
   return (/#define SHADER_NAME (\S+)/.exec(text) ?? /#define SHADER_TYPE (\S+)/.exec(text))?.[1] ?? '?';
 };
 const record = new RideRecord(FOUND);
+// what is drawn into the target of this number (far.js), for the record
+const drawnInto = (id) => {
+  if (!id) return 'ขึ้นจอ';
+  for (const { id: own, w, h, samples } of far.targets.values()) {
+    if (own !== id) continue;
+    if (w === h) return w >= 1000 ? 'เงา' : 'รอบรถ';
+    return samples || w * h > 3e5 ? 'ภาพ' : 'แสงฟุ้ง';
+  }
+  return 'อื่น';
+};
 // a second of the ride, for the line in the settings
 function noteSecond() {
   if (!ride.active || document.hidden || setPage.on) return;
   const { fast, share, fps } = pace;
-  const { busy, own, late, uneven, hot } = (far && glass) || {};
-  if (fps) record.add({ fps: (far && glass?.seen) || fps, fast, share, work, own, busy, late, uneven, heat: hot, why });
+  const { busy, own, waited, late, uneven, hot } = (far && glass) || {};
+  if (fps) record.add({ fps: (far && glass?.seen) || fps, fast, share, work, own, waited, busy, late, uneven, heat: hot, why });
 }
 function figuresLine() {
   const fps = Math.round(((picture.pair || far) && glass?.seen) || pace.fps);

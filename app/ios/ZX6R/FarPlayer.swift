@@ -274,7 +274,7 @@ final class FarPlayer: @unchecked Sendable {
     private var drawing = 0 // on their way through here, or through the card
     private var errors = 0
     private var bad: String?
-    private var figures = (since: CACurrentMediaTime(), beats: 0, shown: 0, own: 0.0, card: 0.0, late: 0, uneven: 0, known: 0, under: 0.0)
+    private var figures = (since: CACurrentMediaTime(), beats: 0, shown: 0, own: 0.0, card: 0.0, late: 0, uneven: 0, known: 0, under: 0.0, waited: 0.0)
     private var worked = 0.0 // until when the card was at work
     private var steps: Steps // when they go to the screen
     private let unit: Double
@@ -438,15 +438,96 @@ final class FarPlayer: @unchecked Sendable {
     /// Since it was last asked for: seconds, beats of the screen, pictures, nothing, those
     /// that were late; then, ms a picture: the card, this app; and how many came to the
     /// screen out of step, of how many that is known, how many beats they wait for it,
-    /// ms from when the card begins with one until it is through, and how hot the phone is (0–3).
+    /// ms from when the card begins with one until it is through, how hot the phone is (0–3),
+    /// and how much of the app's ms it only waited: for the card, or for room on the screen.
     func count() -> [Double] {
         safe {
             let now = CACurrentMediaTime()
             let f = figures
-            figures = (now, 0, 0, 0, 0, 0, 0, 0, 0)
+            figures = (now, 0, 0, 0, 0, 0, 0, 0, 0, 0)
             let n = Double(max(1, f.shown))
             return [now - f.since, Double(f.beats), Double(f.shown), 0, Double(f.late), f.card * 1000 / n, f.own * 1000 / n, Double(f.uneven), Double(f.known), steps.timed ? Double(steps.hold) : -1,
-                    f.under * 1000 / n, Double(ProcessInfo.processInfo.thermalState.rawValue)]
+                    f.under * 1000 / n, Double(ProcessInfo.processInfo.thermalState.rawValue), f.waited * 1000 / n]
+        }
+    }
+
+    // ---- what the card does with its time: once a second a picture has the card's own clock
+    // read at both ends of every pass
+    private struct Cost { var times = 0, corners = 0.0, pixels = 0.0 }
+    private final class Clocks {
+        static let most = 40 // passes
+        let samples: MTLCounterSampleBuffer
+        var passes: [Int] = [] // what each of them drew into
+        init(_ samples: MTLCounterSampleBuffer) { self.samples = samples }
+    }
+    private static let reading = "clocks-under-way"
+    private var endings = 0
+    private lazy var clock: MTLCounterSet? = {
+        // the app ended twice while it was doing this: never again
+        endings = UserDefaults.standard.integer(forKey: Self.reading)
+        guard device.supportsCounterSampling(.atStageBoundary), endings < 2 else { return nil }
+        return device.counterSets?.first { $0.name == MTLCommonCounterSet.timestamp.rawValue }
+    }()
+    private var clocks: Clocks?
+    private var clocked = 0.0 // when the last one was
+    private var costs: [Int: Cost] = [:]
+    private var whole = (pictures: 0, all: 0.0, idle: 0.0)
+
+    private func wind() {
+        guard let clock, CACurrentMediaTime() - clocked > 1 else { return }
+        clocked = CACurrentMediaTime()
+        let d = MTLCounterSampleBufferDescriptor()
+        d.counterSet = clock
+        d.sampleCount = Clocks.most * 4
+        d.storageMode = .shared
+        guard let samples = try? device.makeCounterSampleBuffer(descriptor: d) else { return }
+        UserDefaults.standard.set(endings + 1, forKey: Self.reading)
+        endings = 0
+        clocks = Clocks(samples)
+    }
+
+    private func read(_ clocks: Clocks, _ c: MTLCommandBuffer) {
+        defer { UserDefaults.standard.set(0, forKey: Self.reading) }
+        let n = clocks.passes.count * 4
+        guard n > 0, c.status == .completed, c.gpuEndTime > c.gpuStartTime, let data = try? clocks.samples.resolveCounterRange(0 ..< n), data.count >= n * 8 else { return }
+        let t = data.withUnsafeBytes { raw in (0 ..< n).map { raw.loadUnaligned(fromByteOffset: $0 * 8, as: UInt64.self) } }
+        let good = t.filter { $0 != 0 && $0 != UInt64.max } // others could not be read
+        guard let first = good.min(), let last = good.max(), last > first else { return }
+        let ms = (c.gpuEndTime - c.gpuStartTime) * 1000 / Double(last - first) // of one of its ticks
+        var spans: [(UInt64, UInt64)] = []
+        func span(_ i: Int) -> Double {
+            let (a, b) = (t[i], t[i + 1])
+            guard a != 0, a != UInt64.max, b != UInt64.max, b > a else { return 0 }
+            spans.append((a, b))
+            return Double(b - a) * ms
+        }
+        let both = clocks.passes.indices.map { (span($0 * 4), span($0 * 4 + 2)) }
+        var (busy, end) = (0.0, first)
+        for (a, b) in spans.sorted(by: { $0.0 < $1.0 }) where b > end {
+            busy += Double(b - max(a, end)) * ms
+            end = b
+        }
+        safe {
+            for (id, (corners, pixels)) in zip(clocks.passes, both) {
+                costs[id, default: Cost()].times += 1
+                costs[id]!.corners += corners
+                costs[id]!.pixels += pixels
+            }
+            whole = (whole.pictures + 1, whole.all + Double(last - first) * ms, whole.idle + Double(last - first) * ms - busy)
+        }
+    }
+
+    /// Of the pictures whose passes were timed since it was last asked for: how many, ms a
+    /// picture, ms of them in which nothing was done; then for all that was drawn into its
+    /// number, how often, ms for corners and ms for pixels, in all.
+    func passes() -> [Double] {
+        safe {
+            defer {
+                costs = [:]
+                whole = (0, 0, 0)
+            }
+            let n = Double(max(1, whole.pictures))
+            return [Double(whole.pictures), whole.all / n, whole.idle / n] + costs.flatMap { [Double($0.key), Double($0.value.times), $0.value.corners, $0.value.pixels] }
         }
     }
 
@@ -552,7 +633,9 @@ final class FarPlayer: @unchecked Sendable {
 
     private func work() throws -> MTLCommandBuffer {
         if let commands { return commands }
+        let t0 = CACurrentMediaTime()
         under.wait() // the card is behind
+        safe { figures.waited += CACurrentMediaTime() - t0 }
         guard let c = line.makeCommandBuffer() else {
             under.signal()
             throw FarError("ไม่มีคิวของการ์ดจอ")
@@ -560,6 +643,7 @@ final class FarPlayer: @unchecked Sendable {
         turn = safe { free.popLast() } ?? Turn()
         commands = c
         safe { drawing += 1 }
+        wind()
         return c
     }
 
@@ -613,7 +697,12 @@ final class FarPlayer: @unchecked Sendable {
             if let at, at > CACurrentMediaTime() { c.present(drawable, atTime: at) } else { c.present(drawable) }
         }
         drawable = nil
-        c.addCompletedHandler { [weak self] c in self?.through(c, t, shown, due) }
+        let clocks = self.clocks
+        self.clocks = nil
+        c.addCompletedHandler { [weak self] c in
+            if let clocks { self?.read(clocks, c) }
+            self?.through(c, t, shown, due)
+        }
         c.commit()
         commands = nil
         turn = nil
@@ -916,7 +1005,11 @@ final class FarPlayer: @unchecked Sendable {
                     screen.drawableSize = size
                     CATransaction.commit()
                 }
-                if drawable == nil { drawable = screen.nextDrawable() }
+                if drawable == nil {
+                    let t0 = CACurrentMediaTime()
+                    drawable = screen.nextDrawable()
+                    safe { figures.waited += CACurrentMediaTime() - t0 }
+                }
             }
             if let drawable { c.texture = drawable.texture } else { c.texture = try sheet(t.w, t.h) }
         } else {
@@ -944,6 +1037,15 @@ final class FarPlayer: @unchecked Sendable {
             e.loadAction = a[4] == 0 ? .load : a[4] == 1 ? .clear : .dontCare
             e.storeAction = a[5] == 1 ? .store : .dontCare
             e.clearDepth = Self.float(a[10])
+        }
+        if let clocks, clocks.passes.count < Clocks.most, let s = d.sampleBufferAttachments[0] {
+            let i = clocks.passes.count * 4
+            s.sampleBuffer = clocks.samples
+            s.startOfVertexSampleIndex = i
+            s.endOfVertexSampleIndex = i + 1
+            s.startOfFragmentSampleIndex = i + 2
+            s.endOfFragmentSampleIndex = i + 3
+            clocks.passes.append(Int(a[0]))
         }
         guard let e = commands.makeRenderCommandEncoder(descriptor: d) else { throw FarError("เริ่มวาดไม่ได้") }
         e.setVertexBuffer(zero, offset: 0, index: Self.nothing)

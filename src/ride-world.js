@@ -14,6 +14,7 @@ import { dressed, hasGrass, pick } from './ride-grass.js';
 import { plant } from './ride-trees.js';
 import { verge } from './ride-verge.js';
 import { createWater } from './ride-water.js';
+import { coarse } from './ride-coarse.js';
 
 // A crack in the road closed with tar: a thin line that wanders, with several
 // points for every step of the track so that it bends and has no corners.
@@ -332,8 +333,10 @@ export function createWorld(track, { small = false, fine = !small, real = false,
     far: { LongGrass: 170, Reeds: 260, AirFence: 520, MarshalPosts: 520, RailPosts: 300, PitThings: 170, PitFront: 260, GarageScreens: 200 },
   });
   if (track.course.lake) world.add((world.userData.water = createWater(track, { real })));
-  world.userData.look = (at) => {
+  let far = null;
+  world.userData.look = (at, zoom) => {
     cells(at);
+    far(at, zoom);
     blades?.(at);
     trees.near?.look(at);
     for (const f of clear.near) f(at);
@@ -349,5 +352,6 @@ export function createWorld(track, { small = false, fine = !small, real = false,
     if (o.material?.transparent && o.material.side === THREE.DoubleSide) o.material.forceSinglePass = true;
   });
   world.updateMatrixWorld(true);
+  far = coarse(world);
   return world;
 }

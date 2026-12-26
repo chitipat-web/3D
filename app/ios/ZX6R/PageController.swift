@@ -145,6 +145,7 @@ final class PageController: UIViewController {
                 ar: () => ask('ar'),
                 state: () => ask('state'),
                 shown: () => ask('shown'),
+                passes: () => ask('passes'),
                 invite: (text) => { ask('invite', text); },
                 draws: \(far == nil ? "null" : "{ failed: (why) => { ask('failed', why); }, set beat(f) { beat = f; ask('beats'); } }"),
                 beat: (t, now) => { try { beat(t, now); } catch (e) { setTimeout(() => { throw e; }); } },
@@ -235,6 +236,7 @@ extension PageController: WKScriptMessageHandlerWithReply {
             if let far { far.pace(yes) } else if let web { turns.keep(yes, in: web) }
             return (true, nil)
         case "shown": return (far?.count() ?? turns.count(), nil)
+        case "passes": return (far?.passes() ?? [], nil)
         case "beats":
             far?.start { [weak web] t, done in
                 web?.evaluateJavaScript("ZX6RApp.beat(\(t),\(CACurrentMediaTime() * 1000));0") { _, _ in done() }
