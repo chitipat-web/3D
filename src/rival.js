@@ -84,9 +84,12 @@ class Sheet {
         g.fillRect(cx - PAD, cy - PAD, cw + 2 * PAD, ch + 2 * PAD);
       }
       // pictures count from the bottom, canvases from the top
-      const [kx, ky] = [cw / (u1 - u0), ch / (v1 - v0)];
       const top = t.flipY ? 1 - v1 : v0;
-      for (let k = Math.floor(u0); k < u1; k++) g.drawImage(t.image, 0, 0, w, h, cx + (k - u0) * kx, cy - top * ky, kx, ky);
+      // once a little larger underneath: what lies past the edge is like the edge, not white
+      for (const more of c.under ? [0] : [PAD, 0]) {
+        const [kx, ky] = [(cw + 2 * more) / (u1 - u0), (ch + 2 * more) / (v1 - v0)];
+        for (let k = Math.floor(u0); k < u1; k++) g.drawImage(t.image, 0, 0, w, h, cx - more + (k - u0) * kx, cy - more - top * ky, kx, ky);
+      }
       g.restore();
     }
     this.height = canvas.height;
@@ -253,11 +256,23 @@ function grades(g) {
   if (Mo.supported) {
     const pos = g.attributes.position.array;
     const n = pos.length / 3;
-    const attr = Float32Array.from({ length: n * 6 }, (_, i) => (i % 6 < 3 ? g.attributes.normal.array[Math.floor(i / 6) * 4 + (i % 6)] / 127 : g.attributes.color.array[Math.floor(i / 6) * 4 + (i % 6) - 3] / 65535));
+    const { normal, color, uv } = g.attributes;
+    const attr = new Float32Array(n * 8);
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < 3; k++) {
+        attr[i * 8 + k] = normal.array[i * 4 + k] / 127;
+        attr[i * 8 + 3 + k] = color.array[i * 4 + k] / 65535;
+      }
+      attr[i * 8 + 6] = uv.array[i * 2];
+      attr[i * 8 + 7] = uv.array[i * 2 + 1];
+    }
     const full = Uint32Array.from(array);
     const third = (k) => Math.floor((full.length * k) / 3) * 3;
-    const [mid] = Mo.simplifyWithAttributes(full, pos, 3, attr, 6, [0.004, 0.004, 0.004, 0.03, 0.03, 0.03], null, third(0.12), 0.02, ['ErrorAbsolute', 'Prune', 'Permissive']);
-    const [low] = Mo.simplifySloppy(mid, pos, 3, null, Math.min(mid.length, third(0.05)), 0.2);
+    // The picture counts as well: the whole of it is about a metre wide, and between
+    // two pieces of it there is a jump, across which it would be torn.
+    const fewer = (from, share, error, turn, tone) => Mo.simplifyWithAttributes(from, pos, 3, attr, 8, [turn, turn, turn, tone, tone, tone, 0.6, 0.6], null, Math.min(from.length, third(share)), error, ['ErrorAbsolute', 'Prune', 'Permissive'])[0];
+    const mid = fewer(full, 0.12, 0.02, 0.004, 0.03);
+    const low = fewer(mid, 0.05, 0.09, 0.004, 0.06);
     for (const ix of [mid, low.length ? low : mid]) {
       const q = new THREE.BufferGeometry();
       for (const [k, a] of Object.entries(g.attributes)) q.setAttribute(k, a);
