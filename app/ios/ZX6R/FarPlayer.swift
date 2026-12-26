@@ -253,6 +253,9 @@ final class FarPlayer: @unchecked Sendable {
                 texts = all.texts
                 shaders = Dictionary(uniqueKeysWithValues: all.shaders.map { ($0, Shader($0, $1)) })
                 try nothings()
+                #if DEBUG
+                if Self.tryAll { tried() }
+                #endif
             } catch { fail("metal.json: \(error)") }
         }
         let center = NotificationCenter.default
@@ -269,6 +272,23 @@ final class FarPlayer: @unchecked Sendable {
         defer { lock.unlock() }
         return f()
     }
+
+    #if DEBUG
+    // For the trial (../trial.sh): every shader there is, and none of them ends the drawing.
+    private static let tryAll = ProcessInfo.processInfo.environment["ZX6R_ALL"] != nil
+    private func tried() {
+        let (device, texts) = (self.device, self.texts)
+        for shader in shaders.values {
+            makers.addOperation {
+                autoreleasepool {
+                    do { _ = try shader.functions(device, texts, screen: false) } catch { print("BAD shader \(shader.name): \("\(error)".prefix(500))") }
+                }
+            }
+        }
+        let count = shaders.count
+        makers.addBarrierBlock { print("ok   all \(count) shaders have been through Metal") }
+    }
+    #endif
 
     private func fail(_ why: String) {
         let first: Bool = safe {
@@ -939,6 +959,12 @@ final class FarPlayer: @unchecked Sendable {
                     look.make(try device.makeRenderPipelineState(descriptor: d))
                 } catch {
                     look.make(nil)
+                    #if DEBUG
+                    if Self.tryAll {
+                        print("BAD pipe \(shader.name): \("\(error)".prefix(500))")
+                        return
+                    }
+                    #endif
                     self?.fail("\(shader.name): \(error)")
                 }
             }

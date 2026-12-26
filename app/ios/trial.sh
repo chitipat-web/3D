@@ -13,6 +13,8 @@ xcrun simctl install booted "$app"
 [ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_WEB=1 SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext; try { localStorage.getItem('zx6r-settings') || localStorage.setItem('zx6r-settings', '{\"look\":\"smooth\",\"fps\":60,\"scene\":\"drawn\"}'); } catch {}"
 # as if its screen showed 120: a simulated one never does, but the drawing is the same
 [ "$(uname -m)" = arm64 ] && export SIMCTL_CHILD_ZX6R_FAST=${FAST:-120}
+# all of the app's shaders at once
+[ "${PART:-all}" = far ] && export SIMCTL_CHILD_ZX6R_ALL=1
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1}; window.__part = '${PART:-all}';
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
 # How much memory the page, its drawing and the app hold, every two seconds: a phone

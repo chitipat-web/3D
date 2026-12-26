@@ -98,6 +98,12 @@ async function translate(name, [corners, pixels]) {
     }
     if (check) essl.push(await does('spirv-cross', `${end}.spv`, ...ESSL));
   }
+  // One number of a list lies in the room of four. Handed on to a function,
+  // spirv-cross forgets to say which of them it is.
+  for (const [n, , next, , type, many] of one.values) {
+    const part = many && next === 4 && { float: 'x', int: 'x', uint: 'x', vec2: 'xy' }[type];
+    if (part) one.metal = one.metal.map((text) => text.replace(new RegExp(`(\\bv_\\d+\\.${n}\\[[^\\][]*\\])(?!\\.)`, 'g'), `$1.${part}`));
+  }
   // what is declared and never looked at need not be told
   const all = one.metal.join('\n');
   one.values = one.values.filter(([n]) => new RegExp(`\\.${/^\w+/.exec(n)[0]}\\b`).test(all));

@@ -19,7 +19,7 @@ const metal = async (what, ms = 3000) => {
   await window.ZX6RApp.shown();
   await w(ms);
   const [s, beats, shown, , late, card, own] = await window.ZX6RApp.shown();
-  ok(shown > 3, what + ': ' + (shown / s).toFixed(0) + ' pictures a second of ' + (beats / s).toFixed(0) + ', ' + late + ' late, card ' + card.toFixed(1) + ' ms, app ' + own.toFixed(1) + ' ms, share ' + pace.share.toFixed(2));
+  ok(shown > 3, what + ': ' + (shown / s).toFixed(0) + ' pictures a second of ' + (beats / s).toFixed(0) + ', ' + late + ' late, card ' + card.toFixed(1) + ' ms, app ' + own.toFixed(1) + ' ms, share ' + (pace?.share ?? 1).toFixed(2));
   for (const [name, text] of far.lack) console.log('BAD  no such shader: ' + name + ' ' + (text[1].match(/SHADER_NAME (.*)/)?.[1] ?? ''));
   far.lack.clear();
   if (far.odd.size) console.log('BAD  not passed on: ' + [...far.odd].join(' '));
@@ -108,6 +108,13 @@ if (part === 'far') {
     }
     ride.setView('chase');
     if (!race) {
+      for (const share of [0.8, 0.5]) { // as on a phone that cannot keep up
+        V.picture.share = share;
+        await metal('with ' + share * 100 + '% of the pixels', 1500);
+      }
+      console.log('STEP soft');
+      await w(2000 * slow);
+      V.picture.share = V.pace.share;
       $('#ride-replay').click();
       await w(2500);
       await metal('replay');
