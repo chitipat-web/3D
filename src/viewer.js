@@ -1743,6 +1743,7 @@ async function lookAtGlass() {
   const [s, beats, upper, lower, , card] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
   if (!(s > 0.5 && s < 3) || !ride.active || !(pace.fast || far)) return;
   glass = { rate: Math.round(beats / s), seen: Math.round((upper + lower) / s), card };
+  if (far && upper + lower > 5) pace.card = card;
   if (!(picture.pair || (far && pace.fast)) || document.hidden) return;
   const held = glass.rate < 100; // a power saver, heat, or as set for the whole phone
   odd = held || (picture.pair && !lower) ? odd + 1 : 0;

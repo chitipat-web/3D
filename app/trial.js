@@ -16,16 +16,27 @@ const ok = (good, what) => console.log((good ? 'ok   ' : 'BAD  ') + what);
 // How the app draws: pictures a second, and ms a picture for the card and for the app
 const metal = async (what, ms = 3000) => {
   const { far, pace } = window.__viewer;
-  await window.ZX6RApp.shown();
+  const app = window.ZX6RApp;
+  const ask = app.shown; // counts from one question to the next, and the page asks as well
+  const all = [0, 0, 0, 0, 0, 0, 0];
+  await ask();
+  app.shown = async () => {
+    const l = await ask();
+    l.forEach((v, i) => (all[i] += i < 5 ? v : v * l[2]));
+    return l;
+  };
   await w(ms);
-  const [s, beats, shown, , late, card, own] = await window.ZX6RApp.shown();
+  await app.shown();
+  app.shown = ask;
+  const [s, beats, shown, , late] = all;
+  const [card, own] = [all[5] / Math.max(1, shown), all[6] / Math.max(1, shown)];
   ok(shown > 3, what + ': ' + (shown / s).toFixed(0) + ' pictures a second of ' + (beats / s).toFixed(0) + ', ' + late + ' late, card ' + card.toFixed(1) + ' ms, app ' + own.toFixed(1) + ' ms, share ' + (pace?.share ?? 1).toFixed(2));
   for (const [name, text] of far.lack) console.log('BAD  no such shader: ' + name + ' ' + (text[1].match(/SHADER_NAME (.*)/)?.[1] ?? ''));
   far.lack.clear();
   if (far.odd.size) console.log('BAD  not passed on: ' + [...far.odd].join(' '));
 };
-// and what the page gets when it wants to have a picture itself
-const sheet = () => {
+// and what the page gets when it wants to have a picture itself; name: trial.sh keeps it
+const sheet = (name) => {
   const { far, renderFrame } = window.__viewer;
   far.keep = true;
   const t = performance.now();
@@ -36,6 +47,13 @@ const sheet = () => {
   const seen = new Set();
   const d = c.getImageData(0, 0, 64, 36).data;
   for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+  if (name) {
+    const p = Object.assign(document.createElement('canvas'), { width: 960, height: Math.round((960 * far.sheet.height) / far.sheet.width) });
+    p.getContext('2d').drawImage(far.sheet, 0, 0, p.width, p.height);
+    const text = p.toDataURL('image/jpeg', 0.8).split(',')[1];
+    const long = 900; // of a line, which a terminal passes on whole
+    for (let i = 0; i * long < text.length; i++) console.log('PICTURE ' + name + ' ' + String(i).padStart(4, '0') + ' ' + text.slice(i * long, (i + 1) * long));
+  }
   ok(seen.size > 30, 'a picture for the page itself: ' + far.sheet.width + 'x' + far.sheet.height + ', ' + seen.size + ' colours, after ' + (performance.now() - t).toFixed(0) + ' ms');
 };
 if (part === 'far') {
@@ -65,13 +83,14 @@ if (part === 'far') {
   await metal('title page');
   console.log('STEP studio');
   await w(2500 * slow);
-  sheet();
+  sheet('title');
   $('#tab-files').click();
   for (const [id, name] of [['r6', 'yamaha'], ['cbr600rr', 'honda'], ['zx6r', 'kawasaki']]) {
     await V.choose(id);
     await w(2500);
     await metal('garage, ' + id);
     console.log('STEP ' + name);
+    sheet(name);
     await w(2500 * slow);
   }
   $('#go-home').click();
@@ -96,14 +115,15 @@ if (part === 'far') {
       await w(1500);
       await metal(course + ', ' + light);
       console.log('STEP ' + course + light);
+      sheet(course + light);
       await w(2000 * slow);
     }
-    sheet();
     for (const view of ['rider', 'side', 'front']) {
       ride.setView(view);
       await w(1200);
       await metal(course + ', ' + view, 1500);
       console.log('STEP ' + course + view);
+      sheet(course + view);
       await w(2000 * slow);
     }
     ride.setView('chase');
@@ -113,12 +133,14 @@ if (part === 'far') {
         await metal('with ' + share * 100 + '% of the pixels', 1500);
       }
       console.log('STEP soft');
+      sheet('soft');
       await w(2000 * slow);
       V.picture.share = V.pace.share;
       $('#ride-replay').click();
       await w(2500);
       await metal('replay');
       console.log('STEP replay');
+      sheet('replay');
       await w(2000 * slow);
       $('#film-close').click();
     }

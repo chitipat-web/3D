@@ -48,6 +48,11 @@ while [ $SECONDS -lt $end ]; do
   grep -a 'trial ended failure' "$log" | grep -aqv 'no longer reachable' && break
   sleep 0.5
 done
+# what the app drew, as the page got it: a screenshot can come much later than its step
+for name in $(grep -ao 'PICTURE [a-z0-9]* ' "$log" | sort -u | cut -d' ' -f2); do
+  grep -a "PICTURE $name " "$log" | sed 's/.*PICTURE [a-z0-9]* //' | tr -d '\r' | sort -u | cut -d' ' -f2 | tr -d '\n' | base64 -D > "$out/drawn-$name.jpg"
+done
+grep -av 'PICTURE ' "$log" > "$out/said.log"; mv "$out/said.log" "$log"
 cat "$log"
 shoot end; cat "$out/pictures.txt" 2> /dev/null
 xcrun simctl spawn booted log show --last 20m --style compact --predicate 'process BEGINSWITH "com.apple.WebKit" OR process == "ZX6R"' > "$out/system.log" 2>&1 &
