@@ -23,7 +23,7 @@ $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log
 # ends a page that takes too much, a simulated one does not.
 sizes() {
   while sleep 2; do
-    ps -axo pid=,comm= | grep -E 'WebKit\.(WebContent|GPU)|/ZX6R$' | sed 's|[^ ]*/||; s/com.apple.WebKit.//' > "$out/who.txt"
+    ps -axo pid=,comm= | grep -E 'WebKit\.(WebContent|GPU)|/ZX6R$' | awk '{ p = $1; sub(/.*\//, ""); sub(/com.apple.WebKit./, ""); print p, $1 }' > "$out/who.txt"
     top -l 1 -stats pid,mem | awk 'NR == FNR { who[$1] = $2; next } $1 in who { printf "%s %s; ", who[$1], $2 }' "$out/who.txt" -
     grep -a DOING "$log" | tail -1 | sed 's/.*DOING/|/'
     [ -s "$out/who.txt" ] || echo
