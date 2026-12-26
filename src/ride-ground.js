@@ -123,10 +123,13 @@ export function layVerges(track) {
         const [x, z] = track.point(i, s * (e[i] + REACH));
         let near = Infinity;
         for (let j = 40; j < n - 40; j += 4) near = Math.min(near, Math.hypot(track.x[track.at(i + j)] - x, track.z[track.at(i + j)] - z));
-        if (near > WALL + REACH + 1) break;
+        if (near > WALL + REACH + 1 && !blocked(track, ...track.point(i, s * e[i]))) break;
       }
     }
-    edge[side] = blur(e, 11, 3);
+    const f = blur(e, 11, 3);
+    // inside a corner as tight as a hairpin it keeps clear of the point the road turns about
+    const least = f.map((v, i) => { let m = v; for (let j = -9; j <= 9; j++) m = Math.min(m, 0.7 / Math.max(1e-6, track.k[track.at(i + j)] * s)); return m; });
+    edge[side] = least.some((v, i) => v < f[i]) ? blur(least, 5, 2) : f;
   }
   // the pit wall, and the plastic barriers that close the lane at both ends
   const pit = pitsOf(track);
@@ -136,6 +139,9 @@ export function layVerges(track) {
   each((pit.open + 14) / step, (pit.close - 14) / step, (i) => { edge[by][i] = PIT_WALL; });
   track.edge = edge;
 }
+
+// something else runs there: the road of an old oval
+const blocked = (track, x, z) => !!track.course.oval?.line.some(([a, b]) => Math.hypot(a - x, b - z) < 12);
 
 // metres from the centre line to the barrier on that side (+ right), at sample
 // i or between two
@@ -264,9 +270,9 @@ export function country(track, x, z) {
   }
   const d = Math.sqrt(near);
   let y = sum / all;
-  const { heart = [0, 280], relief = 1, over } = track.course;
+  const { heart = [0, 280], relief = 1, over, rim = 0 } = track.course;
   const far = Math.hypot(x - heart[0], z - heart[1]);
-  y += relief * ease(d, 28, 170) * (1 - ease(far, 900, 1400)) * ((noise2(x * 0.0042 + 7, z * 0.0042 + 3) - 0.45) * 17 + (noise2(x * 0.013, z * 0.013 + 5) - 0.5) * 4);
+  y += relief * ease(d, 28, 170) * (1 - ease(far, 900 + rim, 1400 + rim)) * ((noise2(x * 0.0042 + 7, z * 0.0042 + 3) - 0.45) * 17 + (noise2(x * 0.013, z * 0.013 + 5) - 0.5) * 4);
   // the stands and garages are on level ground
   const flat = (1 - ease(Math.abs(x - track.x[0] - 10), over ? 140 : 100, over ? 210 : 170)) * (1 - ease(-(z - track.z[0]), over ? 100 : 40, over ? 150 : 80)) * (1 - ease(z - track.z[0], over ? 30 : 78, over ? 60 : 125));
   y += (track.h[0] - y) * flat;

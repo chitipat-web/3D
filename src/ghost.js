@@ -6,10 +6,18 @@ import { ROAD_HALF } from './ride-physics.js';
 import { solvePose, BONES } from './rider-pose.js';
 import { shave } from './ride-light.js';
 import { once } from './ride-lean.js';
+import { bikeOf } from './bikes.js';
+import { CAR_WHEELS } from './car-rig.js';
 
 const { clamp, smoothstep } = THREE.MathUtils;
 const CROWN = { f: 0.0664, r: 0.104 }; // radius of each tyre's crown
-const BESIDE = 1.35; // metres between two bikes that are level
+// beside: metres between two bikes that are level; close: metres ahead or behind
+// from where on, and up to where, they make room for each other; clear: how
+// near to the camera the ghost fades away; wide: of what it must not cover
+const ROOM = {
+  bike: { beside: 1.35, close: [2.4, 9], clear: [1.1, 3], wide: [0.7, 1.5] },
+  car: { beside: 2.4, close: [5.6, 14], clear: [2.4, 5], wide: [1.3, 2.9] },
+};
 
 // One light mesh from many: corners closer than `h` become one. Corners that
 // face different ways keep their own normal, so thin panels stay two-sided.
@@ -133,7 +141,9 @@ const glass = (uniforms) => new THREE.ShaderMaterial({
 
 export class Ghost {
   constructor(bike, kit, { small = false } = {}) {
-    this.h = small ? 0.021 : 0.016;
+    this.car = !!bikeOf(bike.userData.bike).car;
+    this.room = ROOM[this.car ? 'car' : 'bike'];
+    this.h = (small ? 0.021 : 0.016) * (this.car ? 1.7 : 1);
     this.uniforms = { tint: { value: new THREE.Color() }, strength: { value: 0 } };
     this.mat = glass(this.uniforms);
     // drawn first, so that only the nearest surface shows
@@ -156,12 +166,13 @@ export class Ghost {
       if (o.isMesh || o.visible) for (const c of o.children) if (!this.wheels?.includes(c)) collect(c, list, inv);
       return list;
     };
-    const wheels = ['FrontWheel', 'RearWheel'].map((n) => bike.getObjectByName(n));
+    const wheels = (this.car ? CAR_WHEELS : ['FrontWheel', 'RearWheel']).map((n) => bike.getObjectByName(n));
     this.turn = wheels.map((w) => {
       const m = this.#mesh(simplify(collect(w, [], w.matrixWorld.clone().invert()), this.h));
       m.position.copy(new THREE.Vector3().setFromMatrixPosition(home.clone().multiply(w.matrixWorld)));
       return m;
     });
+    if (this.car) for (const m of this.turn) m.rotation.order = 'YXZ'; // it rolls, and what rolls is steered
     this.wheels = wheels;
     this.#mesh(simplify(collect(bike, [], home), this.h));
 
@@ -198,7 +209,7 @@ export class Ghost {
 
   // the same rider on the same seat, with bones of its own
   addRider(rider) {
-    if (this.rider) return;
+    if (this.rider || this.car) return; // the driver is part of the car
     const parts = [];
     rider.group.traverse((o) => {
       if (!o.isMesh) return;
@@ -227,6 +238,7 @@ export class Ghost {
   }
 
   pose(s) {
+    if (!this.rider) return;
     const { F } = solvePose(s);
     BONES.forEach((n, i) => this.bones[i].matrix.copy(F[n]));
   }
@@ -257,19 +269,20 @@ export class Ghost {
     // two bikes in one place: the ghost moves over to where there is room
     const len = sim.track.length;
     const ds = p.s - sim.pos.s - Math.round((p.s - sim.pos.s) / len) * len;
-    const close = 1 - smoothstep(Math.abs(ds), 2.4, 9);
+    const { beside, close: [level, past], clear: [gone, whole], wide: [slim, long] } = this.room;
+    const close = 1 - smoothstep(Math.abs(ds), level, past);
     const gap = p.off - sim.pos.off;
     if (close > 0 && !this.near) {
       this.side = Math.abs(gap) > 0.25 ? Math.sign(gap) : sim.pos.off > 0 ? -1 : 1;
-      if (Math.abs(sim.pos.off + this.side * BESIDE) > ROAD_HALF) this.side *= -1;
+      if (Math.abs(sim.pos.off + this.side * beside) > ROAD_HALF) this.side *= -1;
     }
     this.near = close > 0;
     this.ds = ds; // metres ahead of the real bike
-    const push = close * Math.max(0, BESIDE - this.side * gap) * this.side;
+    const push = close * Math.max(0, beside - this.side * gap) * this.side;
     this.beside += (push - this.beside) * (jump ? 1 : 1 - Math.exp(-dt * 4));
 
     const { group, roll, body } = this;
-    const tilt = p.lean - p.bank; // against the road
+    const tilt = this.car ? 0 : p.lean - p.bank; // against the road
     group.position.set(p.x + Math.sin(p.mid) * this.beside, p.y - Math.tan(p.bank) * this.beside, p.z + Math.cos(p.mid) * this.beside);
     group.rotation.set(p.bank, p.yaw, p.slope, 'YZX');
     roll.rotation.x = tilt;
@@ -282,18 +295,21 @@ export class Ghost {
     body.rotation.z = (yf - yr) / (FA.x - RA.x) - dive;
     body.position.y = yr - RA.x * body.rotation.z;
     this.spin = (this.spin + p.v * dt) % 1000;
-    this.turn[0].rotation.z = -this.spin / R_FRONT;
-    this.turn[1].rotation.z = -this.spin / R_REAR;
+    this.turn.forEach((w, i) => {
+      const front = this.car ? i < 2 : i === 0;
+      w.rotation.z = -this.spin / (front ? R_FRONT : R_REAR);
+      if (this.car && front) w.rotation.y = -Math.atan((FA.x - RA.x) * p.k);
+    });
     // never a wall in front of the camera, also not of one with a long lens
     const { x, z } = camera.position;
     const [gx, gz, bx, bz] = [group.position.x - x, group.position.z - z, sim.x - x, sim.z - z];
     const d = Math.hypot(gx, gz);
     const frame = 2 * d * Math.tan((camera.fov * Math.PI) / 360); // metres from top to bottom, there
-    let clear = smoothstep(d, 1.1, 3) * smoothstep(frame, 1.2, 2.6);
+    let clear = smoothstep(d, gone, whole) * smoothstep(frame, 1.2, 2.6);
     // nor over the bike itself, when it is between that and the camera
     const far = Math.hypot(bx, bz) || 1;
     const along = (gx * bx + gz * bz) / far;
-    const wide = 0.7 + (1.5 * Math.abs(bx * Math.sin(sim.yaw) + bz * Math.cos(sim.yaw))) / far; // seen from the side
+    const wide = slim + (long * Math.abs(bx * Math.sin(sim.yaw) + bz * Math.cos(sim.yaw))) / far; // seen from the side
     const across = Math.abs(gx * bz - gz * bx) / far;
     clear *= 1 - 0.8 * smoothstep(far - along, 0.4, 1.1) * smoothstep(along, 0, 1) * (1 - smoothstep(across, wide * 0.55, wide));
     this.uniforms.strength.value = this.shown * (0.12 + 0.88 * clear);

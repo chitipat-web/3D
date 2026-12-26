@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import { makeEngineDSP } from '../src/engine-dsp.js';
 import { RevModel } from '../src/engine-rev.js';
-import { BIKES, bikeOf, isBike } from '../src/bikes.js';
+import { BIKES, TWO_WHEELS, bikeOf, isBike } from '../src/bikes.js';
 
 const BIKE = bikeOf(process.argv.find(isBike));
 const { idle: IDLE_RPM, limit: REDLINE_RPM } = BIKE;
@@ -109,7 +109,7 @@ const hard = (id) => {
   return s;
 };
 if (BIKE.id === 'zx6r') {
-  const h = Object.keys(BIKES).map((id) => [id, hard(id)]);
+  const h = TWO_WHEELS.map((id) => [id, hard(id)]);
   ok(Math.max(...h.map(([, v]) => v)) === h[1][1], `the R6 sounds hardest: ${h.map(([id, v]) => `${id} ${v.toFixed(1)}`).join(', ')} dB of high notes`);
 }
 

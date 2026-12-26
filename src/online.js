@@ -150,7 +150,7 @@ export class Online {
 
   // how fast the computer riders have to be, as a share of what the bike can do
   #skill({ level = 'own', course, real }) {
-    return skillOf(level, course, real, this.ride.fastest(course, real)?.t);
+    return skillOf(level, course, real, this.ride.fastest(course, real)?.t, this.ride.kind.car);
   }
 
   show(tab = this.tab) {
@@ -387,6 +387,11 @@ export class Online {
   }
 
   // ---------------------------------------------------------------- the board
+  // racing cars have a table of their own
+  #table(course) {
+    return this.ride.kind.car ? `${course}-f1` : course;
+  }
+
   async #list(o = {}) {
     Object.assign(this.at, o);
     const { course, real } = this.at;
@@ -400,7 +405,7 @@ export class Online {
     $('#board-again').hidden = true;
     let got;
     try {
-      got = await board.list(course, real, saved('zx6r-who'));
+      got = await board.list(this.#table(course), real, saved('zx6r-who'));
     } catch {
       if (asked !== this.asked) return;
       list.replaceChildren();
@@ -420,9 +425,9 @@ export class Online {
       const li = el('li', { className: r.who === who ? 'you' : '' }, b);
       return li;
     }));
-    $('#board-say').textContent = !top.length ? 'ยังไม่มีใครทำเวลาไว้ เป็นคนแรกได้เลย'
+    $('#board-say').textContent = (this.ride.kind.car ? 'ตารางของรถ F1 · ' : '') + (!top.length ? 'ยังไม่มีใครทำเวลาไว้ เป็นคนแรกได้เลย'
       : me ? `คุณอยู่อันดับ ${me.rank} จาก ${count} คน · ${time(me.ms)}`
-      : best ? `เวลาของคุณ ${time(best * 1000)} ยังไม่ขึ้นตาราง` : `มี ${count} คนในตาราง ลองทำเวลาดู`;
+      : best ? `เวลาของคุณ ${time(best * 1000)} ยังไม่ขึ้นตาราง` : `มี ${count} คนในตาราง ลองทำเวลาดู`);
   }
 
   // their lap as the ghost of the next ride
@@ -432,7 +437,7 @@ export class Online {
     this.sound();
     try {
       const { course, real } = this.at;
-      const { name, lap } = await board.lap(course, real, r.who);
+      const { name, lap } = await board.lap(this.#table(course), real, r.who);
       const { ride } = this;
       if (ride.active || ride.loading) return;
       ride.setCourse(course);
@@ -471,7 +476,7 @@ export class Online {
     if (!server() || saved(SEND) !== 'on') return;
     const lap = this.ride.fastest(course, real);
     if (!lap) return;
-    const got = await board.send({ name: this.name, look: this.look(), course, real, ms: Math.round(lap.t * 1000), len: +this.ride.lengthOf(course).toFixed(1), s: lap.s, o: lap.o, lead: lap.lead });
+    const got = await board.send({ name: this.name, look: this.look(), course: this.#table(course), real, ms: Math.round(lap.t * 1000), len: +this.ride.lengthOf(course).toFixed(1), s: lap.s, o: lap.o, lead: lap.lead });
     if (got.who) saved('zx6r-who', got.who);
     return got;
   }

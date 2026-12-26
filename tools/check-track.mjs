@@ -13,8 +13,10 @@ const check = (name, value, lo, hi, unit = '') => {
 const max = (a) => a.reduce((m, v) => Math.max(m, v), -Infinity);
 const min = (a) => a.reduce((m, v) => Math.min(m, v), Infinity);
 
+const tight = course.id === 'monza'; // its first chicane turns within 14 m
+
 // how high it goes, m, how steeply, %, its longest straight, m, and how round its crests are, m
-const LIE = { hills: [[25, 45], [6, 11], [300, 900], [700, 4000]], straight: [[15, 30], [2, 6], [1150, 1500], [700, 4000]], buriram: [[1, 5], [0.05, 1], [850, 1100], [4000, 1e6]] }[course.id];
+const LIE = { hills: [[25, 45], [6, 11], [300, 900], [700, 4000]], straight: [[15, 30], [2, 6], [1150, 1500], [700, 4000]], buriram: [[1, 5], [0.05, 1], [850, 1100], [4000, 1e6]], monza: [[11, 16], [0.8, 4], [1000, 1500], [700, 1e6]] }[course.id];
 check('highest above the lowest point', max(t.h) - min(t.h), ...LIE[0], ' m');
 check('steepest climb', max(t.climb) * 100, ...LIE[1], ' %');
 check('steepest way down', -min(t.climb) * 100, ...LIE[1], ' %');
@@ -59,7 +61,7 @@ for (let i = 0; i < t.n; i++) for (const off of [1 - t.wall(i, -1), -ROAD_HALF, 
 }
 check('bike above or below the road as drawn', gap, 0, 0.002, ' m');
 check('largest step in 20 cm', step, 0, 0.02, ' m');
-check('largest change of slope in 20 cm', slope * 100, 0, 0.4, ' %');
+check('largest change of slope in 20 cm', slope * 100, 0, tight ? 1.2 : 0.4, ' %'); // the most of it far off the road, inside the chicane
 
 // the shoulder runs into the country round it
 let edge = 0;
@@ -77,7 +79,7 @@ check('steepest shoulder', steep * 100, 0, 25, ' %');
 {
   const both = [...t.edge.l, ...t.edge.r];
   check('barrier nearest to the road', min(both), ROAD_HALF + 3, WALL, ' m');
-  check('sharpest turn of the barrier line', max([t.edge.l, t.edge.r].flatMap((e) => [...e].map((v, i) => Math.abs(e[t.at(i + 1)] - v) / t.step))), 0, 0.6);
+  check('sharpest turn of the barrier line', max([t.edge.l, t.edge.r].flatMap((e) => [...e].map((v, i) => Math.abs(e[t.at(i + 1)] - v) / t.step))), 0, tight ? 1 : 0.6);
   check('least run-off outside a corner', min(t.corners.map((c) => max(Array.from({ length: c.b - c.a }, (_, j) => t.wall(c.a + j, c.out))))), 20, 40, ' m');
   // behind the barrier there is room before the next part of the circuit
   let room = 60;
@@ -154,7 +156,7 @@ for (const real of [false, true]) {
     if (s.fall) falls++;
   }
   const name = real ? 'realistic' : 'easy';
-  check(`${name}: least weight on the tyres`, lo, ...(course.id === 'buriram' ? [0.95, 1] : [0.65, 0.95]));
+  check(`${name}: least weight on the tyres`, lo, ...(course.id === 'buriram' || tight ? [0.95, 1] : [0.65, 0.95]));
   check(`${name}: most`, hi, 1.05, 1.3);
   check(`${name}: falls`, falls, 0, 0);
 }

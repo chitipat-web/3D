@@ -22,6 +22,7 @@ export class RevModel {
     this.high = 16000 / bike.limit;
     this.pull = Math.max(...bike.torque.map(([, nm]) => nm)) / 70.8;
     this.inertia = (INERTIA * bike.cc) / 636;
+    this.heavy = bike.car ? 4 : 1; // friction, and what holds it at idle
     this.rpm = 0;
     this.throttle = 0; // where the hand is, 0..1
     this.state = 'off'; // off, crank, run
@@ -71,14 +72,14 @@ export class RevModel {
     this.throttle += Math.max(-step, Math.min(step, (run ? hand : 0) - this.throttle));
     const w = this.rpm;
     const { idle: slow, limit } = this.bike;
-    let T = -(2.2 + 0.00095 * w + (w > 700 ? 3.2 * (1 - this.throttle) : 0));
+    let T = -(2.2 + 0.00095 * w + (w > 700 ? 3.2 * (1 - this.throttle) : 0)) * this.heavy;
     if (run) {
       if (w > limit - CUT) this.limit = true;
       else if (w < limit - BACK) this.limit = false;
       if (!this.limit) T += torque(w * this.high) * this.pull * this.throttle ** 0.75;
       // idle control, with a flare after the first fire
       const idle = slow + 700 * Math.exp(-this.time / 0.9);
-      if (this.throttle < 0.05 && w < idle + 150) T += Math.max(-2, Math.min(11, 5.6 + (idle - w) * 0.022));
+      if (this.throttle < 0.05 && w < idle + 150) T += Math.max(-2, Math.min(11, 5.6 + (idle - w) * 0.022)) * this.heavy;
     }
     this.rpm = Math.max(0, w + ((T / this.inertia) * dt * 60) / (2 * Math.PI));
     if (!run && this.rpm < 90) this.rpm = 0;

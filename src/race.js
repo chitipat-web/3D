@@ -8,6 +8,7 @@ import { BIKE_IDS, bikeOfLook } from './bikes.js';
 import { Loan } from './loan.js';
 import { Bots } from './bots.js';
 import { box } from './grid.js';
+import { CAR_WHEELS } from './car-rig.js';
 import { Revs, heardFrom } from './crowd.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -83,9 +84,12 @@ export class Race {
     this.ride = ride;
     const { track, hooks, parts, rider, light, bike, kind, scene, renderer } = ride;
     const others = this.room.riders.filter((r) => r.in && r.id !== this.you);
+    // racing cars stand further apart, on every phone alike
+    const cars = this.room.riders.some((r) => r.in && bikeOfLook(r.look).car);
+    this.boxOf = (k) => box(k, cars);
     const models = (ride.models ??= new Map()); // kept from one race to the next
     const own = hooks.look();
-    const wheels = [parts.FrontWheel, parts.RearWheel];
+    const wheels = kind.car ? CAR_WHEELS.map((n) => bike.getObjectByName(n)) : [parts.FrontWheel, parts.RearWheel];
     const need = new Map(others.map((r) => [JSON.stringify(r.look), r.look]));
     for (const [k, m] of models) if (!need.has(k)) {
       drop(m);
@@ -100,11 +104,11 @@ export class Race {
       for (const id of BIKE_IDS) {
         const some = [...need].filter(([k, look]) => !models.has(k) && bikeOfLook(look).id === id);
         if (!some.length) continue;
-        const loan = id === kind.id ? null : new Loan(id, rider);
+        const loan = id === kind.id ? null : new Loan(id, kind.car ? await hooks.biker() : rider);
         for (const [k, look] of some) {
           await wait();
           if (loan) {
-            put(k, loan.with(look, (other) => modelOf({ bike: other, rider, light })));
+            put(k, loan.with(look, (other, on) => modelOf({ bike: other, rider: on, light })));
             continue;
           }
           hooks.dress(look);
@@ -122,7 +126,7 @@ export class Race {
     this.rivals = others.map((r) => {
       const bike = new Rival(track, models.get(JSON.stringify(r.look)), { id: r.id, name: r.name, color: COLORS[r.id] });
       scene.add(bike.group);
-      return { id: r.id, bot: !!r.bot, bike, kind: bikeOfLook(r.look), revs: new Revs(bikeOfLook(r.look)), d: null, follow: new Follow(track), s: -1e9, box: box(r.grid) };
+      return { id: r.id, bot: !!r.bot, bike, kind: bikeOfLook(r.look), revs: new Revs(bikeOfLook(r.look)), d: null, follow: new Follow(track), s: -1e9, car: bikeOfLook(r.look).car, box: this.boxOf(r.grid) };
     });
     this.shadows = new Shadows(renderer, this.rivals.length);
     scene.add(this.shadows.group);
@@ -160,7 +164,7 @@ export class Race {
   start() {
     const { ride, me } = this;
     const { track, sim } = ride;
-    const { back, off } = box(Math.max(0, me.grid));
+    const { back, off } = this.boxOf(Math.max(0, me.grid));
     const i = track.at(track.n - Math.round(back / track.step));
     sim.reset(i, off, track.n * track.step - back - i * track.step);
     sim.lapOn = false;
@@ -181,7 +185,7 @@ export class Race {
     else if (!bots && this.rivals.some((r) => r.bot)) {
       const { t } = this;
       const riders = room.riders.filter((r) => r.bot && r.in);
-      this.bots = new Bots(ride.track, riders, { ...room.race, run: room.run }, box, (r) => (t > 0 && this.rivals.find((o) => o.id === r.id)?.follow.at(t)) || null);
+      this.bots = new Bots(ride.track, riders, { ...room.race, run: room.run }, this.boxOf, (r) => (t > 0 && this.rivals.find((o) => o.id === r.id)?.follow.at(t)) || null);
     }
   }
 
@@ -230,7 +234,7 @@ export class Race {
     const { held, t } = this;
     if (sim.held && !held) this.went = t;
     sim.held = held;
-    sim.tow = held ? 0 : draft({ s: this.s, off: sim.pos.off }, this.rivals.filter((r) => r.q).map((r) => r.q), this.ride.track.length);
+    sim.tow = held ? 0 : draft({ s: this.s, off: sim.pos.off }, this.rivals.filter((r) => r.q).map((r) => Object.assign(r.q, { car: r.car })), this.ride.track.length);
   }
 
   after(dt) {
@@ -252,7 +256,7 @@ export class Race {
       const { bots } = this;
       if (bots) {
         const laps = bots.laps;
-        bots.update(t, [{ s: this.s, off: sim.pos.off, v: sim.v }, ...this.rivals.filter((r) => !r.bot && r.q).map(({ q }) => ({ s: q.s, off: q.off, v: q.v }))]);
+        bots.update(t, [{ s: this.s, off: sim.pos.off, v: sim.v, car: sim.car }, ...this.rivals.filter((r) => !r.bot && r.q).map(({ q, car }) => ({ s: q.s, off: q.off, v: q.v, car }))]);
         if (bots.laps !== laps) this.#report();
       }
       const now = performance.now();
@@ -322,7 +326,10 @@ export class Race {
       if (d > 70) break;
       const { position: p, rotation } = r.bike.group;
       const [c, s] = [Math.cos(rotation.y), Math.sin(rotation.y)];
-      tell(r.id, wheel.set(p.x - 0.75 * c, p.y, p.z + 0.75 * s), way.set(c * r.q.v, 0, -s * r.q.v));
+      way.set(c * r.q.v, 0, -s * r.q.v);
+      const { car } = r.kind;
+      const back = car ? 2 : 0.75;
+      for (const w of car ? [-0.79, 0.79] : [0]) tell(`${r.id} ${w}`, wheel.set(p.x - back * c + w * s, p.y, p.z + back * s + w * c), way);
     }
   }
 

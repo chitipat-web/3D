@@ -30,14 +30,19 @@ export const LAYOUTS = {
     forkZ: 0.105, outer: 0.222, clamps: [0.47, 0.645, 0.668], pivot: [-0.131, 0.417], crank: [0.075, 0.4],
     sprocket: [-0.068, 0.426], teeth: [16, 42],
   },
+  // Formula One car of 2026: of all this only its size and wheels mean something
+  f1: {
+    spec: { length: 5.39, width: 1.9, height: 1.12, wheelbase: 3.4, seatHeight: 0.79, groundClearance: 0.042, rake: 24, trail: 0.1 },
+    forkZ: 0.105, outer: 0.222, clamps: [0.47, 0.645, 0.668], pivot: [-1.2, 0.4], crank: [-0.7, 0.3], sprocket: [-1, 0.3], teeth: [16, 42], wheels: [0.3525, 0.355],
+  },
 };
 const v = () => new THREE.Vector3();
 
 export let BIKE = '';
 export let SPEC;
 export let RAKE;
-export const R_FRONT = 0.3; // 120/70 ZR17
-export const R_REAR = 0.315; // 180/55 ZR17
+export let R_FRONT = 0.3; // 120/70 ZR17
+export let R_REAR = 0.315; // 180/55 ZR17
 export const FA = v(); // front axle
 export const RA = v(); // rear axle
 
@@ -71,6 +76,7 @@ export function useLayout(id) {
   BIKE = LAYOUTS[id] ? id : 'zx6r';
   SPEC = L.spec;
   RAKE = SPEC.rake * DEG;
+  [R_FRONT, R_REAR] = L.wheels || [0.3, 0.315];
   FA.set(SPEC.wheelbase / 2, R_FRONT, 0);
   RA.set(-SPEC.wheelbase / 2, R_REAR, 0);
   SD.set(-Math.sin(RAKE), Math.cos(RAKE), 0);

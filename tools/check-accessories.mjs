@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { buildBike, paintFor } from '../src/models.js';
 import { useLayout } from '../src/layout.js';
-import { BIKE_IDS, isBike } from '../src/bikes.js';
+import { TWO_WHEELS, isBike } from '../src/bikes.js';
 import { Kit, SETS, itemsFor } from '../src/accessories.js';
 
 let bad = 0;
@@ -64,7 +64,7 @@ const points = (m) => {
   const p = m.geometry.attributes.position;
   return Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
 };
-for (const kind of BIKE_IDS.filter((id) => !isBike(process.argv[2]) || id === process.argv[2])) {
+for (const kind of TWO_WHEELS.filter((id) => !isBike(process.argv[2]) || id === process.argv[2])) {
   useLayout(kind);
   const ITEMS = itemsFor(kind);
   console.log(`--- ${kind}`);

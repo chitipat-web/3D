@@ -11,7 +11,10 @@ const wrap = (a) => atan2(sin(a), cos(a));
 const RATE = 30; // pictures a second; in between, everything moves evenly
 const LENGTH = 300; // seconds kept
 // numbers that change evenly from one picture to the next...
-const EVEN = ['x', 'z', 'v', 'lean', 'leanRate', 'kappa', 'rpm', 'thr', 'brk', 'front', 'rear', 'shake', 'dist', 'hit', 'slide', 'pitch', 'useF', 'useR', 'locked', 'wash', 'tc', 'abs', 'heatF', 'heatR'];
+const EVEN = ['x', 'z', 'v', 'lean', 'leanRate', 'kappa', 'rpm', 'thr', 'brk', 'front', 'rear', 'shake', 'dist', 'hit', 'slide', 'pitch', 'useF', 'useR', 'locked', 'wash', 'tc', 'abs', 'heatF', 'heatR', 'angle', 'flat', 'side', 'glow', 'charge'];
+// what only a racing car has: the turn of its wheels, its flaps, the pull
+// sideways, hot brakes, the battery
+const CAR = ['angle', 'flat', 'side', 'glow', 'charge'];
 // ...those that run on as long as the same thing goes on, by what goes on...
 const RUN = { lapTime: 'lap', fallT: 'fall', fallTurn: 'fall', ghostT: 'ghost' };
 // ...and those that hold until the next picture.
@@ -79,7 +82,7 @@ export class Film {
     const o = (this.count % this.size) * W;
     const put = (name, v) => (this.data[o + AT[name]] = v);
     for (const n of ['x', 'z', 'yaw', 'v', 'lean', 'leanRate', 'kappa', 'rpm', 'thr', 'brk', 'dist', 'hit', 'gear', 'lap', 'lapTime']) put(n, sim[n]);
-    for (const n of ['slide', 'pitch', 'wash', 'tc', 'abs']) put(n, +L[n] || 0);
+    for (const n of ['slide', 'pitch', 'wash', 'tc', 'abs', ...CAR]) put(n, +L[n] || 0);
     put('t', this.t);
     put('locked', +L.locked || 0);
     put('front', sim.front.x);
@@ -165,6 +168,7 @@ export function act(who, film, t, dt = 0) {
   const { limits: L, track } = who;
   for (const n of ['x', 'z', 'yaw', 'v', 'lean', 'leanRate', 'kappa', 'rpm', 'thr', 'brk', 'dist', 'hit', 'gear', 'lap', 'lapTime']) who[n] = s[n];
   for (const n of ['slide', 'pitch', 'wash', 'tc', 'abs', 'locked']) L[n] = s[n];
+  if (who.car) for (const n of CAR) L[n] = s[n];
   Object.assign(L.use, { f: s.useF, r: s.useR });
   Object.assign(L.heat, { f: s.heatF, r: s.heatR });
   who.front.x = s.front;
@@ -179,8 +183,9 @@ export function act(who, film, t, dt = 0) {
   who.fall = s.fall < 0 ? null : Object.assign(film.falls[s.fall].fall, { t: s.fallT, turn: s.fallTurn });
   // wheels, as in RideSim
   const turn = (who.fall ? max(0, 1 - who.fall.t * 0.5) : 1) * dt * s.v;
-  who.spin.f = (who.spin.f + (turn / 0.3) * (s.locked > 0.5 ? 0.05 : 1 - 0.1 * s.wash)) % (PI * 2);
-  who.spin.r = (who.spin.r + (turn / 0.315) * (who.real && s.useR > 1 ? 1 + (s.useR - 1) * 1.5 : 1)) % (PI * 2);
+  const [front, rear] = who.car ? who.bike.wheelR : [0.3, 0.315];
+  who.spin.f = (who.spin.f + (turn / front) * (s.locked > 0.5 ? 0.05 : 1 - 0.1 * s.wash)) % (PI * 2);
+  who.spin.r = (who.spin.r + (turn / rear) * (who.real && s.useR > 1 ? 1 + (s.useR - 1) * 1.5 : 1)) % (PI * 2);
   who.pos = track.locate(s.x, s.z, s.i);
   const r = track.surface(who.pos, who.under);
   who.road = { y: r.y, ...who.heading(s.yaw), weight: 1 };

@@ -3,7 +3,7 @@
 import { Room, SEATS, cleanLook, cleanName, cleanRace } from '../server/src/room.js';
 import { judge } from '../server/src/board.js';
 import { COURSES } from '../src/ride-courses.js';
-import { STOCK, Track } from '../src/ride-physics.js';
+import { STOCK, Track, stockOf } from '../src/ride-physics.js';
 import { pilotLap } from '../src/tuning.js';
 
 let bad = 0;
@@ -216,6 +216,13 @@ ok(cleanName('ก้องกู้ภัยสายซิ่งที่หน
   for (const [id, c] of Object.entries(COURSES)) for (const real of [true, false]) {
     const track = new Track(c);
     for (const l of [true, false].map((standing) => pilotLap(STOCK, track, standing, real))) ok(judge({ ...lap, course: id, real, ms: Math.round(l.t * 1000), len: track.length, s: [...l.s], o: [...l.o] }).lap, `so is a real one, ${id}, ${real ? 'real' : 'easy'}: ${l.t.toFixed(2)} s`);
+  }
+  const car = { ...lap, look: { bike: 'f1', paint: 'agni' } };
+  for (const [id, c] of Object.entries(COURSES)) for (const real of [true, false]) {
+    const track = new Track(c);
+    const l = pilotLap(stockOf('f1'), track, false, real);
+    const o = { ...car, course: `${id}-f1`, real, ms: Math.round(l.t * 1000), len: track.length, s: [...l.s], o: [...l.o] };
+    ok(judge(o).lap?.look.bike === 'f1' && judge({ ...o, course: id }).no === 'place' && judge({ ...o, look: lap.look }).no === 'place', `the racing car has a board of its own, ${id}, ${real ? 'real' : 'easy'}: ${l.t.toFixed(2)} s`);
   }
   for (const [what, more] of [['no circuit', { course: '../x' }], ['too fast', { ms: 40e3 }], ['times that run back', { s: s.map((v, i) => (i === 50 ? 0 : v)) }], ['times that do not add up', { ms: 86e3 }], ['a line that is not one', { o: [1, 2] }], ['words for figures', { s: s.map(String) }], ['nothing', null]]) ok(judge(more && { ...lap, ...more }).no, `turned away: ${what}`);
 }

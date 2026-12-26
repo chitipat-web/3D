@@ -14,6 +14,7 @@ const TONES = {
   zx6r: { light: new THREE.Color(0.2, 1, 0.03), paint: '#76d61c', line: 'rgba(126,211,33,0.55)' },
   r6: { light: new THREE.Color(0.03, 0.3, 1.5), paint: '#2f7dff', line: 'rgba(60,130,255,0.6)' },
   cbr600rr: { light: new THREE.Color(1.35, 0.07, 0.04), paint: '#f0382c', line: 'rgba(240,60,44,0.6)' },
+  f1: { light: new THREE.Color(1.3, 0.62, 0.05), paint: '#f2b52c', line: 'rgba(245,190,60,0.6)' },
 };
 const toneOf = (kind) => TONES[kind?.id] || TONES.zx6r;
 const COOL = new THREE.Color(0.86, 0.95, 1);
@@ -230,9 +231,18 @@ export class Garage {
     if (!contact) return;
     const mat = contact.material.clone();
     mat.opacity = 0.85;
-    const s = new THREE.Mesh(contact.geometry, mat);
+    this.under?.removeFromParent();
+    this.under?.material.dispose();
+    const s = (this.under = new THREE.Mesh(contact.geometry, mat));
     s.position.z = 0.004;
+    s.scale.setScalar(1 / this.group.scale.x);
     this.floor.add(s);
+  }
+
+  // the hall for a bike, or for a car, which needs more of it
+  size(k) {
+    this.group.scale.setScalar(k);
+    this.group.updateMatrixWorld(true);
   }
 
   // for that bike; lettered: its names too, once their typeface is there

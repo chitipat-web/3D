@@ -44,4 +44,17 @@ export const SOUNDS = {
     gp: { body: [[0.196, 0.06, 0.97, 1300]] },
     full: { box: [0.13, 0.052, 0.921, 9000], link: [0.95, 0.05, 0.882, 3680], body: [[0.352, 0.0472, 0.63, 900]] },
   },
+  // The racing car's: a V6 of 80 x 53 mm, by the rules at 90 degrees and with
+  // three crank pins, so that it fires after 90 and 150 degrees in turn: the
+  // growl. Both banks blow through one turbine (the box here) and out of one pipe.
+  f1: {
+    bore: 0.08, stroke: 0.053, rod: 0.112, squeeze: 16, fire: [0, 240, 480, 90, 330, 570], join: [[0, 1, 2], [3, 4, 5]],
+    out: [0.0265, 0.0105, 112, 392], into: [0.0315, 0.012, 322, 604], trim: [1.012, 0.99, 1.004, 0.986, 1.01, 0.998],
+    boost: 3.1, breathe: 1.5, whistle: 1.3, hum: 0.03, hush: 0.16, // the turbine takes most of the bang away
+    horn: 0.14, duct: [0.7, 0.13, 0.95, 5000], teeth: 34, rear: 52, tick: 0.9, whine: 1.6, ring: 1.12,
+    stock: {
+      head: [0.34, 0.33, 0.345, 0.335, 0.342, 0.328], headD: 0.04, pair: [0.16, 0.172], pairD: 0.052,
+      box: [0.11, 0.085, 0.72, 5200], link: [0.55, 0.1, 0.96, 9000], body: [[0.62, 0.1, 0.97, 9000]], jet: 0.03, pops: 0.35,
+    },
+  },
 };

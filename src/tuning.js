@@ -7,6 +7,7 @@
 // No page code in here, so it runs in node too (tools/check-tuning.mjs).
 import { along } from './bikes.js';
 import { RideSim, Track, RIDER, STOP, stockOf, torqueAt } from './ride-physics.js';
+import { MOTOR } from './ride-car.js';
 import { LAYOUTS } from './layout.js';
 
 // kg       change of weight
@@ -85,6 +86,11 @@ export const EFFECTS = {
   quickshift: { kg: 0.15, shift: [0.85, 0.5] },
   usb: { kg: 0.1 },
   stacks: { kg: 0.15, torque: [[7000, 0], [9000, -0.3], [11500, 0.5], [13500, 1.1], [16300, 1.2]] },
+  // of the racing car; it stands there on medium tyres
+  f1soft: { grip: 0.022, warm: 4 },
+  f1hard: { grip: -0.02, warm: -8 },
+  f1low: { cda: -0.09, down: -0.55 },
+  f1high: { cda: 0.08, down: 0.4 },
 };
 
 // What is different on the other bikes. R6: slip-ons 1.0 to 1.6 kg lighter and
@@ -142,6 +148,8 @@ export function tune(ids, bike = 'zx6r') {
 export function figures(spec) {
   let ps = 0;
   for (let rpm = 9000; rpm <= spec.bike.limit; rpm += 50) ps = Math.max(ps, ((torqueAt(rpm, spec.bike) + spec.torque(rpm)) * rpm) / 7023.5);
+  // with the electric motor's; the rules weigh the car with its driver, but without fuel
+  if (spec.bike.car) return { kg: spec.mass - spec.bike.load, ps: ps + MOTOR / 735.5 };
   return { kg: spec.mass - RIDER, ps };
 }
 
@@ -167,15 +175,16 @@ export function limitLap(spec, track) {
   const Z = track.lineZ;
   const v = new Float64Array(n);
   const ds = new Float64Array(n);
+  const stop = spec.bike.stop ?? STOP;
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     ds[i] = Math.hypot(X[j] - X[i], Z[j] - Z[i]);
-    v[i] = Math.min(90, sim.cornerSpeed(i, 0.9));
+    v[i] = Math.min(97, sim.cornerSpeed(i, 0.9));
   }
   for (let q = 2 * n; q >= 0; q--) {
     const i = q % n;
     const j = (i + 1) % n;
-    v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * ds[i] * (Math.min(STOP * track.weight(j, v[j]), sim.tyres(v[j], j)) + sim.drag(v[j]) + track.uphill(j))));
+    v[i] = Math.min(v[i], Math.sqrt(v[j] ** 2 + 2 * ds[i] * (Math.min(stop * track.weight(j, v[j]), sim.tyres(v[j], j)) + sim.drag(v[j]) + track.uphill(j))));
   }
   for (let q = 0; q <= 2 * n; q++) {
     const i = q % n;
@@ -199,7 +208,7 @@ export function bench(spec, track) {
     run.step(dt);
     for (const [k, v] of [['t100', 100 / 3.6], ['t200', 200 / 3.6]]) if (!out[k] && run.v >= v) out[k] = (i + (v - v0) / (run.v - v0)) * dt;
   }
-  let [a, b] = [50, 95];
+  let [a, b] = [50, 105];
   while (b - a > 1e-3) {
     const v = (a + b) / 2;
     if (run.pull(v) > run.drag(v)) a = v;
@@ -233,14 +242,15 @@ export function effectText(id, bike) {
     out.push(up > 0 ? `แรงบิดเพิ่มสูงสุด ${up} Nm` : `แรงบิดรอบสูงลดลง ${-down} Nm`);
   }
   if (e.cda) out.push(`${e.cda < 0 ? 'แรงต้านลมลดลง' : 'แรงต้านลมเพิ่มขึ้น'} ${pc(e.cda)}`);
-  if (e.down) out.push(`กดหน้ารถราว ${Math.round((0.6 * e.down * (250 / 3.6) ** 2) / 9.81)} กก. ที่ 250 กม./ชม.`);
+  if (e.down && bike === 'f1') out.push(`แรงกด${e.down > 0 ? 'เพิ่ม' : 'ลด'}ราว ${Math.abs(Math.round((0.6 * e.down * (250 / 3.6) ** 2) / 98.1) * 10)} กก. ที่ 250 กม./ชม.`);
+  else if (e.down) out.push(`กดหน้ารถราว ${Math.round((0.6 * e.down * (250 / 3.6) ** 2) / 9.81)} กก. ที่ 250 กม./ชม.`);
   if (e.turn) out.push(e.turn > 0 ? `พลิกรถไวขึ้น ${pc(e.turn)}` : `แฮนด์หนืดขึ้น ${pc(e.turn)}`);
   if (e.bite) out.push(`เบรกติดไวขึ้น ${pc(e.bite)}`);
   if (e.damping) out.push('แฮนด์แทบไม่สะบัด');
-  if (e.grip) out.push(`เกาะถนนขึ้น ${pc(e.grip)}`);
+  if (e.grip) out.push(`${e.grip > 0 ? 'เกาะถนนขึ้น' : 'เกาะถนนน้อยลง'} ${pc(e.grip)}`);
   if (e.teeth) out.push('อัตราทดจัดขึ้น เร่งแรงขึ้นแต่เกียร์หมดเร็วขึ้น');
   if (e.shift) out.push(`เข้าเกียร์ไวขึ้น ลดเกียร์เร็วขึ้น ${pc(1 - e.shift[1])}`);
-  if (e.warm) out.push(`ยางอุ่นขึ้น ${e.warm} องศาตั้งแต่ออกตัว (โหมดสมจริง)`);
+  if (e.warm) out.push(`${e.warm > 0 ? 'ยางอุ่นขึ้น' : 'ยางเย็นกว่า'} ${Math.abs(e.warm)} องศาตั้งแต่ออกตัว (โหมดสมจริง)`);
   if (!out.length) out.push('แต่งสวยงาม ไม่มีผลต่อการขี่');
   return out.join(' ');
 }

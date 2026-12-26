@@ -11,9 +11,11 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { BIKES, BIKE_IDS, bikeOf, isBike } from './bikes.js';
 import { PAGES } from './bike-pages.js';
+import { CAR_ITEMS, carPiece, kitFor } from './car-kit.js';
+import { CAR_WHEELS, CarDriver } from './car-rig.js';
 import { buildBike, paintBike, paintFor, paintOf, scrapPaint, scrapShapes } from './models.js';
 import { Nooks, showNooks } from './nooks.js';
-import { createEnvironment, addStudioLights, createFloor, loadStudioHDR, STUDIO_HDR } from './studio.js';
+import { createEnvironment, addStudioLights, createFloor, shadeOf, loadStudioHDR, STUDIO_HDR } from './studio.js';
 import { Garage } from './garage.js';
 import { Home, Shots } from './home.js';
 import { Online } from './online.js';
@@ -29,7 +31,7 @@ import { Picture } from './picture.js';
 import { settings, set, onSet, detail, shadows, useSmall } from './settings.js';
 import { ClipPanel } from './clip-panel.js';
 import { Rider } from './rider.js';
-import { Kit, GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
+import { GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
 import { PICTURE, startAgain } from './lost.js';
 import { dropDepth } from './scrap.js';
@@ -67,7 +69,7 @@ const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && qui
 // Where that did not work, the canvas is handed over as in Safari, until there is
 // another version of the game.
 const PAIRS = 'zx6r-pairs';
-const FOUND = 64; // what this version has found out about the phone does not count for the next one
+const FOUND = 65; // what this version has found out about the phone does not count for the next one
 let pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
 // Best of all, the app draws by itself, and calls for each picture (far.js). The
 // canvas stays empty then, and what is under the page is seen through it.
@@ -138,7 +140,7 @@ const keep = (key, value) => {
     localStorage.setItem(key, value);
   } catch {}
 };
-let kind = bikeOf(recall(BIKE)); // which of the three stands there
+let kind = bikeOf(recall(BIKE)); // which of them stands there
 // each has a paint and accessories of its own; the ZX-6R's are where they were before the others came
 const its = (key, { id } = kind) => (id === 'zx6r' ? key : `${key}-${id}`);
 useLayout(kind.id);
@@ -147,12 +149,14 @@ let bike = buildBike(kind.id, currentLivery);
 scene.add(bike);
 let M = bike.userData.materials;
 let rider = null; // built when first needed
-let riderOn = false; // sitting on the bike in the studio
+let waiting = null; // the bikes' rider, while the car stands there
+const seated = { bike: false, car: true }; // is somebody on it in the garage?
+const riderOn = () => seated[kind.car ? 'car' : 'bike'];
 // the shade between its parts, worked out while the title page shows
 const makeNooks = () => {
   const n = new Nooks(renderer, bike, {
     sides: small ? 64 : 80, size: small ? 768 : 1024,
-    turning: ['FrontWheel', 'RearWheel'].map((k) => bike.getObjectByName(k)),
+    turning: ['FrontWheel', 'RearWheel', ...CAR_WHEELS].map((k) => bike.getObjectByName(k)).filter(Boolean),
     skip: (o) => !!rider && o === rider.group,
   });
   n.prepare();
@@ -187,7 +191,7 @@ function setLights(on) {
   M.ledRed.emissiveIntensity = on ? 5 : 0.12;
   M.lampFacets.emissiveIntensity = on ? (night ? 0.9 : 0.12) : 0;
   M.lampCut.emissiveIntensity = on ? (night ? 1.3 : 0.3) : 0;
-  beam.intensity = on ? 10 : 0;
+  beam.intensity = on && !kind.car ? 10 : 0;
   $('#toggle-lights').setAttribute('aria-pressed', String(on));
   kit.lights();
 }
@@ -310,7 +314,22 @@ function applyTheme() {
   }
   if (ride && (ride.active || ride.loading)) ride.applyLook();
 }
-garage.shade(floor.getObjectByName('ContactShadow'));
+// room, shade and light for a bike, or for a car
+function makeRoom() {
+  const shade = shadeOf(kind.car);
+  const old = floor.getObjectByName('ContactShadow');
+  if (shade && old !== shade) {
+    old?.removeFromParent();
+    floor.add(shade);
+  }
+  garage.size(kind.car ? 1.5 : 1);
+  garage.shade(shade);
+  controls.maxDistance = kind.car ? 15 : 10;
+  const side = kind.car ? 3.1 : 1.8;
+  Object.assign(lights.key.shadow.camera, { left: -side, right: side, top: side, bottom: -side });
+  lights.key.shadow.camera.updateProjectionMatrix();
+}
+makeRoom();
 garage.notice(bike, lights.key, lights.fill, lights.hemi, beam);
 applyTheme();
 // only once the studio is wanted: 1.5 MB to fetch, and work for the graphics card
@@ -450,11 +469,13 @@ function measureUp() {
   for (const o of dims.children) o.geometry?.dispose();
   dims.clear();
   const [x0, x1] = PAGES[kind.id].ends;
-  const z = 0.42;
+  const z = SPEC.width / 2 + 0.065;
   dimLine(new THREE.Vector3(RA.x, 0.03, z), new THREE.Vector3(FA.x, 0.03, z), `ฐานล้อ ${fmt(SPEC.wheelbase)}`, new THREE.Vector3(0, 0.05, 0));
   dimLine(new THREE.Vector3(x0, 0, -z), new THREE.Vector3(x1, 0, -z), `ยาว ${fmt(SPEC.length)}`, new THREE.Vector3(0, -0.06, 0));
-  dimLine(new THREE.Vector3(1.12, 0, 0), new THREE.Vector3(1.12, SPEC.height, 0), `สูง ${fmt(SPEC.height)}`, new THREE.Vector3(0.05, 0, 0));
-  dimLine(new THREE.Vector3(-0.3, 0, 0.3), new THREE.Vector3(-0.3, SPEC.seatHeight, 0.3), `เบาะ ${fmt(SPEC.seatHeight)}`, new THREE.Vector3(0.06, -0.15, 0));
+  const x = x1 + 0.11;
+  dimLine(new THREE.Vector3(x, 0, 0), new THREE.Vector3(x, SPEC.height, 0), `สูง ${fmt(SPEC.height)}`, new THREE.Vector3(0.05, 0, 0));
+  if (kind.car) dimLine(new THREE.Vector3(x1, 0.02, -SPEC.width / 2), new THREE.Vector3(x1, 0.02, SPEC.width / 2), `กว้าง ${fmt(SPEC.width)}`, new THREE.Vector3(0.1, 0, 0));
+  else dimLine(new THREE.Vector3(-0.3, 0, 0.3), new THREE.Vector3(-0.3, SPEC.seatHeight, 0.3), `เบาะ ${fmt(SPEC.seatHeight)}`, new THREE.Vector3(0.06, -0.15, 0));
 }
 measureUp();
 function setDims(on) {
@@ -537,12 +558,15 @@ function updateHotspots() {
 // Each preset is a viewing direction; the distance is fitted to the free
 // area between the HUD panels so the whole bike is always in frame.
 const VIEWS = {
+  // (the one of the cockpit is another one in the car: PAGES[...].cockpit)
   front34: { d: [0.72, 0.3, 0.63], t: [0.02, 0.55, 0] },
   side: { d: [0, 0.06, 1], t: [0, 0.55, 0] },
   rear34: { d: [-0.74, 0.34, 0.58], t: [-0.05, 0.55, 0] },
   front: { d: [1, 0.08, 0.0005], t: [0, 0.58, 0] },
   top: { d: [0.0005, 1, 0.004], t: [0, 0.45, 0] },
-  cockpit: { d: [-0.85, 0.75, 0.0005], t: [0.45, 0.92, 0], fixed: 1.15 },
+  get cockpit() {
+    return PAGES[kind.id].cockpit || { d: [-0.85, 0.75, 0.0005], t: [0.45, 0.92, 0], fixed: 1.15 };
+  },
 };
 // the part of the screen that the page leaves for the bike
 const free = { left: 0, right: 1, top: 0, bottom: 1 };
@@ -604,7 +628,7 @@ function fitDistance(dir, target) {
   const up = new THREE.Vector3().setFromMatrixColumn(tmp.matrixWorld, 1);
   let D = 0;
   const c = new THREE.Vector3();
-  for (const q of riderOn ? [...sil, ...RIDER_TOP] : sil) {
+  for (const q of riderOn() && !kind.car ? [...sil, ...RIDER_TOP] : sil) {
     c.copy(q).sub(target);
     const r = Math.abs(c.dot(right));
     const u = Math.abs(c.dot(up));
@@ -617,7 +641,11 @@ function fitDistance(dir, target) {
 const RIDER_TOP = [[0.17, 1.5, 0.12], [0.17, 1.5, -0.12], [0.05, 1.35, 0.3], [0.05, 1.35, -0.3], [-0.3, 1.25, 0]].map((p) => new THREE.Vector3(...p));
 const RIDER = () => ({ livery: currentLivery, detail: small ? 1.35 : 1 });
 function getRider(made = null) {
-  if (!rider) {
+  if (!rider && kind.car) {
+    rider = new CarDriver(bike);
+    rider.group.visible = false;
+    bike.add(rider.group);
+  } else if (!rider) {
     rider = made || new Rider(RIDER());
     rider.setLivery(currentLivery); // it may have changed meanwhile
     rider.group.visible = false;
@@ -626,11 +654,18 @@ function getRider(made = null) {
   }
   return rider;
 }
+if (kind.car) getRider().group.visible = riderOn();
 // the same without holding up the pictures
 let calling = null;
 function callRider() {
+  if (kind.car) return Promise.resolve(getRider());
   if (rider && !calling) return Promise.resolve(rider);
   return (calling ??= new Rider({ ...RIDER(), later: true }).finish(() => pause(4)).then(async (made) => {
+    if (kind.car) { // another one stands there by now
+      waiting ??= made;
+      calling = null;
+      return rider;
+    }
     getRider(made);
     const list = [];
     made.group.traverse((o) => o.isMesh && list.push(o));
@@ -641,8 +676,8 @@ function callRider() {
 }
 function setRider(on) {
   if (!on && !rider) return;
-  riderOn = on;
-  if (on && explodeTarget) explodeBtn.click();
+  seated[kind.car ? 'car' : 'bike'] = on;
+  if (on && explodeTarget && !kind.car) explodeBtn.click();
   getRider().group.visible = on;
   rider.firstPerson(false);
   rider.pose({ tuck: 0.3 });
@@ -666,7 +701,7 @@ function goTo(name, instant = false) {
   if (place === 'garage' && name.endsWith('34')) dir.y *= 0.5; // lower, for the lights on the wall
   dir.normalize();
   const t1 = new THREE.Vector3(...v.t);
-  if (riderOn && !v.fixed) t1.y += 0.13;
+  if (riderOn() && !v.fixed && !kind.car) t1.y += 0.13;
   const p1 = t1.clone().addScaledVector(dir, v.fixed || fitDistance(dir, t1));
   $$('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === name)));
   if (instant || reducedMotion) {
@@ -684,7 +719,7 @@ function refit() {
   if (VIEWS[currentView]?.fixed) return;
   const dir = camera.position.clone().sub(controls.target);
   const t1 = new THREE.Vector3(...VIEWS[currentView in VIEWS ? currentView : 'front34'].t);
-  if (riderOn) t1.y += 0.13;
+  if (riderOn() && !kind.car) t1.y += 0.13;
   dir.normalize();
   tween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: t1.clone().addScaledVector(dir, fitDistance(dir, t1)), t1, start: performance.now(), dur: reducedMotion ? 1 : 700 };
 }
@@ -804,7 +839,7 @@ showPaints();
 $$('[data-view]').forEach((b) => b.addEventListener('click', () => goTo(b.dataset.view)));
 
 // ---------------------------------------------------------------- accessories
-const openKit = () => new Kit(bike, {
+const openKit = () => kitFor(bike, {
   // a new part travels with its group in the exploded view
   onAdd(m, parent) {
     const e = exploders.find((q) => q.obj === parent);
@@ -866,9 +901,9 @@ function showGroup(group = kitGroup) {
   for (const b of $$('#kit-items [data-in]')) {
     b.hidden = b.dataset.in !== group;
     const img = b.querySelector('img');
-    if (!b.hidden && pictures && !img.src && pictures[img.alt]) img.src = 'data:image/webp;base64,' + pictures[img.alt];
+    if (!b.hidden && pictures && !img.src && pictures[img.alt]) img.src = (pictures[img.alt].startsWith('data:') ? '' : 'data:image/webp;base64,') + pictures[img.alt];
   }
-  $('#kit-number').hidden = group !== 'body' || !kit.on.has('numbers');
+  $('#kit-number').hidden = group !== 'body' || !(kind.car || kit.on.has('numbers'));
 }
 function fitKit(ids, colors, save = true) {
   kit.set(ids, colors);
@@ -894,6 +929,7 @@ const PIECES = {
   zx6r: () => import('./baked/kit-zx6r.js'),
   r6: () => import('./baked/kit-r6.js'),
   cbr600rr: () => import('./baked/kit-cbr600rr.js'),
+  f1: async () => ({ default: Object.fromEntries(CAR_ITEMS.map(({ id }) => [id, carPiece(id)]).concat([['set-none', carPiece('')]])) }),
 };
 let pictures = null;
 function pieceCard(id, shown, group, name, words) {
@@ -954,7 +990,7 @@ function showItems() {
     });
     $('#kit-groups').append(b);
   }
-  for (const [id, s] of [...Object.entries(SETS), ['none', null]]) {
+  for (const [id, s] of [...(kind.car ? [] : Object.entries(SETS)), ['none', null]]) {
     const ids = s ? s.on.filter((q) => kit.items.some((o) => o.id === q)) : [];
     const b = pieceCard(id, 'set-' + id, 'sets', s ? s.name : 'รถเดิม', s ? `${ids.length} ชิ้น` : 'ถอดของแต่งทั้งหมด');
     b.dataset.set = id;
@@ -994,7 +1030,7 @@ function showItems() {
   const note = $('#kit-note');
   const no = $('#kit-number input');
   no.addEventListener('input', () => {
-    no.value = no.value.replace(/[^0-9]/g, '').slice(0, 3);
+    no.value = no.value.replace(/[^0-9]/g, '').slice(0, kind.car ? 2 : 3);
     if (no.value) fitKit([...kit.on], { number: no.value });
   });
   no.addEventListener('blur', () => (no.value = kit.number));
@@ -1117,7 +1153,7 @@ $('#toggle-dims').addEventListener('click', () => setDims(!dims.visible));
 $('#toggle-hot').addEventListener('click', () => setHotspots(!hotOn));
 const explodeBtn = $('#toggle-explode');
 $('#toggle-rider').addEventListener('click', () => {
-  if (rider) return setRider(!riderOn);
+  if (rider) return setRider(!riderOn());
   say('กำลังให้คนขี่ขึ้นรถ…');
   callRider().then(() => ride.active || ride.loading || setRider(true));
 });
@@ -1157,6 +1193,9 @@ specBtn.addEventListener('click', () => {
 // ---------------------------------------------------------------- which bike
 // Its names and figures on the page: at once, before the bike itself is there.
 function showNames(of = kind) {
+  root.classList.toggle('car', !!of.car); // some words and buttons are others
+  $('#toggle-rider').textContent = $('#ride-rider').textContent = of.car ? 'คนขับ' : 'คนขี่';
+  $('#toggle-rider').setAttribute('aria-pressed', String(riderOn()));
   const { maker, spec } = PAGES[of.id];
   for (const l of $$('.logo')) {
     l.dataset.bike = of.id;
@@ -1254,8 +1293,12 @@ function mount(id) {
   rider?.group.removeFromParent();
   old.removeFromParent();
   scrapShapes(old);
+  // the rider waits for the next bike; the car has a driver of its own
+  if (rider && !kind.car) waiting = rider;
+  rider = null;
   useLayout(id);
   kind = bikeOf(id);
+  if (!kind.car && waiting) rider = waiting;
   currentLivery = paintFor(id, recall(its(COLOUR)));
   bike = buildBike(id, currentLivery);
   M = bike.userData.materials;
@@ -1265,11 +1308,14 @@ function mount(id) {
   setDims(dims.visible);
   pinHotspots();
   setHotspots(hotOn);
-  if (rider) {
+  if (kind.car) getRider().group.visible = riderOn();
+  else if (rider) {
     bike.add(rider.group);
     rider.setLivery(currentLivery);
+    rider.group.visible = riderOn();
     rider.pose({ tuck: 0.3 });
-  }
+  } else if (riderOn()) callRider().then(() => ride.active || ride.loading || setRider(true));
+  makeRoom();
   nooks = makeNooks();
   nooksFrom = 0;
   showNooks(0);
@@ -1535,6 +1581,10 @@ const WARM = 29; // a layer for what is being made ready
     hooks: {
       getRider,
       callRider,
+      // somebody for the seat of a motorcycle, while a car stands there
+      async biker() {
+        return kind.car ? (waiting ??= await new Rider({ ...RIDER(), later: true }).finish(() => pause(4))) : getRider();
+      },
       // what the bike wears, and something else for a moment (src/race.js)
       look: () => ({ bike: kind.id, paint: currentLivery, kit: [...kit.on], color: kit.color, wheel: kit.wheel, number: kit.number }),
       dress({ paint, kit: on, color, wheel, number }) {
@@ -1662,7 +1712,7 @@ const WARM = 29; // a layer for what is being made ready
         setLights(before.lights);
         if (ignition && !idling) toggleEngine();
         if (M.gauge) M.gauge.set({ speed: 0, gear: 'N' });
-        rider.group.visible = riderOn;
+        rider.group.visible = riderOn();
         rider.firstPerson(false);
         rider.pose({ tuck: 0.3 });
         const next = online?.left();

@@ -71,7 +71,7 @@ for (const m of notes) {
   put('fork, mm', (who.front.x - m.front) * 1000, m.t);
   put('bars, deg', (who.steerAngle - m.bars) * 57.3, m.t);
   put('road, deg', Math.max(Math.abs(who.road.bank - m.bank), Math.abs(who.road.slope - m.slope)) * 57.3, m.t);
-  if (who.lap === m.lap) put('lap time, s', who.lapTime - m.lapTime, m.t);
+  if (who.lap === m.lap && m.lapTime >= 0) put('lap time, s', who.lapTime - m.lapTime, m.t);
   if (!!who.fall !== m.down) put('fall missing', 1, m.t);
   if (m.fall && who.fall) {
     put('time in the fall, s', who.fall.t - m.fall.t, m.t);

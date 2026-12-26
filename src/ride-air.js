@@ -424,7 +424,7 @@ export function setLook(look) {
 
 // ---------------------------------------------------------------- hills
 // Three ridges on the horizon: woods, with fields lower down.
-export function createHills({ heart = [0, 280], ridge = 1 } = {}) {
+export function createHills({ heart = [0, 280], ridge = 1, rim = 0 } = {}) {
   const g = new THREE.BufferGeometry();
   const [pos, col, idx] = [[], [], []];
   const N = 640;
@@ -438,7 +438,7 @@ export function createHills({ heart = [0, 280], ridge = 1 } = {}) {
       const top = fold(ca * s * 0.42 + s, sa * s * 0.42 + 9);
       for (let j = 0; j < R; j++) {
         const t = j / (R - 1);
-        const q = r + deep * t;
+        const q = r + rim + deep * t;
         // spurs that run down from the ridge
         const spur = (fold(ca * s * 1.7 + 30 + t * 0.35, sa * s * 1.7 + 30) - 0.5) * 0.62 * sin(t * PI);
         const wood = noise2(a * 61 * (r / 1150), t * 3.4 + s) * 0.6 + noise2(a * 190 * (r / 1150), t * 9 + s) * 0.4;

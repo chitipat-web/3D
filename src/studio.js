@@ -170,7 +170,7 @@ export function addStudioLights(scene, { dark = false, shadowSize = 2048 } = {})
 
 // Soft contact shadow under the bike, as in the press photos: dark and tight
 // where the tyres touch, wide and pale along the body between them.
-function contactShadow() {
+function contactShadow(car = false) {
   if (typeof document === 'undefined') return null;
   const W = 1024;
   const H = 512;
@@ -178,11 +178,12 @@ function contactShadow() {
   c.width = W;
   c.height = H;
   const g = c.getContext('2d');
-  // plane covers x -1.7..1.7, z -0.85..0.85
+  // plane covers x -1.7..1.7, z -0.85..0.85, or for the car twice that
+  const size = car ? 6.8 : 3.4;
   const blob = (x, z, rx, rz, a, core = 0) => {
     g.save();
-    g.translate(((x + 1.7) / 3.4) * W, ((z + 0.85) / 1.7) * H);
-    g.scale((rx / 3.4) * W, (rz / 1.7) * H);
+    g.translate((x / size + 0.5) * W, (z / size + 0.25) * 2 * H);
+    g.scale((rx / size) * W, ((rz * 2) / size) * H);
     const r = g.createRadialGradient(0, 0, core, 0, 0, 1);
     for (let i = 0; i <= 8; i++) {
       const t = i / 8;
@@ -194,27 +195,45 @@ function contactShadow() {
     g.fill();
     g.restore();
   };
-  blob(0, 0, 1.35, 0.52, 0.34);
-  blob(0.05, 0, 0.85, 0.3, 0.3);
-  for (const x of [0.7, -0.7]) {
-    blob(x, 0, 0.42, 0.2, 0.42);
-    blob(x, 0, 0.17, 0.085, 0.8, 0.25);
+  if (car) {
+    blob(-0.2, 0, 3.1, 1.35, 0.34);
+    blob(-0.55, 0, 1.9, 1, 0.72, 0.35);
+    blob(-0.5, 0, 1.5, 0.75, 0.6, 0.3);
+    blob(0.9, 0, 1.1, 0.42, 0.5);
+    blob(2.5, 0, 0.62, 1.12, 0.42);
+    for (const x of [1.7, -1.7]) for (const z of [x > 0 ? 0.81 : 0.7625, x > 0 ? -0.81 : -0.7625]) {
+      blob(x, z, 0.52, 0.36, 0.42);
+      blob(x, z, 0.24, x > 0 ? 0.2 : 0.25, 0.85, 0.35);
+    }
+  } else {
+    blob(0, 0, 1.35, 0.52, 0.34);
+    blob(0.05, 0, 0.85, 0.3, 0.3);
+    for (const x of [0.7, -0.7]) {
+      blob(x, 0, 0.42, 0.2, 0.42);
+      blob(x, 0, 0.17, 0.085, 0.8, 0.25);
+    }
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.7), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size / 2), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false }));
   m.position.z = 0.0012;
   m.renderOrder = -1;
   m.name = 'ContactShadow';
   return m;
 }
 
+// the same shade for one of the car's size, or for a bike again
+export const shadeOf = (() => {
+  const made = {};
+  return (car) => (made[car ? 'car' : 'bike'] ??= contactShadow(car));
+})();
+
 export function createFloor(color) {
   const floor = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshStandardMaterial({ color, roughness: 0.95, metalness: 0 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   floor.name = 'Floor';
-  const cs = contactShadow();
+  const cs = shadeOf(false);
   if (cs) floor.add(cs);
   return floor;
 }

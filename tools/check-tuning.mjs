@@ -4,6 +4,7 @@
 import { itemsFor, SETS } from '../src/accessories.js';
 import { course, track } from './each-course.mjs';
 import { RideSim, STOCK, ROAD_HALF } from '../src/ride-physics.js';
+import { CAR_ITEMS } from '../src/car-kit.js';
 import { EFFECTS, bench, effectText, pilotLap, setupKey, tune } from '../src/tuning.js';
 
 let bad = 0;
@@ -19,7 +20,7 @@ const line = (name, r) => {
 console.log(`     stock: ${stock.kg} kg, ${stock.ps.toFixed(1)} PS, 0-100 ${stock.t100.toFixed(2)} s, 0-200 ${stock.t200.toFixed(2)} s, ${stock.top.toFixed(0)} km/h, lap ${stock.lap.toFixed(2)} s`);
 ok(JSON.stringify(tune([])) === JSON.stringify(STOCK) && setupKey([]) === '', 'no accessories: the stock bike');
 ok(stock.lap < pilotLap(STOCK, track).t, 'the limit lap is quicker than the autopilot');
-const lists = ['zx6r', 'r6', 'cbr600rr'].map((bike) => [bike, itemsFor(bike).map((q) => q.id)]);
+const lists = [...['zx6r', 'r6', 'cbr600rr'].map((bike) => [bike, itemsFor(bike)]), ['f1', CAR_ITEMS]].map(([bike, list]) => [bike, list.map((q) => q.id)]);
 ok(lists.every(([bike, ids]) => ids.every((id) => EFFECTS[id] && effectText(id, bike).length > 5)) && Object.keys(EFFECTS).length === new Set(lists.flatMap(([, ids]) => ids)).size, 'every accessory has an effect and says so');
 
 const one = {};

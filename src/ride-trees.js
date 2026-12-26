@@ -35,24 +35,32 @@ export function plant(track, clear, { small = false, real = false, round: reach 
   };
   const { lake } = track.course;
   const dry = (x, z) => !lake || toShore(lake, x, z) > 1.12;
-  const { near, wide: round, more, warm, open } = track.course.woods;
+  const { near, wide: round, more, warm, open, along = 0, leafy, tall = 1 } = track.course.woods;
   const want = (small ? 1500 : 3400) * more;
   for (let tries = 0; list.length < want && tries < want * 9; tries++) {
     // most of them where one can see them from the road
-    const wide = rnd() < 0.42;
-    const [x0, x1, z0, z1] = wide ? round : near;
-    const x = span(x0, x1);
-    const z = span(z0, z1);
+    let x;
+    let z;
+    if (along && rnd() < along) {
+      const i = Math.floor(rnd() * track.n);
+      const s = rnd() < 0.5 ? -1 : 1;
+      [x, z] = track.point(i, s * (track.wall(i, s) + 8 + 62 * rnd() ** 1.6));
+    } else {
+      const wide = rnd() < 0.42;
+      const [x0, x1, z0, z1] = wide ? round : near;
+      x = span(x0, x1);
+      z = span(z0, z1);
+    }
     const wood = noise2(x * 0.0088 + 2, z * 0.0088 + 6) * 0.68 + noise2(x * 0.031, z * 0.031 + 3) * 0.32;
-    if (wood < 0.5 && rnd() > 0.035) continue;
+    if (wood < (along ? 0.36 : 0.5) && rnd() > 0.035) continue;
     const { y, d, wall, side } = country(track, x, z);
     if (open && side > 0 && rnd() > open) continue;
     if (d < wall + 8 || (d < wall + 17 && rnd() < 0.5) || !free(x, z) || !dry(x, z) || hides(track, x, z)) continue;
     const cold = noise2(x * 0.0061 + 40, z * 0.0061 + 11) + span(-0.07, 0.07);
     const r = rnd();
-    const kind = warm ? (r < 0.46 ? 'lime' : r < 0.94 ? 'oak' : 'poplar') : cold < 0.4 ? (r < 0.72 ? 'spruce' : r < 0.93 ? 'pine' : 'birch') : cold > 0.72 && r < 0.3 ? 'poplar' : r < 0.42 ? 'oak' : r < 0.8 ? 'lime' : r < 0.95 ? 'birch' : 'pine';
+    const kind = leafy ? (r < 0.5 ? 'oak' : r < 0.86 ? 'lime' : r < 0.95 ? 'birch' : 'poplar') : warm ? (r < 0.46 ? 'lime' : r < 0.94 ? 'oak' : 'poplar') : cold < 0.4 ? (r < 0.72 ? 'spruce' : r < 0.93 ? 'pine' : 'birch') : cold > 0.72 && r < 0.3 ? 'poplar' : r < 0.42 ? 'oak' : r < 0.8 ? 'lime' : r < 0.95 ? 'birch' : 'pine';
     // smaller at the edge of a wood
-    add(x, y, z, kind, span(0.72, 1.22) * (0.84 + 0.4 * Math.min(1, Math.max(0, (wood - 0.5) * 5))));
+    add(x, y, z, kind, tall * span(0.72, 1.22) * (0.84 + 0.4 * Math.min(1, Math.max(0, (wood - 0.5) * 5))));
     if (rnd() < 0.32) {
       const [bx, bz] = [x + span(-5, 5), z + span(-5, 5)];
       const q = country(track, bx, bz);

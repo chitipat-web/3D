@@ -8,6 +8,7 @@ import { damperAt } from './accessory-parts.js';
 import { ITEMS, GROUPS } from './accessory-items.js';
 import { itemsFor } from './accessory-others.js';
 import { bikeOf } from './bikes.js';
+import { twill } from './sport-paint.js';
 import { scrap } from './scrap.js';
 
 export { ITEMS, GROUPS, itemsFor };
@@ -35,31 +36,6 @@ export const WHEELS = {
   white: { name: 'ขาว', color: '#e4e5e6', metalness: 0.05, roughness: 0.34 },
   blue: { name: 'น้ำเงิน', color: '#1b49ad', metalness: 0.3, roughness: 0.32 },
 };
-
-// 2x2 twill: bright warp and darker weft tows, each shaded round its width
-function twill() {
-  if (typeof document === 'undefined') return null;
-  const n = 8;
-  const px = 32;
-  const c = document.createElement('canvas');
-  c.width = c.height = n * px;
-  const g = c.getContext('2d');
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const warp = (((i + j) % 4) + 4) % 4 < 2;
-    const [a, b] = warp ? ['#1b1c1e', '#3b3d40'] : ['#0c0d0e', '#1d1f21'];
-    const q = warp ? g.createLinearGradient(i * px, 0, (i + 1) * px, 0) : g.createLinearGradient(0, j * px, 0, (j + 1) * px);
-    q.addColorStop(0, a);
-    q.addColorStop(0.5, b);
-    q.addColorStop(1, a);
-    g.fillStyle = q;
-    g.fillRect(i * px, j * px, px, px);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
 
 function etching() {
   if (typeof document === 'undefined') return null;

@@ -16,11 +16,21 @@ import { edit } from './ride-mesh.js';
 import { nookish } from './nooks.js';
 import { empty, scrap } from './scrap.js';
 import { once } from './ride-lean.js';
+import { bikeOf } from './bikes.js';
+import { CAR_WHEELS } from './car-rig.js';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const CROWN = { f: 0.0664, r: 0.104 }; // radius of each tyre's crown
-const BESIDE = 1.35; // metres between two bikes that are level
+// beside: metres between two that are level; close: from how far ahead or behind
+// on they make room; half: of the picture of its shadow; mid: its middle, and tag:
+// where the name is, above the road, m
+const SIZES = {
+  bike: { beside: 1.35, close: [1.9, 5], half: 1.45, mid: 0.62, tag: 1.62 },
+  car: { beside: 2.35, close: [5.2, 10], half: 2.95, mid: 0.42, tag: 1.3 },
+};
+// how a motorcycle lies on its side, when the real one is a car: see Ride#beds
+const BED = [0, 0, 0, 0.006, 0.026, 0.048, 0.07, 0.092, 0.114, 0.136, 0.16, 0.191, 0.231, 0.275];
 const FINE = 0.0032; // metres the near one may differ from the real surface
 const FAR = [13, 42]; // metres away from which the coarser ones will do
 const GLASS = /^(ScreenGlass|TallScreen)$/;
@@ -29,6 +39,8 @@ const RED = /TailLightLED/; // seen through a lens that is left out
 const ON = { TankLogo: 'tank', TailMark: 'decalTail', SeatLogo: 'tank' };
 const LEAVE = /Logo|Tape|Label|Lens|Facets|GaugeNeedle|RiderVisorSeal/;
 const EDGE = 1024; // width of the picture
+// what is painted on the racing car, by its material: how wide each is in there
+const ART = { tub: 1000, cover: 1000, endplate: 170, wingFlap: 320, rearFlap: 320, rearMain: 300, rearEndplate: 150, wallFront: 190, wallRear: 190, helmet: 220, suit: 160 };
 
 // ---------------------------------------------------------------- the picture
 // All the pictures that are on a bike or its rider, side by side in one. Each
@@ -300,14 +312,15 @@ function lookOf(m, name, M) {
 // which has thinned most of its parts already.
 export function modelOf({ bike, rider, light }) {
   const M = bike.userData.materials;
-  const wheels = ['FrontWheel', 'RearWheel'].map((n) => bike.getObjectByName(n));
+  const { car } = bikeOf(bike.userData.bike);
+  const wheels = (car ? CAR_WHEELS : ['FrontWheel', 'RearWheel']).map((n) => bike.getObjectByName(n));
   bike.updateWorldMatrix(true, true);
   const home = bike.matrixWorld.clone().invert();
-  const names = ['Body', 'Front', 'Rear'];
+  const names = car ? ['Body', ...CAR_WHEELS] : ['Body', 'Front', 'Rear'];
   const inv = [home, ...wheels.map((w) => w.matrixWorld.clone().invert())];
   const sheet = new Sheet();
   const cloth = new Sheet();
-  const parts = [[], [], []];
+  const parts = names.map(() => []);
   const suit = [];
   const glass = [];
   const add = (o, frame, inside) => {
@@ -323,7 +336,7 @@ export function modelOf({ bike, rider, light }) {
       if (!m.visible || (LEAVE.test(o.name) && !under && !RED.test(o.name)) || (m.transparent && !under && !screen && !RED.test(o.name)) || m.type === 'MeshBasicMaterial') continue;
       const map = m.map?.image?.width ? m.map : null;
       const { ppm } = map?.userData ?? {}; // artwork drawn to scale
-      const own = map && !!(under || inside || ppm || /^decal|^number/.test(m.name) || m === M.decalSide || m === M.decalSideL || m === M.decalLower || m === M.decalLowerL || m === M.plate || o.name.includes('Number'));
+      const own = map && !!(under || inside || ppm || /^decal|^number/.test(m.name) || m === M.decalSide || m === M.decalSideL || m === M.decalLower || m === M.decalLowerL || m === M.plate || o.name.includes('Number') || (car && ART[m.name]));
       const want = [...(own ? ['uv'] : []), ...(m.vertexColors ? ['color'] : []), ...(o.isSkinnedMesh ? ['skinIndex', 'skinWeight'] : [])];
       const got = light.lighter(geometry, group, want);
       if (!got.index.length) continue;
@@ -341,7 +354,7 @@ export function modelOf({ bike, rider, light }) {
         look.color.set(0xffffff);
         const host = under && M[under[1]];
         if (host) look.surf = lookOf(host, '', M).surf;
-        (inside ? cloth : sheet).use(map, got.uv, inside ? { 512: 236, 768: 380, 1536: 560 }[map.image.width] || 640 : under ? 420 : ppm ? (map.image.width / ppm) * 520 : map.image.width > 2000 ? 1500 : 200, host ? `#${host.color.getHexString()}` : null);
+        (inside ? cloth : sheet).use(map, got.uv, car ? ART[m.name] || 200 : inside ? { 512: 236, 768: 380, 1536: 560 }[map.image.width] || 640 : under ? 420 : ppm ? (map.image.width / ppm) * 520 : map.image.width > 2000 ? 1500 : 200, host ? `#${host.color.getHexString()}` : null);
       } else if (map) look.color.multiply(tone(map));
       if (screen) glass.push({ g: reduce(got, FINE), matrix, look });
       else (inside ? suit : parts[frame]).push({ g: reduce(got, inside ? FINE * 0.8 : FINE), matrix, look, bone });
@@ -357,8 +370,14 @@ export function modelOf({ bike, rider, light }) {
     for (const c of o.children) walk(c, frame, inside);
   };
   walk(bike, 0, false);
-  const model = { kind: bike.userData.bike, map: sheet.paint(), cloth: cloth.paint(), users: 0 };
+  const model = { kind: bike.userData.bike, car: !!car, map: sheet.paint(), cloth: car ? null : cloth.paint(), users: 0 };
   names.forEach((n, i) => (model[n] = weldAll(parts[i], sheet, false)));
+  model.wheels = names.slice(1);
+  if (car) {
+    model.places = wheels.map((w) => new THREE.Vector3().setFromMatrixPosition(w.matrixWorld).applyMatrix4(home));
+    model.Glass = glass.length ? weldAll(glass, sheet, false) : null;
+    return model;
+  }
   model.Rider = weldAll(suit, cloth, true);
   model.Glass = glass.length ? weldAll(glass, sheet, false) : null;
   model.inverses = rider.skeleton.boneInverses.map((m) => m.clone());
@@ -369,9 +388,9 @@ export function modelOf({ bike, rider, light }) {
 // One user less; without any it is thrown away.
 export function drop(model) {
   if (--model.users > 0) return;
-  for (const n of ['Body', 'Front', 'Rear', 'Rider', 'Glass']) model[n]?.forEach((g) => g.dispose());
+  for (const n of ['Body', ...model.wheels, 'Rider', 'Glass']) model[n]?.forEach((g) => g.dispose());
   scrap(model.map);
-  scrap(model.cloth);
+  if (model.cloth) scrap(model.cloth);
 }
 
 // ---------------------------------------------------------------- a name
@@ -408,10 +427,10 @@ function label(name, color) {
 // ---------------------------------------------------------------- one friend
 export class Rival {
   constructor(track, model, { id, name, color }) {
-    Object.assign(this, { track, model, id, name, color });
+    Object.assign(this, { track, model, id, name, color, car: model.car, size: SIZES[model.car ? 'car' : 'bike'] });
     model.users++;
     this.brake = { value: 3 };
-    this.mats = [coat(model.map, this.brake), coat(model.cloth, this.brake), glassy()];
+    this.mats = [coat(model.map, this.brake), model.cloth && coat(model.cloth, this.brake), glassy()];
     this.group = new THREE.Group();
     this.group.name = 'Rival';
     this.group.visible = false;
@@ -431,14 +450,27 @@ export class Rival {
       return m;
     };
     put(model.Body, this.mats[0]);
-    this.turn = [put(model.Front, this.mats[0]), put(model.Rear, this.mats[0])];
-    withLayout(model.kind, () => {
+    this.turn = model.wheels.map((n) => put(model[n], this.mats[0]));
+    if (model.car) this.turn.forEach((w, i) => {
+      w.position.copy(model.places[i]);
+      w.rotation.order = 'YXZ'; // it rolls, and what rolls is steered
+    });
+    else withLayout(model.kind, () => {
       this.turn[0].position.copy(FA);
       this.turn[1].position.copy(RA);
     });
     if (model.Glass) put(model.Glass, this.mats[2]).renderOrder = 4;
-    // bones of its own; they and the skin move as one (see Tumble)
     this.riderGroup = new THREE.Group();
+    this.tag = label(name, color);
+    this.group.add(this.tag);
+    this.spin = 0;
+    if (!model.car) this.#rider(put);
+    this.restart();
+  }
+
+  // bones of its own; they and the skin move as one (see Tumble)
+  #rider(put) {
+    const { model } = this;
     this.bones = BONES.map((n, i) => {
       const b = new THREE.Bone();
       b.matrixAutoUpdate = false;
@@ -457,10 +489,6 @@ export class Rival {
     });
     this.riderGroup.add(skin);
     this.body.add(this.riderGroup);
-    this.tag = label(name, color);
-    this.group.add(this.tag);
-    this.spin = 0;
-    this.restart();
   }
 
   // somewhere else at once: nothing carries on from before
@@ -502,14 +530,15 @@ export class Rival {
     const len = track.length;
     const ds = q.s - sim.pos.s - Math.round((q.s - sim.pos.s) / len) * len;
     this.ds = ds;
-    const close = sim.fall || falling(q) ? 0 : 1 - smoothstep(Math.abs(ds), 1.9, 5);
+    const { beside, close: [level, past] } = this.size;
+    const close = sim.fall || falling(q) ? 0 : 1 - smoothstep(Math.abs(ds), level, past);
     const gap = q.off - sim.pos.off;
     if (close > 0 && !this.near) {
       this.side = Math.abs(gap) > 0.15 ? Math.sign(gap) : sim.pos.off > 0 ? -1 : 1;
-      if (Math.abs(sim.pos.off + this.side * BESIDE) > ROAD_HALF + 1) this.side *= -1;
+      if (Math.abs(sim.pos.off + this.side * beside) > ROAD_HALF + 1) this.side *= -1;
     }
     this.near = close > 0;
-    const push = close * Math.max(0, BESIDE - this.side * gap) * this.side;
+    const push = close * Math.max(0, beside - this.side * gap) * this.side;
     this.beside += (push - this.beside) * (this.fresh ? 1 : 1 - Math.exp(-dt * 5));
     const off = q.off + this.beside;
 
@@ -524,7 +553,7 @@ export class Rival {
     };
     const yaw0 = p.mid + q.e;
     const yaw = yaw0 + q.turn;
-    const about = FA.x * (down ? Math.exp(-3 * this.down) : 1);
+    const about = this.car ? -0.15 : FA.x * (down ? Math.exp(-3 * this.down) : 1);
     const dx = about * (Math.cos(yaw0) - Math.cos(yaw));
     const dz = -about * (Math.sin(yaw0) - Math.sin(yaw));
     const along = dx * Math.cos(p.mid) - dz * Math.sin(p.mid);
@@ -540,20 +569,27 @@ export class Rival {
     this.tip.position.copy(axle).sub(p3.copy(axle).applyAxisAngle(v3(0, 0, 1), q.tip));
     const { roll, body } = this;
     roll.rotation.x = tilt;
-    roll.position.z = -0.085 * Math.sin(tilt);
-    const bed = world.beds[tilt < 0 ? -1 : 1];
+    roll.position.z = this.car ? 0 : -0.085 * Math.sin(tilt);
+    const bed = world.beds?.[tilt < 0 ? -1 : 1] ?? BED;
     const k = clamp((Math.abs(tilt) / Math.PI - 0.25) * 60, 0, 12.99);
-    roll.position.y = down ? Math.min(1, this.down * 4) * lerp(bed[Math.floor(k)], bed[Math.floor(k) + 1], k % 1) : 0;
-    const up = 1 / Math.max(0.62, Math.cos(tilt)) - 1;
+    roll.position.y = down && !this.car ? Math.min(1, this.down * 4) * lerp(bed[Math.floor(k)], bed[Math.floor(k) + 1], k % 1) : 0;
+    const up = this.car ? 0 : 1 / Math.max(0.62, Math.cos(tilt)) - 1;
     const yf = R_FRONT + CROWN.f * up - FA.y;
     const yr = R_REAR + CROWN.r * up - RA.y;
-    const dive = clamp(-q.a * 0.0022, -0.008, 0.02);
+    const dive = this.car ? clamp(-q.a * 0.00016, -0.004, 0.006) : clamp(-q.a * 0.0022, -0.008, 0.02);
     body.rotation.z = (yf - yr) / (FA.x - RA.x) - dive;
-    body.position.y = yr - RA.x * body.rotation.z;
+    body.position.y = yr - RA.x * body.rotation.z - (this.car ? q.squat * 0.8 : 0);
     // as fast as looks like turning: at speed the spokes would seem to stand still
     const turning = Math.min(q.v / R_REAR, 27) * (down ? Math.max(0, 1 - this.down * 0.5) : 1);
     this.spin = (this.spin + turning * dt) % (Math.PI * 2);
     for (const w of this.turn) w.rotation.z = -this.spin;
+    if (this.car) {
+      const angle = clamp(Math.atan((FA.x - RA.x) * q.k) - q.turn, -0.36, 0.36);
+      this.turn.forEach((w, i) => {
+        if (i < 2) w.rotation.y = down ? 0 : -angle;
+        w.position.y = this.model.places[i].y - body.position.y; // on the road, while the body sinks
+      });
+    }
     this.brake.value = q.brk > 0.05 ? 9 : 3; // as on the real one
     this.speed = q.v;
 
@@ -563,7 +599,7 @@ export class Rival {
     for (const m of this.meshes) m.geometry = m.userData.grades[this.grade];
 
     // the rider
-    const on = seated(q);
+    const on = seated(q) && !this.car;
     this.riderGroup.visible = on;
     if (on && down) {
       if (!this.tumble) {
@@ -589,7 +625,7 @@ export class Rival {
     const { tag } = this;
     const high = clamp(far * 0.034, 0.16, 7);
     tag.scale.set(high * tag.userData.wide, high, 1);
-    tag.position.y = down ? 1 : 1.62 + far * 0.012;
+    tag.position.y = down && !this.car ? 1 : this.size.tag + far * 0.012;
     tag.material.opacity = (0.35 + 0.65 * smoothstep(far, 3, 8)) * (1 - smoothstep(far, 330, 420));
     tag.visible = tag.material.opacity > 0.02 && !world.plain;
   }
@@ -603,10 +639,10 @@ export class Rival {
   dispose() {
     this.group.removeFromParent();
     this.riderGroup.removeFromParent();
-    this.skeleton.dispose();
+    this.skeleton?.dispose();
     scrap(this.tag.material.map);
     this.tag.material.dispose();
-    for (const m of this.mats) m.dispose();
+    for (const m of this.mats) m?.dispose();
     drop(this.model);
   }
 }
@@ -615,13 +651,12 @@ export class Rival {
 // The lamp's own shadow map is only as wide as the real bike. Each friend's
 // outline is drawn small from where the sun is, and laid on the road.
 const SIZE = 192;
-const HALF = 1.45; // metres from the middle of that picture to its edge
 export class Shadows {
   constructor(renderer, count) {
     this.renderer = renderer;
     this.scene = new THREE.Scene();
     this.scene.matrixWorldAutoUpdate = false;
-    this.camera = new THREE.OrthographicCamera(-HALF, HALF, HALF, -HALF, 0.1, 20);
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
     this.black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, fog: false, toneMapped: false });
     this.group = new THREE.Group();
     this.sun = new THREE.Vector3();
@@ -673,13 +708,18 @@ export class Shadows {
       const spot = this.list[i];
       const { target, mesh } = spot;
       const { position: o } = r.group;
-      const mid = p3.copy(o).setY(o.y + 0.62);
+      const { half } = r.size; // metres from the middle of that picture to its edge
+      const mid = p3.copy(o).setY(o.y + r.size.mid);
       if (r.tumble) mid.lerp(r.tumble.pos, 0.3);
       const c = mid.clone();
       camera.position.copy(c).addScaledVector(SUN, 8);
       camera.up.set(0, 1, 0);
       camera.lookAt(c);
       camera.updateMatrixWorld();
+      if (camera.right !== half) {
+        Object.assign(camera, { left: -half, right: half, top: half, bottom: -half });
+        camera.updateProjectionMatrix();
+      }
       // where the edges of that picture meet the road
       const [R, U] = [0, 1].map((k) => new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, k));
       const gx = (ground(o.x + 1, o.z) - ground(o.x - 1, o.z)) / 2;
@@ -687,7 +727,7 @@ export class Shadows {
       const y = ground(o.x, o.z);
       const pos = mesh.geometry.attributes.position;
       [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], n) => {
-        const q = c.clone().addScaledVector(R, a * HALF).addScaledVector(U, b * HALF);
+        const q = c.clone().addScaledVector(R, a * half).addScaledVector(U, b * half);
         // along the light down to the plane of the road
         const over = q.y - (y + gx * (q.x - o.x) + gz * (q.z - o.z));
         const t = over / (SUN.y - gx * SUN.x - gz * SUN.z);

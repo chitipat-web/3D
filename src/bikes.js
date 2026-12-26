@@ -1,4 +1,4 @@
-// The three bikes as the riding model, the sound and the pages know them. No
+// The bikes, and the racing car, as the riding model, the sound and the pages know them. No
 // page code and no shapes in here, so it runs in node and on the server too.
 //
 // gears, power, weight and wheelbase are the makers' figures. The curves between
@@ -51,8 +51,26 @@ export const BIKES = {
     cg: { b: 0.63, h: 0.69, L: 1.37 },
     sound: SOUNDS.cbr600rr,
   }),
+  // A Formula One car to the rules of 2026. `kg` is the least that the rules let
+  // it weigh, driver and tyres included; grip and downforce are in ride-car.js.
+  f1: bike({
+    id: 'f1', name: 'F1', full: 'Formula One', over: 'FORMULA', year: '2026', file: 'formula-one-2026', cc: 1600, number: '96', aid: 'TC',
+    car: true, tyre: 0.351, wheelR: [0.3525, 0.355],
+    liveries: ['naga', 'agni', 'chang'],
+    primary: 1.6, final: 3.2, gears: [2.81, 2.09, 1.662, 1.393, 1.209, 1.07, 0.963, 0.879],
+    // the engine alone: 400 kW from 10,500 rpm, where the rules let it burn no
+    // more fuel; the electric motor's 350 kW come on top
+    torque: [[0, 0], [4000, 215], [6000, 296], [8000, 345], [9500, 361], [10500, 364], [11500, 333], [12500, 303], [13200, 240], [13600, 0]],
+    idle: 4000, limit: 13000,
+    up: [7600, 4500], down: [4300, 3300], guard: 12300, launch: 9800, pause: 0.15,
+    closed: [30, 95], through: 0.95, wheels: 46, crank: 0.045,
+    kg: 768, load: 32, cda: 1.22, down4: 4.3, stop: 50,
+    cg: { b: 1.55, h: 0.29, L: 3.4 },
+    sound: SOUNDS.f1,
+  }),
 };
 export const BIKE_IDS = Object.keys(BIKES);
+export const TWO_WHEELS = BIKE_IDS.filter((id) => !BIKES[id].car);
 export const isBike = (id) => Object.hasOwn(BIKES, id);
 export const bikeOf = (id) => BIKES[isBike(id) ? id : 'zx6r'];
 // which bike wears that paint? Looks from before there were three name only the paint.

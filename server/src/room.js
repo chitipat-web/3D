@@ -27,6 +27,18 @@ const CREW = [
   ['ปอนด์', 'zx6r', 'krt', 'black', ['shorty', 'seat', 'numbers'], '5'],
   ['เมย์', 'zx6r', 'blue27', 'red', ['tail', 'screen', 'numbers'], '62'],
 ];
+// and those who drive the racing car, when most people in the room do
+const CAR = 'f1';
+const DRIVERS = [
+  ['ต้น', CAR, 'agni', 'gold', [], '64'],
+  ['ฟ้า', CAR, 'chang', 'gold', ['f1soft'], '52'],
+  ['บอย', CAR, 'naga', 'gold', ['f1soft'], '71'],
+  ['มิว', CAR, 'chang', 'gold', [], '15'],
+  ['แบงค์', CAR, 'agni', 'gold', ['f1hard'], '88'],
+  ['ไอซ์', CAR, 'naga', 'gold', [], '73'],
+  ['ปอนด์', CAR, 'agni', 'gold', ['f1soft'], '58'],
+  ['เมย์', CAR, 'chang', 'gold', ['f1hard'], '62'],
+];
 export const cleanName = (s) => [...String(s ?? '').normalize('NFC').replace(/[\p{C}\p{Zl}\p{Zp}<>]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 16).join('') || 'นักบิด';
 const word = (s, d) => (typeof s === 'string' && /^[a-z0-9-]{1,24}$/i.test(s) ? s : d);
 // which bike it is, its livery, accessories and colours, to draw it with; an app
@@ -142,9 +154,11 @@ export class Room {
 
   // as many computer riders as that; those of the last race stay
   #crew(n) {
-    const old = this.riders.filter((r) => r.bot).slice(0, n);
+    const here = this.people.filter((r) => !r.away);
+    const car = here.filter((r) => r.look.bike === CAR).length * 2 > here.length;
+    const old = this.riders.filter((r) => r.bot && (r.look.bike === CAR) === car).slice(0, n);
     this.state.riders = [...this.people, ...old];
-    const free = CREW.filter(([name]) => !old.some((r) => r.name === name));
+    const free = (car ? DRIVERS : CREW).filter(([name]) => !old.some((r) => r.name === name));
     for (let i = old.length; i < n; i++) {
       const [name, bike, paint, color, kit, number] = free.splice(Math.floor(Math.random() * free.length), 1)[0];
       const id = [...Array(SEATS).keys()].map((k) => k + FIRST).find((k) => !this.rider(k));

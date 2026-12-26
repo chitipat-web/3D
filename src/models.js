@@ -1,10 +1,12 @@
-// The three bikes as models: what builds each of them, and what paints it.
+// The bikes and the car as models: what builds each of them, and what paints it.
 import * as THREE from 'three';
 import { buildZX6R, LIVERIES, setLivery } from './zx6r.js';
 import { buildR6 } from './r6.js';
 import { R6_LIVERIES, applyR6Livery } from './r6-paint.js';
 import { buildCBR600RR } from './cbr.js';
 import { CBR_LIVERIES, applyCBRLivery } from './cbr-paint.js';
+import { buildF1, paintF1 } from './f1.js';
+import { F1_LIVERIES } from './f1-paint.js';
 import { bikeOf } from './bikes.js';
 import { scrap } from './scrap.js';
 
@@ -12,6 +14,7 @@ const MODELS = {
   zx6r: { build: buildZX6R, paints: LIVERIES, paint: setLivery },
   r6: { build: buildR6, paints: R6_LIVERIES, paint: (root, id) => (root.userData.livery = applyR6Livery(root.userData.materials, id)) },
   cbr600rr: { build: buildCBR600RR, paints: CBR_LIVERIES, paint: (root, id) => (root.userData.livery = applyCBRLivery(root.userData.materials, id)) },
+  f1: { build: buildF1, paints: F1_LIVERIES, paint: paintF1 },
 };
 
 // that paint if the bike comes in it, or its first one

@@ -100,6 +100,7 @@ body {
 .logo { --tone: var(--accent); }
 .logo[data-bike="r6"] { --k: 0.86; --tone: #63a4ff; }
 .logo[data-bike="cbr600rr"] { --k: 0.66; --tone: #ff6a5c; }
+.logo[data-bike="f1"] { --k: 0.98; --tone: #ffc64a; }
 .logo .over { display: flex; align-items: center; font-size: 0.3em; line-height: 1.05; letter-spacing: 0.02em; color: var(--tone); margin: 0 0 0.1em 0.12em; }
 .logo .over::after { content: ""; margin-left: 0.5em; flex: 0 0 3.4em; height: 0.24em; transform: skewX(-24deg); background: linear-gradient(var(--tone), var(--tone)) 0 0 / 62% 100% no-repeat, linear-gradient(var(--tone), var(--tone)) 81.4% 0 / 14% 100% no-repeat, linear-gradient(var(--tone), var(--tone)) 100% 0 / 9% 100% no-repeat; }
 .logo sup { font: italic 700 0.2em/1 var(--font-display); letter-spacing: 0.02em; color: var(--muted); vertical-align: 2.5em; margin-left: 0.7em; }
@@ -127,10 +128,12 @@ body {
 .home-row .pick { background: rgba(4, 7, 5, 0.62); box-shadow: inset 0 -2px 0 rgba(124, 211, 53, 0.5); }
 .home-row .pick b { color: var(--accent); }
 .pick span { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
-#pick-bike .slant { min-height: 40px; align-items: center; padding: 4px 8px 4px 12px; background: rgba(4, 7, 5, 0.62); }
-#pick-bike b { font-size: 15px; color: var(--muted); }
+#pick-bike { grid-template-columns: 1fr 1.08fr 1.36fr 0.68fr; gap: 0; }
+#pick-bike .slant { min-height: 40px; align-items: center; padding: 4px 6px 4px 10px; background: rgba(4, 7, 5, 0.62); }
+#pick-bike b { font-size: min(15px, 3.6vw); color: var(--muted); }
 #pick-bike [data-bike="r6"] { --tone: #63a4ff; }
 #pick-bike [data-bike="cbr600rr"] { --tone: #ff6a5c; }
+#pick-bike [data-bike="f1"] { --tone: #ffc64a; }
 #pick-bike [aria-pressed="true"] { background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 -3px 0 var(--tone, var(--accent)); }
 #pick-bike [aria-pressed="true"] b { color: var(--fg); }
 .pips { display: flex; flex: 0 1 auto; min-width: 0; }
@@ -512,6 +515,10 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .sw.r6black { background: conic-gradient(#101114 0 70%, #4a4d52 70%); }
 .sw.cbrred { background: conic-gradient(#d3141c 0 48%, #eef0f2 48% 68%, #17347f 68%); }
 .sw.cbrblack { background: conic-gradient(#111317 0 66%, #5b6068 66%); }
+html:not(.car) .if-car, .car .if-bike, .car #kit-anod, .car #kit-wheel { display: none; }
+.sw.naga { background: conic-gradient(#0f8f86 0 55%, #0b2f35 55% 82%, #d8a546 82%); }
+.sw.agni { background: conic-gradient(#c92f19 0 48%, #17120f 48% 78%, #ff9a1e 78%); }
+.sw.chang { background: conic-gradient(#f1efe9 0 52%, #4a2886 52% 84%, #c9a24a 84%); }
 .sw.gray26 { background: conic-gradient(#a3a4a7 0 36%, #0f1012 36% 82%, #5cb81c 82%); }
 #status {
   position: fixed;
@@ -583,7 +590,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .ride-dash div { text-align: center; }
 .ride-dash b { display: block; font: italic 800 28px/1 var(--font-display); font-variant-numeric: tabular-nums; }
 .ride-dash .big b { font-size: 54px; line-height: 0.9; }
-.ride-dash small { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.2; color: var(--muted); }
+.ride-dash small { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.2; white-space: nowrap; color: var(--muted); }
 #ride-near { grid-column: 1 / -1; margin: 5px 0 0; text-align: center; font-size: 13px; line-height: 1.3; font-weight: 600; }
 #ride-near:empty { display: none; }
 #ride[data-race] #ride-near { color: var(--accent) !important; }
@@ -612,6 +619,14 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 @keyframes ride-dip { from { opacity: 1; } to { opacity: 0; } }
 #ride[data-mode="easy"] .ride-grip, #ride[data-mode="easy"] #ride-aids, #ride[data-mode="easy"] .if-real { display: none; }
 .ride-dash .ride-grip { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; margin-top: 7px; text-align: left; font-size: 12px; line-height: 1.25; }
+/* the racing car's battery, and its wings lying flat */
+#ride-ers { display: none; grid-column: 1 / -1; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; margin-top: 7px; text-align: left; font-size: 12px; line-height: 1.25; }
+.car #ride-ers { display: grid; }
+#ride-charge-is { display: inline-block; min-width: 2.9em; text-align: right; font: 500 12px/1 var(--font-mono); }
+#ride-ers i { display: block; height: 7px; border-radius: 3px; overflow: hidden; background: rgba(255,255,255,.14); }
+#ride-ers i i { height: 100%; transform-origin: 0 50%; background: #35b8ff; }
+#ride-ers em { font: 600 10.5px/1 var(--font-body); padding: 3px 5px; border-radius: 4px; color: var(--muted); border: 1px solid var(--line); opacity: 0.55; }
+#ride-ers.flat em { background: #2fd673; border-color: #2fd673; color: #06210f; opacity: 1; }
 .ride-grip span span { display: inline-block; min-width: 2.3em; text-align: right; font: 500 12px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
 .ride-grip i { display: block; height: 7px; border-radius: 3px; overflow: hidden; background: rgba(255,255,255,.14); }
 .ride-grip i i { height: 100%; transform-origin: 0 50%; transform: scaleX(0); background: var(--accent); }
@@ -957,7 +972,9 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   .ride-dash small { order: -1; margin: 0 5px 0 0; font-size: 10.5px; }
   .ride-dash .big small { order: 0; margin: 0 0 0 4px; }
   .ride-dash .ride-grip { margin-top: 3px; font-size: 10.5px; line-height: 1.1; }
-  .ride-grip i { height: 5px; }
+  .ride-grip i, #ride-ers i { height: 5px; }
+  .car #ride-ers { display: grid; justify-content: stretch; margin-top: 3px; font-size: 10.5px; line-height: 1.1; }
+  #ride-ers em { padding: 2px 4px; font-size: 9.5px; }
   .ride-grip span span { display: none; }
   .ride-grip em { top: calc(100% + 5px); bottom: auto; width: 42px; box-sizing: border-box; padding: 3px 0; font-size: 10.5px; }
   #ride-near { position: absolute; top: calc(100% + 5px); left: 0; right: 0; margin: 0; font-size: 12px; text-shadow: 0 0 3px #0b0d0f, 0 1px 6px #0b0d0f; }
@@ -1104,6 +1121,7 @@ try {
       <button type="button" class="slant" data-bike="zx6r" aria-pressed="true"><b>ZX-6R</b></button>
       <button type="button" class="slant" data-bike="r6" aria-pressed="false"><b>YZF-R6</b></button>
       <button type="button" class="slant" data-bike="cbr600rr" aria-pressed="false"><b>CBR600RR</b></button>
+      <button type="button" class="slant" data-bike="f1" aria-pressed="false"><b>F1</b></button>
     </div>
     <button type="button" id="ride-start" class="slant"><b>เริ่มขี่</b><small id="start-note">ฟิสิกส์จริง ล้มได้</small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h6l8 8-8 8H3l8-8zM12 4h4l6 8-6 8h-4l6-8z" fill="currentColor"/></svg></button>
     <div class="home-row" role="group" aria-label="ตั้งค่าก่อนขี่">
@@ -1198,7 +1216,7 @@ try {
 </header>
 
 <aside class="hud spec" id="spec" aria-label="สเปก">
-  <h2>สเปกจริงจากโรงงาน</h2>
+  <h2><span class="if-bike">สเปกจริงจากโรงงาน</span><span class="if-car">สเปกตามกฎ F1 ปี 2026</span></h2>
   <div id="spec-rows"></div>
   <p class="note">โมเดลแฟนเมด สร้างด้วยโค้ดทั้งหมด ไม่ได้เกี่ยวข้องกับ Kawasaki</p>
 </aside>
@@ -1301,8 +1319,8 @@ try {
     <div id="ride-set">
       <button type="button" id="ride-replay">รีเพลย์</button>
       <button type="button" id="ride-mode">โหมด: <span id="ride-mode-name">สมจริง</span></button>
-      <button type="button" id="ride-aids" aria-pressed="true" title="ระบบกันล้อหมุนฟรีและกันล้อล็อก">KTRC/ABS</button>
-      <button type="button" id="ride-rider" aria-pressed="true">คนขี่</button>
+      <button type="button" id="ride-aids" aria-pressed="true" title="ระบบกันล้อหมุนฟรีและกันล้อล็อก"><span class="if-bike">KTRC</span><span class="if-car">TC</span>/ABS</button>
+      <button type="button" id="ride-rider" aria-pressed="true"><span class="if-bike">คนขี่</span><span class="if-car">คนขับ</span></button>
       <button type="button" id="ride-ghost" aria-pressed="true">เงา: <span id="ride-ghost-name">รถเดิม</span></button>
       <button type="button" id="ride-light" title="แสงของวัน">แสง: <span id="ride-light-name">เย็น</span></button>
       <button type="button" id="ride-back">กลับเข้าแทร็ก</button>
@@ -1337,14 +1355,15 @@ try {
     <p id="race-note"></p>
     <div class="race-acts"><button type="button" id="race-more">แข่งอีกรอบ</button><button type="button" id="race-film">ดูรีเพลย์</button><button type="button" id="race-back">กลับห้อง</button></div>
   </div>
-  <p id="ride-hint"><span class="keys">↑ บิดคันเร่ง · ↓ เบรก · ← → เลี้ยว<span class="if-real"> · Shift ค้าง = เบามือ</span><br>C เปลี่ยนกล้อง · V รีเพลย์ · G รถเงา · M โหมด · R กลับเข้าแทร็ก · Esc ออก</span><span class="touch"><span class="turned">หมุนเครื่องเป็นแนวนอน จะเห็นสนามเต็มตา<br></span>กดคันเร่งค้างเพื่อออกตัว <span class="by-pad">วางนิ้วบนแป้นแล้วเลื่อนเพื่อเลี้ยว</span><span class="by-keys">กดลูกศรเพื่อเลี้ยว</span><span class="by-feel"><br>เลื่อนนิ้วบนปุ่มขึ้น = แรงขึ้น เลื่อนลง = ผ่อน</span></span><span class="if-real"><br>เบรกให้เสร็จก่อนเอียงรถ ล้มได้จริง</span></p>
+  <p id="ride-hint"><span class="keys">↑ คันเร่ง · ↓ เบรก · ← → เลี้ยว<span class="if-real"> · Shift ค้าง = เบามือ</span><br>C เปลี่ยนกล้อง · V รีเพลย์ · G รถเงา · M โหมด · R กลับเข้าแทร็ก · Esc ออก</span><span class="touch"><span class="turned">หมุนเครื่องเป็นแนวนอน จะเห็นสนามเต็มตา<br></span>กดคันเร่งค้างเพื่อออกตัว <span class="by-pad">วางนิ้วบนแป้นแล้วเลื่อนเพื่อเลี้ยว</span><span class="by-keys">กดลูกศรเพื่อเลี้ยว</span><span class="by-feel"><br>เลื่อนนิ้วบนปุ่มขึ้น = แรงขึ้น เลื่อนลง = ผ่อน</span></span><span class="if-real"><br><span class="if-bike">เบรกให้เสร็จก่อนเอียงรถ ล้มได้จริง</span><span class="if-car">กดคันเร่งทีละนิดตอนออกโค้งช้า ท้ายปัดได้จริง</span></span></p>
   <div class="ride-dash">
     <div class="ride-bar"><div id="ride-rpm"></div></div>
     <div><b id="ride-gear">N</b><small>เกียร์</small></div>
     <div class="big"><b id="ride-speed">0</b><small>km/h</small></div>
-    <div><b id="ride-lean">0°</b><small>เอียง</small></div>
+    <div><b id="ride-lean">0°</b><small><span class="if-bike">เอียง</span><span class="if-car">แรง G</span></small></div>
+    <div id="ride-ers"><span>แบต <span id="ride-charge-is">100%</span></span><i><i id="ride-charge"></i></i><em>ปีกราบ</em></div>
     <div class="ride-grip">
-      <span>หน้า <span id="ride-heat-f">60°</span></span><i><i id="ride-use-f"></i></i><em id="ride-tc">KTRC</em>
+      <span>หน้า <span id="ride-heat-f">60°</span></span><i><i id="ride-use-f"></i></i><em id="ride-tc"><span class="if-bike">KTRC</span><span class="if-car">TC</span></em>
       <span>หลัง <span id="ride-heat-r">62°</span></span><i><i id="ride-use-r"></i></i><em id="ride-abs">ABS</em>
     </div>
     <p id="ride-near"></p>

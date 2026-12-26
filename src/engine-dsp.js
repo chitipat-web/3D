@@ -1,5 +1,5 @@
-// Physical model of a four-cylinder engine as a sound source, computed sample by
-// sample: gas pressure in the four cylinders over the crank angle, flow past
+// Physical model of an engine as a sound source, computed sample by sample, of the
+// bikes' four cylinders or the car's turbo V6: gas pressure in the cylinders over the crank angle, flow past
 // the valves, pressure waves running back and forth in the exhaust and intake,
 // and the noise of the moving parts. No recordings.
 //
@@ -20,9 +20,9 @@ export function makeEngineDSP(k = {}) {
 
   // 636 cc: bore 67 mm, stroke 45.1 mm, compression 12.9; the 599 cc engines
   // have the same bore
-  const BORE = 0.067;
+  const BORE = k.bore || 0.067;
   const CRANK = (k.stroke || 0.0451) / 2;
-  const ROD = 0.0905;
+  const ROD = k.rod || 0.0905;
   const PISTON = (Math.PI * BORE * BORE) / 4;
   const VC = (PISTON * CRANK * 2) / (k.squeeze ? k.squeeze - 1 : 11.9);
   // both valves of a kind: diameter, lift, and the crank angles they open and close at
@@ -44,7 +44,13 @@ export function makeEngineDSP(k = {}) {
     { ...HEADS, ...k.stock, flap: null, headD: 0.037, pairD: 0.044, box: [0.13, 0.052, 0.98, 9000], jet: 0.045, pops: 1.4, body: [[0.4, 0.054, 0.86, 2800]], ...k.full },
   ];
   // firing order 1-2-4-3: crank angle by which each cylinder runs behind no. 1
-  const OFFSET = [0, 180, 540, 360];
+  const OFFSET = k.fire || [0, 180, 540, 360];
+  const MANY = OFFSET.length;
+  // which cylinders share a pipe: 1 + 4 and 2 + 3, or the banks of a vee
+  const JOIN = k.join || [[0, 3], [1, 2]];
+  // how many times the air outside its turbo packs in, how much air passes a
+  // throttle, and how loud turbo and electric motor sing
+  const { boost: BOOST = 1, breathe: BREATHE = 1, whistle: WHISTLE = 0, hum: HUM = 0, hush: HUSH = 1 } = k;
 
   // tables over the 720 degree cycle, 0 = top dead centre on the power stroke
   const STEP = 0.5;
@@ -170,13 +176,13 @@ export function makeEngineDSP(k = {}) {
       this.phase = 0;
       this.temp = 520;
       const cyl = [];
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < MANY; i++) {
         const deg = (720 - OFFSET[i]) % 720;
         const V = VOL[Math.round(deg / STEP)];
         cyl.push({
           deg, P: PA, m: (PA * V) / (RGAS * 400), air: 0, lnV: LNV[Math.round(deg / STEP)],
           raw: 0, Q: 0, x: 0, start: 0, dur: 55, port: PA, burnt: 1,
-          trim: TRIM[i],
+          trim: TRIM[i % TRIM.length],
         });
       }
       this.cyl = cyl;
@@ -184,7 +190,7 @@ export function makeEngineDSP(k = {}) {
       this.fitted = -1;
       this.flap = 1;
       // intake: a trumpet per cylinder, airbox, ram duct
-      this.horn = [HORN, HORN, HORN, HORN].map((l) => this.pipe(l, 0.041, 0.985, 9000));
+      this.horn = OFFSET.map(() => HORN).map((l) => this.pipe(l, 0.041, 0.985, 9000));
       this.duct = this.pipe(...DUCT);
       for (const q of this.horn.concat([this.duct])) q.gas(T0);
       this.airbox = 0;
@@ -198,6 +204,10 @@ export function makeEngineDSP(k = {}) {
       this.whirr = 0;
       this.motor = 0;
       this.pPrev = 0;
+      this.spool = 0; // the turbo, 0..1
+      this.sigh = 0; // the air it is left with when the throttle shuts
+      this.sing = 0;
+      this.buzz = 0;
       // unburnt mixture in the exhaust and the bangs it makes
       this.wet = 0;
       this.shut = 0;
@@ -295,7 +305,7 @@ export function makeEngineDSP(k = {}) {
       const kt = 1 - Math.exp(-h / 0.012);
       const cutEnd = 1 - Math.exp((-2 * Math.PI * 2600) / fs);
       const cutIn = 1 - Math.exp((-2 * Math.PI * 1500) / fs);
-      const hornSum = 4 / horn[0].z;
+      const hornSum = MANY / horn[0].z;
       const kBox = (h * RHO0 * C0 * C0) / 0.0078;
       const twoPi = 2 * Math.PI;
       for (let i = 0; i < n; i++) {
@@ -333,7 +343,14 @@ export function makeEngineDSP(k = {}) {
         const thr = this.thr < 0 ? 0 : this.thr;
         // opening of each 38 mm throttle body; closed leaves the idle air
         // (on the overrun a bypass lets in a little more)
-        const At = 1.9e-6 * Math.max(1, rpm / 1700) ** 1.3 + 8.6e-4 * thr ** 1.7;
+        const At = 1.9e-6 * Math.max(1, rpm / 1700) ** 1.3 + BREATHE * 8.6e-4 * thr ** 1.7;
+        let PI = PA; // in front of the throttles
+        if (BOOST > 1) {
+          const goal = Math.min(1, rpm / 9500) * (0.25 + 0.75 * thr);
+          this.spool += (goal - this.spool) * h * (goal > this.spool ? 9 : 2.2);
+          PI += PA * (BOOST - 1) * this.spool * thr;
+          this.sigh = thr < 0.12 ? this.sigh * (1 - 5 * h) : Math.min(1, this.sigh + h * 6 * this.spool);
+        }
 
         for (const q of all) q.pull();
         for (const q of horn) q.pull();
@@ -342,7 +359,7 @@ export function makeEngineDSP(k = {}) {
         let knock = 0;
         let strike = 0;
         let boxIn = 0;
-        for (let c = 0; c < 4; c++) {
+        for (let c = 0; c < MANY; c++) {
           const y = cyl[c];
           const old = y.deg;
           let deg = old + wdeg;
@@ -442,12 +459,12 @@ export function makeEngineDSP(k = {}) {
             y.m = Math.max(1e-6, y.m + dm);
             y.air = Math.max(0, y.air + (dm > 0 ? dm : dm * 0.5));
           }
-          const D = PA + 2 * g.atL - y.port;
+          const D = PI + 2 * g.atL - y.port;
           const kq = At * Math.sqrt(2 / RHO0);
           let W = orifice(kq, D, g.z + zp);
-          const choke = kq * Math.sqrt(0.46 * PA);
+          const choke = kq * Math.sqrt(0.46 * PI);
           if (W > choke) W = choke;
-          y.port += (GAMMA * PA * W * h) / 5.5e-5;
+          y.port += (GAMMA * PI * W * h) / 5.5e-5;
           g.send = g.atL - g.z * W * (1 + 0.1 * hiss);
           boxIn += (2 * g.atR) / g.z;
 
@@ -459,13 +476,16 @@ export function makeEngineDSP(k = {}) {
 
         // ---- exhaust network
         for (let s = 0; s < 2; s++) {
-          // cylinders 1 + 4 and 2 + 3 share a pipe
-          const a = head[s];
-          const b = head[3 - s];
           const o = pair[s];
-          const pj = (2 * (a.atR / a.z + b.atR / b.z + o.atL / o.z)) / (1 / a.z + 1 / b.z + 1 / o.z);
-          a.push(a.send, pj - a.atR);
-          b.push(b.send, pj - b.atR);
+          let flow = 0;
+          let give = 0;
+          for (const c of JOIN[s]) {
+            const a = head[c];
+            flow += a.atR / a.z;
+            give += 1 / a.z;
+          }
+          const pj = (2 * (flow + o.atL / o.z)) / (give + 1 / o.z);
+          for (const c of JOIN[s]) head[c].push(head[c].send, pj - head[c].atR);
           o.send = pj - o.atL;
         }
         // a bang in the box
@@ -494,12 +514,12 @@ export function makeEngineDSP(k = {}) {
         const v = end.u / last.area; // speed of the jet
         let ex = end.out * fs + v * Math.abs(v) * hiss * jet;
         // sound pressure one metre away, Pa
-        ex *= RHO0 / (4 * Math.PI);
+        ex *= (HUSH * RHO0) / (4 * Math.PI);
 
         // ---- intake network
         const duct = this.duct;
         const air = (this.airbox + kBox * (boxIn + (2 * duct.atL) / duct.z)) / (1 + kBox * (hornSum + 1 / duct.z));
-        for (let c = 0; c < 4; c++) horn[c].push(horn[c].send, air - horn[c].atR);
+        for (let c = 0; c < MANY; c++) horn[c].push(horn[c].send, air - horn[c].atR);
         duct.push(air - duct.atL, this.mouth(this.endI, duct, duct.atR, cutIn));
         // the mouth of the duct, and the thin walls of the airbox
         const vi = this.endI.u / duct.area;
@@ -525,6 +545,20 @@ export function makeEngineDSP(k = {}) {
           this.chain += (this.speed * 0.521 * REAR * h) * (1 + 0.6 * this.n3);
           this.chain -= Math.floor(this.chain);
           mech += Math.min(1, this.speed / 45) * 0.05 * (Math.sin(twoPi * this.chain) * (0.35 + thr) + 1.6 * hiss) * wob;
+        }
+        if (WHISTLE) {
+          // the turbo sings higher the faster it turns, and sighs when the throttle shuts
+          this.sing += (1500 + 7300 * this.spool) * h * (1 + 0.04 * this.n3);
+          this.sing -= Math.floor(this.sing);
+          const s = this.spool * this.spool;
+          mech += WHISTLE * (0.03 * s * Math.sin(twoPi * this.sing) + hiss * (0.16 * s + (thr < 0.12 ? 0.9 * this.sigh : 0)));
+        }
+        if (HUM && this.speed > 0.5) {
+          // the electric motor on the crankshaft, driving or charging
+          this.buzz += ((rpm / 60) * 17 * h);
+          this.buzz -= Math.floor(this.buzz);
+          const w = twoPi * this.buzz;
+          mech += HUM * (0.3 + 0.7 * Math.abs(2 * thr - 1)) * (Math.sin(w) + 0.5 * Math.sin(2 * w + 0.6) + 0.3 * Math.sin(3 * w)) * wob;
         }
         if (p.starter > 0) {
           // starter motor: gears singing, slowed by each compression

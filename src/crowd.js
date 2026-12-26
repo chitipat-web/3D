@@ -42,7 +42,7 @@ export async function loops(fs, wait = () => {}, bike = BIKES.zx6r) {
     const list = [];
     for (const [rpm, thr] of REVS) {
       await wait();
-      list.push(loop(fs, thr < 1 ? rpm : (rpm * bike.limit) / 16000, thr, bike));
+      list.push(loop(fs, thr < 1 ? max(rpm, bike.idle) : (rpm * bike.limit) / 16000, thr, bike));
     }
     made.set(key, list);
   }
@@ -68,14 +68,14 @@ export class Revs {
     this.cut = max(0, this.cut - dt);
     if (this.since > 0.35) {
       const now = rpmAt(v, this.gear, bike);
-      const d = this.gear < 6 && now > up[0] + up[1] * max(thr, this.pace * 0.9) ? 1 : this.gear > 1 && now < down[0] + down[1] * this.pace + (brk > 0.1 ? 1600 : 0) && rpmAt(v, this.gear - 1, bike) < guard ? -1 : 0;
+      const d = this.gear < bike.gears.length && now > up[0] + up[1] * max(thr, this.pace * 0.9) ? 1 : this.gear > 1 && now < down[0] + down[1] * this.pace + (brk > 0.1 ? 1600 : 0) && rpmAt(v, this.gear - 1, bike) < guard ? -1 : 0;
       if (d) {
         this.gear += d;
         this.since = 0;
         this.cut = 0.07;
       }
     }
-    const want = flags & 16 ? idle + thr * 9000 : max(rpmAt(v, this.gear, bike), this.gear === 1 ? idle + 7500 * thr : idle);
+    const want = flags & 16 ? idle + thr * 9000 : max(rpmAt(v, this.gear, bike), this.gear === 1 ? idle + (bike.car ? bike.launch - idle : 7500) * thr : idle);
     this.rpm += (min(want, limit) - this.rpm) * min(1, 24 * dt);
     return this.rpm;
   }

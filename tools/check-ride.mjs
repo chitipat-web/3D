@@ -10,8 +10,10 @@ const check = (name, value, lo, hi, unit = '') => {
   if (!ok) fails.push(name);
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${Number(value).toFixed(2)}${unit} (${lo} to ${hi})`);
 };
-check('lap length', t.length, ...(({ straight: [4000, 5000], buriram: [4553, 4555] })[course.id] ?? [1800, 3500]), ' m');
-check('tightest corner', 1 / Math.max(...t.k.map(Math.abs)), WALL + 8, 90, ' m radius');
+check('lap length', t.length, ...(({ straight: [4000, 5000], buriram: [4553, 4555], monza: [5792, 5794] })[course.id] ?? [1800, 3500]), ' m');
+// the barrier keeps clear of the middle of a hairpin (layVerges)
+check('tightest corner', 1 / Math.max(...t.k.map(Math.abs)), course.id === 'monza' ? 13 : WALL + 8, 90, ' m radius');
+check('barrier inside the corners', Math.min(...[-1, 1].flatMap((s) => Array.from(t.k, (k, i) => 1 - k * s * t.wall(i, s)))), 0.2, 1, ' of the way to the point they turn about');
 // two stretches of road must not run into each other
 let gap = Infinity;
 for (let i = 0; i < t.n; i += 2) for (let j = i + 60; j < t.n; j += 2) if (Math.min(j - i, t.n - j + i) > 60) gap = Math.min(gap, Math.hypot(t.x[i] - t.x[j], t.z[i] - t.z[j]));

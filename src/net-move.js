@@ -30,7 +30,7 @@ export function stateOf(sim, t, s, { rider = true, done = false } = {}) {
   const { mid } = placeOn(track, smoothS(track, sim.pos), sim.pos.off);
   return {
     t, s, off: sim.pos.off, v: sim.v, a: sim.accel, e: wrap(sim.yaw - mid), k: sim.kappa, lean: sim.lean,
-    tip: fall ? 0 : L.pitch, turn: fall ? fall.turn : sim.real ? -L.slide : 0, squat: sim.rear.x, thr: sim.thr, brk: sim.brk,
+    tip: fall ? 0 : L.pitch, turn: fall ? fall.turn : sim.real || sim.car ? -L.slide : 0, squat: sim.rear.x, thr: sim.thr, brk: sim.brk,
     side: fall ? fall.side : 0, flags: (fall && FLAG.fall) | (sim.off && FLAG.off) | (rider && FLAG.rider) | (done && FLAG.done) | (sim.neutral && FLAG.neutral),
   };
 }
@@ -150,16 +150,17 @@ export class Follow {
   }
 }
 
-// How deep q is in the slipstream of the others, 0..1. length: of the lap.
+// How deep q is in the slipstream of the others, 0..1. length: of the lap. A
+// racing car (o.car) is longer and leaves a wider hole.
 export function draft(q, others, length) {
   let most = 0;
   for (const o of others) {
     if (o === q) continue;
     const ds = o.s - q.s;
-    const d = ds - round(ds / length) * length - 2; // from its tail to this nose
+    const d = ds - round(ds / length) * length - (o.car ? 5.4 : 2); // from its tail to this nose
     if (d < -0.5 || d > 45) continue;
-    const wide = 0.75 + 0.018 * max(0, d); // the wake spreads, and fades
-    most = max(most, exp(-max(0, d) / 15) * exp(-(((o.off - q.off) / wide) ** 2)) * min(1, o.v / 25));
+    const wide = (o.car ? 1.3 : 0.75) + 0.018 * max(0, d); // the wake spreads, and fades
+    most = max(most, exp(-max(0, d) / (o.car ? 22 : 15)) * exp(-(((o.off - q.off) / wide) ** 2)) * min(1, o.v / 25));
   }
   return most;
 }
