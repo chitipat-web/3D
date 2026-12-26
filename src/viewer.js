@@ -36,6 +36,7 @@ import { PICTURE, startAgain } from './lost.js';
 import { dropDepth } from './scrap.js';
 import { byShader, drawing, feed, rank } from './ride-lean.js';
 import { SettingsPage } from './settings-page.js';
+import { Far } from './far.js';
 import { keepTry, lastTry, tryPhone } from './try-phone.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
@@ -69,11 +70,14 @@ const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && qui
 const PAIRS = 'zx6r-pairs';
 const FOUND = 61; // what this version has found out about the phone does not count for the next one
 const pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
-const { view, paper } = canvases(wantsQuick() && !pairs);
+// Or the app draws by itself, and the canvas stays empty (far.js).
+const draws = phoneApp?.draws ?? null;
+const { view, paper } = canvases(wantsQuick() && !pairs && !draws);
+const far = draws && new Far(paper, draws.shaders, draws);
 try {
   // (edges are made smooth in the picture itself, see picture.js, and nothing
   // solid is ever drawn straight onto the canvas)
-  renderer = new THREE.WebGLRenderer({ canvas: paper, antialias: false, depth: false, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas: paper, context: far ?? undefined, antialias: false, depth: false, powerPreference: 'high-performance' });
 } catch (e) { // taken away a moment ago and not given back yet, or never there
   startAgain();
   throw e;
@@ -1413,6 +1417,7 @@ function renderFrame() {
     picture.draw(scene, camera);
     scene.matrixWorldAutoUpdate = true;
   }
+  far?.show();
   drawing.no++;
 }
 $('#save-png').addEventListener('click', () => {
