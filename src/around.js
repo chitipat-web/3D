@@ -14,7 +14,9 @@ const LOOK_UP = `
 uniform samplerCube uAround;
 uniform vec3 uAroundIs;
 vec3 aroundBike( vec3 sky, vec3 way, float rough ) {
-  if ( uAroundIs.x <= 0.0 ) return sky;
+  // what is dull (the chain, the discs, cast parts) sees all round at once, not the road just below it
+  float shows = uAroundIs.x * ( 1.0 - smoothstep( 0.24, 0.5, rough ) );
+  if ( shows <= 0.0 ) return sky;
   vec4 k = textureLod( uAround, way, uAroundIs.z * min( 1.0, rough * 1.7 ) );
   if ( k.a < 0.004 ) return sky;
   // the picture has been through the curve for the screen (ride-air.js): back again
@@ -23,7 +25,7 @@ vec3 aroundBike( vec3 sky, vec3 way, float rough ) {
   c = ( - b - sqrt( max( b * b - 4.0 * a * d, 0.0 ) ) ) / ( 2.0 * a ) * uAroundIs.y;
   // the bike stands in its own light from below
   c *= 1.0 - 0.6 * smoothstep( 0.55, 1.0, - way.y );
-  return mix( sky, c, k.a * uAroundIs.x );
+  return mix( sky, c, k.a * shows );
 }
 `;
 // puts it into three.js's own text; a piece that is not there any more must not go unnoticed
