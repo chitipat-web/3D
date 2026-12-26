@@ -108,7 +108,7 @@ export class SettingsPage {
     this.page = PAGES.find((p) => p.id === id);
     for (const b of $('#set-tabs').children) b.setAttribute('aria-selected', String(b.id === 'set-tab-' + id));
     const list = $('#set-list');
-    list.replaceChildren(...(id === 'picture' ? [this.#looks(), this.#trial(), ...(this.ways.trial.metal ? [this.#metal()] : [])] : id === 'hands' ? [this.#hands()] : []), ...this.page.lines.map((q) => this.#line(q)), this.#foot());
+    list.replaceChildren(...(id === 'picture' ? [this.#looks(), this.#trial(), ...(this.ways.app ? [this.#metal()] : [])] : id === 'hands' ? [this.#hands()] : []), ...this.page.lines.map((q) => this.#line(q)), this.#foot());
     list.scrollTop = 0;
     this.#show();
   }
@@ -185,11 +185,12 @@ export class SettingsPage {
     return box;
   }
 
-  // the same race drawn by the app itself (metal-trial.js)
+  // who draws: the iPhone app itself (far.js), or the page
   #metal() {
-    const { trial } = this.ways;
-    const go = el('button', { type: 'button', id: 'set-metal', textContent: 'เริ่มทดลอง', onclick: () => { go.disabled = true; trial.metal(); } });
-    return el('div', { className: 'set-trial' }, el('span', {}, el('b', { textContent: 'ทดลอง: ให้แอปวาดเองด้วย Metal' }), el('small', { textContent: 'บันทึกการแข่งจริง 4 วินาทีจากเกม แล้วให้แอปวาดเองโดยไม่ผ่านเว็บ เพื่อเทียบความลื่นบนเครื่องนี้ เกมที่เล่นอยู่จะปิดก่อน และค่าที่ตั้งไว้ไม่เปลี่ยน' })), go);
+    const { metal, why, change } = this.ways.app;
+    const go = el('button', { type: 'button', id: 'set-metal', textContent: metal ? 'วาดแบบเดิม' : 'ใช้ Metal', onclick: () => { go.disabled = true; change(); } });
+    const now = metal ? 'แอปวาดเองด้วย Metal ลื่นที่สุด ถ้าภาพผิดปกติให้กลับไปวาดแบบเดิม' : why ? `ตอนนี้วาดแบบเดิม เพราะ Metal มีปัญหา: ${why}` : 'ตอนนี้วาดแบบเดิมผ่านหน้าเว็บ';
+    return el('div', { className: 'set-trial' }, el('span', {}, el('b', { textContent: 'ตัววาดภาพ' }), el('small', { textContent: `${now} · เปลี่ยนแล้วเกมจะเปิดใหม่` })), go);
   }
 
   // the buttons as they will be, where the real ones cannot be seen

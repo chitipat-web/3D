@@ -1,10 +1,9 @@
 // Runs inside the phone apps while they are tried out (android/trial.mjs,
 // ios/trial.sh). STEP lines ask for a picture. __slow: how patient to be.
-// __part: 'ride' without the video, 'make' without playing it, or 'all'
+// __part: 'ride' without the video, 'make' without playing it, 'all', or 'far': all
+// that the iPhone app draws by itself (ios/ZX6R/FarPlayer.swift), and the way back
 const slow = window.__slow || 1;
 const part = window.__part || 'all';
-// the trial of drawing without the browser: the app says how it goes (RideController.swift)
-if (part === 'metal') return location.pathname === '/index.html' && !location.search && window.ZX6RApp.metal();
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * slow) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
 const $ = (q) => document.querySelector(q);
@@ -14,6 +13,148 @@ const lost = JSON.parse(sessionStorage.getItem('zx6r-lost'))?.times || 0;
 if (lost > 2) return console.log('BAD the graphics card went away ' + lost + ' times'), console.log('END');
 if (lost) console.log('     the graphics card went away, the app started again by itself');
 const ok = (good, what) => console.log((good ? 'ok   ' : 'BAD  ') + what);
+// How the app draws: pictures a second, and ms a picture for the card and for the app
+const metal = async (what, ms = 3000) => {
+  const { far, pace } = window.__viewer;
+  const app = window.ZX6RApp;
+  const ask = app.shown; // counts from one question to the next, and the page asks as well
+  const all = [0, 0, 0, 0, 0, 0, 0];
+  await ask();
+  app.shown = async () => {
+    const l = await ask();
+    l.forEach((v, i) => (all[i] += i < 5 ? v : v * l[2]));
+    return l;
+  };
+  await w(ms);
+  await app.shown();
+  app.shown = ask;
+  const [s, beats, shown, , late] = all;
+  const [card, own] = [all[5] / Math.max(1, shown), all[6] / Math.max(1, shown)];
+  ok(shown > 3, what + ': ' + (shown / s).toFixed(0) + ' pictures a second of ' + (beats / s).toFixed(0) + ', ' + late + ' late, card ' + card.toFixed(1) + ' ms, app ' + own.toFixed(1) + ' ms, share ' + (pace?.share ?? 1).toFixed(2));
+  for (const [name, text] of far.lack) console.log('BAD  no such shader: ' + name + ' ' + (text[1].match(/SHADER_NAME (.*)/)?.[1] ?? ''));
+  far.lack.clear();
+  if (far.odd.size) console.log('BAD  not passed on: ' + [...far.odd].join(' '));
+};
+// and what the page gets when it wants to have a picture itself; name: trial.sh keeps it
+const sheet = (name) => {
+  const { far, renderFrame } = window.__viewer;
+  far.keep = true;
+  const t = performance.now();
+  renderFrame();
+  far.keep = false;
+  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d');
+  c.drawImage(far.sheet, 0, 0, 64, 36);
+  const seen = new Set();
+  const d = c.getImageData(0, 0, 64, 36).data;
+  for (let i = 0; i < d.length; i += 4) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+  if (name) {
+    const p = Object.assign(document.createElement('canvas'), { width: 960, height: Math.round((960 * far.sheet.height) / far.sheet.width) });
+    p.getContext('2d').drawImage(far.sheet, 0, 0, p.width, p.height);
+    const text = p.toDataURL('image/jpeg', 0.8).split(',')[1];
+    const long = 900; // of a line, which a terminal passes on whole
+    for (let i = 0; i * long < text.length; i++) console.log('PICTURE ' + name + ' ' + String(i).padStart(4, '0') + ' ' + text.slice(i * long, (i + 1) * long));
+  }
+  ok(seen.size > 30, 'a picture for the page itself: ' + far.sheet.width + 'x' + far.sheet.height + ', ' + seen.size + ' colours, after ' + (performance.now() - t).toFixed(0) + ' ms');
+};
+if (part === 'far') {
+  const step = localStorage.getItem('trial-far');
+  if (!(await until('the bike', () => $('html.ready')))) return console.log('END');
+  const V = window.__viewer;
+  const app = window.ZX6RApp;
+  await w(3000);
+  if (step === 'fallen') { // the page draws now, and says why
+    ok(!V.far && app.why === 'ลองดู', 'after trouble the page draws by itself: ' + app.why);
+    console.log('STEP fallen');
+    await w(3000 * slow);
+    localStorage.setItem('trial-far', 'again');
+    app.drawBy('metal');
+    return;
+  }
+  ok(V.far, 'the app draws' + (V.far ? '' : ': ' + app.why));
+  if (!V.far) return console.log('END');
+  if (step === 'again') {
+    await metal('and once more by the app');
+    console.log('STEP again');
+    await w(3000 * slow);
+    localStorage.removeItem('trial-far');
+    return console.log('END');
+  }
+  const { ride } = V;
+  await metal('title page');
+  console.log('STEP studio');
+  await w(2500 * slow);
+  sheet('title');
+  $('#tab-files').click();
+  for (const [id, name] of [['r6', 'yamaha'], ['cbr600rr', 'honda'], ['zx6r', 'kawasaki']]) {
+    await V.choose(id);
+    await w(2500);
+    await metal('garage, ' + id);
+    console.log('STEP ' + name);
+    sheet(name);
+    await w(2500 * slow);
+  }
+  $('#go-home').click();
+  for (const course of ['straight', 'buriram', 'hills']) {
+    ride.setCourse(course);
+    const race = course !== 'straight';
+    const t = performance.now();
+    if (race) {
+      $('#menu-net').click();
+      $('#net-tab-solo').click();
+      await w(300);
+      $('#solo-go').click();
+    } else $('#ride-start').click();
+    if (!(await until(course, () => ride.active, 120000))) break;
+    console.log('     made ready in ' + ((performance.now() - t) / 1000).toFixed(1) + ' s, ' + V.far.pipes.size + ' ways to draw');
+    if (race) await until('the lights', () => ride.race.t > 0, 60000);
+    if (race) ride.coast();
+    else $('#ride-auto').click();
+    await w(6000);
+    for (const light of ride.looks.all) {
+      await ride.setLight(light);
+      await w(1500);
+      await metal(course + ', ' + light);
+      console.log('STEP ' + course + light);
+      sheet(course + light);
+      await w(2000 * slow);
+    }
+    for (const view of ['rider', 'side', 'front']) {
+      ride.setView(view);
+      await w(1200);
+      await metal(course + ', ' + view, 1500);
+      console.log('STEP ' + course + view);
+      sheet(course + view);
+      await w(2000 * slow);
+    }
+    ride.setView('chase');
+    if (!race) {
+      for (const share of [0.8, 0.5]) { // as on a phone that cannot keep up
+        V.picture.share = share;
+        await metal('with ' + share * 100 + '% of the pixels', 1500);
+      }
+      console.log('STEP soft');
+      sheet('soft');
+      await w(2000 * slow);
+      V.picture.share = V.pace.share;
+      $('#ride-replay').click();
+      await w(2500);
+      await metal('replay');
+      console.log('STEP replay');
+      sheet('replay');
+      await w(2000 * slow);
+      $('#film-close').click();
+    }
+    $('#ride-exit').click();
+    if (race) $('#ride-exit').click();
+    await w(1500);
+    if (race) $('#net-home').click();
+    await w(500);
+  }
+  ok(!ride.active, 'back on the title screen');
+  localStorage.setItem('trial-far', 'fallen');
+  app.draws.failed('ลองดู');
+  return;
+}
 if (await until('the bike', () => $('html.ready'))) {
   const V = window.__viewer;
   const gl = V.renderer.getContext();
@@ -53,7 +194,10 @@ if (await until('the bike', () => $('html.ready'))) {
     console.log('STEP ride');
     ok(V.ride.sim.v * 3.6 > 30, 'rides: ' + Math.round(V.ride.sim.v * 3.6) + ' km/h, ' + $('#ride-fps').textContent + ' pictures a second here');
     console.log('sound: ' + V.engine.mode + ' ' + V.engine.ctx?.state);
-    ok(V.beat.twice === window.ZX6RApp?.fast > 90, 'goes for 120 by itself where the screen can show it: ' + V.beat.twice);
+    if (V.far) {
+      await metal('the app draws');
+      sheet();
+    } else ok(V.beat.twice === window.ZX6RApp?.fast > 90, 'goes for 120 by itself where the screen can show it: ' + V.beat.twice);
     if (V.beat.twice) { // drawn twice for each time the browser calls
       const n = V.renderer.info.render.frame;
       const t = performance.now();

@@ -13,8 +13,10 @@ final class PageController: UIViewController {
     private var saving: (file: FileHandle, at: URL)?
     private var shown: URL? // the model in the AR view
     private let turns = Turns()
-    private var trying = false // the page writes a race down for the trial
-    private var doing = "กำลังเปิดหน้า" // and is at this
+    private var files: PageFiles?
+    private var far: FarPlayer? // draws, where it can; else the page does
+    private var why: String? // it does not
+    private var seen = false // this page has begun
 
     override func loadView() {
         view = UIView()
@@ -23,12 +25,17 @@ final class PageController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(away), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(back), name: UIApplication.didBecomeActiveNotification, object: nil)
         open(Self.home)
     }
 
     private func open(_ url: URL) {
         close()
+        far = drawer()
         let web = page()
+        show(far)
         web.frame = view.bounds
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(web)
@@ -38,6 +45,10 @@ final class PageController: UIViewController {
 
     /// The page goes with its process, and with it all the memory it held.
     private func close() {
+        far?.stop()
+        far = nil
+        files?.far = nil
+        seen = false
         guard let web else { return }
         turns.keep(false, in: web)
         web.navigationDelegate = nil
@@ -46,9 +57,69 @@ final class PageController: UIViewController {
         self.web = nil
     }
 
+    // ---- who draws
+    // The app itself does, with Metal (FarPlayer.swift), under a page that is seen
+    // through. Unless someone wants it otherwise, or it had trouble with that before:
+    // then the page draws, as it does in a browser, until the next version comes.
+    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    private static let choice = "draw-by", trouble = "draw-bad", fell = "draw-fell"
+
+    private func drawer() -> FarPlayer? {
+        let store = UserDefaults.standard
+        why = nil
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["ZX6R_WEB"] != nil { return nil }
+        #endif
+        if store.string(forKey: Self.choice) == "web" { return nil }
+        if let bad = store.stringArray(forKey: Self.trouble), bad.first == Self.version {
+            why = bad.last
+            return nil
+        }
+        // ended while it was on the screen, and once more after that
+        let times = store.integer(forKey: Self.fell)
+        if times > 1 {
+            why = "แอปปิดเองสองครั้งติดกัน"
+            store.set([Self.version, why!], forKey: Self.trouble)
+            store.set(0, forKey: Self.fell)
+            return nil
+        }
+        guard let far = FarPlayer() else {
+            why = "เครื่องนี้ไม่มี Metal"
+            return nil
+        }
+        store.set(times + 1, forKey: Self.fell)
+        return far
+    }
+
+    private func show(_ far: FarPlayer?) {
+        files?.far = far
+        guard let far else { return }
+        far.trouble = { [weak self] why in self?.giveUp(why) }
+        far.glass.frame = view.bounds
+        far.glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        far.glass.backgroundColor = Self.stage
+        view.insertSubview(far.glass, at: 0)
+    }
+
+    private func giveUp(_ why: String) {
+        guard far != nil else { return }
+        #if DEBUG
+        print("the page has to draw: \(why)")
+        #endif
+        UserDefaults.standard.set([Self.version, why], forKey: Self.trouble)
+        UserDefaults.standard.set(0, forKey: Self.fell)
+        open(Self.home)
+    }
+
+    @objc private func away() { if far != nil { UserDefaults.standard.set(0, forKey: Self.fell) } }
+    @objc private func back() { if far != nil { UserDefaults.standard.set(max(1, UserDefaults.standard.integer(forKey: Self.fell)), forKey: Self.fell) } }
+
     private func page() -> WKWebView {
         let c = WKWebViewConfiguration()
-        c.setURLSchemeHandler(PageFiles(), forURLScheme: "zx6r")
+        let files = PageFiles()
+        files.far = far
+        self.files = files
+        c.setURLSchemeHandler(files, forURLScheme: "zx6r")
         c.allowsInlineMediaPlayback = true
         c.mediaTypesRequiringUserActionForPlayback = []
         c.defaultWebpagePreferences.preferredContentMode = .mobile
@@ -62,6 +133,7 @@ final class PageController: UIViewController {
         c.userContentController.addUserScript(WKUserScript(source: """
             window.ZX6RApp = (() => {
               const ask = (...what) => webkit.messageHandlers.phone.postMessage(what);
+              let beat = null;
               return {
                 fast: \(most),
                 turns: true,
@@ -74,9 +146,10 @@ final class PageController: UIViewController {
                 state: () => ask('state'),
                 shown: () => ask('shown'),
                 invite: (text) => { ask('invite', text); },
-                metal: () => { ask('metal'); },
-                play: (why) => ask('play', why),
-                doing: (what) => { ask('doing', what); },
+                draws: \(far == nil ? "null" : "{ failed: (why) => { ask('failed', why); }, set beat(f) { beat = f; ask('beats'); } }"),
+                beat: (t, now) => { try { beat(t, now); } catch (e) { setTimeout(() => { throw e; }); } },
+                drawBy: (who) => { ask('drawBy', who); },
+                why: \(why.flatMap { try? String(decoding: JSONEncoder().encode($0), as: UTF8.self) } ?? "null"),
               };
             })();
             """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -86,7 +159,8 @@ final class PageController: UIViewController {
         let web = WKWebView(frame: .zero, configuration: c)
         web.navigationDelegate = self
         web.isOpaque = false
-        web.backgroundColor = Self.stage
+        web.backgroundColor = far == nil ? Self.stage : .clear
+        web.scrollView.backgroundColor = web.backgroundColor
         web.allowsLinkPreview = false
         web.scrollView.isScrollEnabled = false
         web.scrollView.bounces = false
@@ -131,64 +205,6 @@ final class PageController: UIViewController {
         present(sheet, animated: true)
     }
 
-    // ---- a trial: the same race, drawn by the app itself (src/metal-trial.js)
-    private func trial() {
-        var many = ""
-        #if DEBUG
-        many = ProcessInfo.processInfo.environment["ZX6R_PICTURES"] ?? ""
-        #endif
-        // The game takes up most of what iOS allows one page. So the trial gets a page
-        // of its own, some moments after the one before has gone.
-        trying = true
-        doing = "กำลังเปิดหน้า"
-        Task {
-            try? await Task.sleep(nanoseconds: 300_000_000) // its last question is answered
-            close()
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            open(URL(string: "zx6r://app/index.html?record=" + many)!)
-        }
-    }
-
-    /// Which phone, for a picture of the message to tell.
-    private static var phone: String {
-        var name = utsname()
-        uname(&name)
-        let model = withUnsafeBytes(of: &name.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-        let room = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
-        return "\(model) · \(Int(room.rounded(.up))) GB · iOS \(UIDevice.current.systemVersion)"
-    }
-
-    /// The page has written it all down. It makes room for the trial, and comes back afterwards.
-    private func play(_ why: String?) -> Bool {
-        let taken = saving
-        saving = nil
-        trying = false
-        try? taken?.file.close()
-        guard why == nil, let at = taken?.at else {
-            if let at = taken?.at { try? FileManager.default.removeItem(at: at) }
-            #if DEBUG
-            print("BAD ride: \(why ?? "no file")")
-            #endif
-            let sorry = UIAlertController(title: "ทดลองไม่สำเร็จ", message: "\(why ?? "ไม่มีไฟล์")\nหยุดตอน: \(doing)\n\(Self.phone)", preferredStyle: .alert)
-            sorry.addAction(UIAlertAction(title: "ลองอีกครั้ง", style: .default) { [weak self] _ in self?.trial() })
-            sorry.addAction(UIAlertAction(title: "กลับไปที่เกม", style: .cancel) { [weak self] _ in self?.open(Self.home) })
-            present(sorry, animated: true)
-            return false
-        }
-        UIApplication.shared.isIdleTimerDisabled = true
-        Task {
-            try? await Task.sleep(nanoseconds: 300_000_000) // its last question is answered
-            close()
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            present(RideController(at) { [weak self] in
-                UIApplication.shared.isIdleTimerDisabled = false
-                try? FileManager.default.removeItem(at: at)
-                self?.open(Self.home)
-            }, animated: false)
-        }
-        return true
-    }
-
     // ---- the bike in the room, in Apple's own AR view
     private func showAR() async -> Bool {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -216,22 +232,29 @@ extension PageController: WKScriptMessageHandlerWithReply {
             UIApplication.shared.isIdleTimerDisabled = yes
             return (true, nil)
         case "quick":
-            if let web { turns.keep(yes, in: web) }
+            if let far { far.pace(yes) } else if let web { turns.keep(yes, in: web) }
             return (true, nil)
-        case "shown": return (turns.count(), nil)
+        case "shown": return (far?.count() ?? turns.count(), nil)
+        case "beats":
+            far?.start { [weak web] t, done in
+                web?.evaluateJavaScript("ZX6RApp.beat(\(t),\(CACurrentMediaTime() * 1000));0") { _, _ in done() }
+            }
+            return (true, nil)
+        case "failed":
+            giveUp(text ?? "?")
+            return (true, nil)
+        case "drawBy":
+            UserDefaults.standard.set(text, forKey: Self.choice)
+            UserDefaults.standard.set(0, forKey: Self.fell)
+            UserDefaults.standard.removeObject(forKey: Self.trouble)
+            open(Self.home)
+            return (true, nil)
         case "save": return (start(text ?? "file"), nil)
         case "add": return (add(text ?? ""), nil)
         case "end": return (finish(yes), nil)
         case "ar": return (await showAR(), nil)
         case "state": // what holds the screen at 60
             return (["low": ProcessInfo.processInfo.isLowPowerModeEnabled, "heat": ProcessInfo.processInfo.thermalState.rawValue], nil)
-        case "metal":
-            trial()
-            return (true, nil)
-        case "play": return (play(text), nil)
-        case "doing":
-            doing = text ?? ""
-            return (true, nil)
         case "invite": // a few words to a friend
             share(text ?? "")
             return (true, nil)
@@ -259,11 +282,18 @@ extension PageController: WKNavigationDelegate {
         print("PAGE ended by the system")
         #endif
         guard webView === web else { return }
-        if trying { // writing it down took too much
-            _ = play("iOS ปิดหน้านี้กลางทาง มักเป็นเพราะหน่วยความจำไม่พอ")
-            return
+        open(Self.home)
+    }
+
+    /// The page has started again by itself: whoever draws for it begins anew, too.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard webView === web else { return }
+        if seen, far != nil {
+            far?.stop()
+            far = FarPlayer()
+            show(far)
         }
-        webView.load(URLRequest(url: Self.home))
+        seen = true
     }
 
     #if DEBUG
@@ -403,9 +433,41 @@ extension PageController: QLPreviewControllerDataSource {
 final class PageFiles: NSObject, WKURLSchemeHandler {
     private let folder = Bundle.main.resourceURL!.appendingPathComponent("page").standardizedFileURL
     private let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "woff2": "font/woff2"]
+    var far: FarPlayer?
+    private var waiting: Set<ObjectIdentifier> = [] // for an answer
+
+    /// What the page has drawn (src/far-link.js): /far/take/<number>, or
+    /// /far/read/<number>/<the first that is in it>, where it waits for the answer.
+    private func hand(_ task: WKURLSchemeTask, _ way: [String]) {
+        guard let far, way.count > 3, let n = Int(way[3]), let data = task.request.httpBody else { return answer(task, 503, Data("ไม่มีใครวาด".utf8)) }
+        let who = ObjectIdentifier(task)
+        waiting.insert(who)
+        far.take(n, from: way.count > 4 ? Int(way[4]) ?? n : n, asks: way[2] == "read", data) { [weak self] got in
+            DispatchQueue.main.async {
+                guard let self, self.waiting.remove(who) != nil else { return }
+                switch got {
+                case .done: self.answer(task, 200, Data())
+                case .bytes(let bytes): self.answer(task, 200, bytes)
+                case .missing(let n): self.answer(task, 409, Data(String(n).utf8))
+                case .failed(let why): self.answer(task, 500, Data(why.utf8))
+                }
+            }
+        }
+    }
+
+    private func answer(_ task: WKURLSchemeTask, _ status: Int, _ data: Data) {
+        task.didReceive(HTTPURLResponse(url: task.request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: [
+            "Content-Type": status == 200 ? "application/octet-stream" : "text/plain; charset=utf-8",
+            "Content-Length": String(data.count),
+            "Cache-Control": "no-store",
+        ])!)
+        task.didReceive(data)
+        task.didFinish()
+    }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let url = task.request.url!
+        if url.path.hasPrefix("/far/") { return hand(task, url.pathComponents) }
         let file = folder.appendingPathComponent(url.path).standardizedFileURL
         guard file.path.hasPrefix(folder.path + "/"), let data = try? Data(contentsOf: file) else {
             task.didReceive(HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: [:])!)
@@ -420,7 +482,7 @@ final class PageFiles: NSObject, WKURLSchemeHandler {
         task.didFinish()
     }
 
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { waiting.remove(ObjectIdentifier(task)) }
 }
 
 #if DEBUG

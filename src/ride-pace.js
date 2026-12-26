@@ -11,6 +11,7 @@ const GRACE = 3; // seconds before 120 is given up: the first pictures of a ride
 const AGAIN = 20; // seconds of 60 before 120 is tried once more
 const WAITS = [3, 2, 1.4, 1]; // seconds of ease before each step up, as long as they all hold
 const PATIENT = 3; // half seconds in a row that are too slow, before 120 is given up
+const IDLE = 0.6; // of a picture's time: a card that needs less is not what holds it up
 const LEAST = { 120: 0.55, auto: 0.66 }; // of the sharpness there could be, before 120 is given up
 
 // The shares of the screen's own pixels to choose from, sharpest first.
@@ -35,6 +36,7 @@ export class Pace {
     this.settled = settled;
     this.fps = 0; // over the last second
     this.best = QUICK; // ms a frame at 120
+    this.card = 0; // ms a frame that the graphics card needs, where that is known
     this.span = 0;
     this.count = 0;
     this.load(steps, { share, rate });
@@ -108,7 +110,7 @@ export class Pace {
   #again() {
     this.tries--;
     this.fast = true;
-    const some = this.rungs.findIndex((r) => r.lean && r.share <= this.steps[0] * 0.8);
+    const some = this.card > 0 && this.card < this.best * IDLE ? 1 : this.rungs.findIndex((r) => r.lean && r.share <= this.steps[0] * 0.8);
     this.#go(some < 0 ? 1 : some);
     this.settled(false);
   }
@@ -166,6 +168,8 @@ export class Pace {
       } else if (this.down) this.down = null;
       if (this.stuck) return;
       let to = Math.min(last, this.at + (ms > aim * 2.4 ? 6 : ms > aim * 1.5 ? 3 : 2));
+      // the card has time to spare: fewer pixels would only look worse
+      if (this.card > 0 && this.card < aim * IDLE) to = Math.max(1, this.at);
       // 120 only as long as the picture stays about as sharp as it could be
       if (this.fast) {
         const least = this.steps[0] * LEAST[this.rate];
