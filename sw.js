@@ -88,7 +88,7 @@ const FILES = {
  "src/loan.js": "0f1725bbee46a488ef70",
  "src/lost.js": "9ca51d8cc365ac3eec5a",
  "src/materials.js": "b990e2a6793cb057f9a4",
- "src/metal-trial.js": "d35d79047f0124cf94d6",
+ "src/metal-trial.js": "f363abed2fde94657791",
  "src/models.js": "69ae5f2fe48b6af9ae1d",
  "src/mp4.js": "e37633cde63713ea05bc",
  "src/net-move.js": "11121cd2979fbaf91a7c",
@@ -111,7 +111,7 @@ const FILES = {
  "src/race.js": "0c36d0129dbb427b9971",
  "src/rear-view.js": "a9ea34b4b4ae231e3b12",
  "src/rear.js": "6fe19f8a202e0ad73bb5",
- "src/record.js": "3fe09df60a39b3d77a65",
+ "src/record.js": "e27f14bd800480484edf",
  "src/replay-bar.js": "b6e82e092d160b63f423",
  "src/replay.js": "0cb7ec97dc511f029e22",
  "src/ride-air.js": "eca6e8d08a407568648c",
@@ -165,7 +165,7 @@ const FILES = {
  "src/tuning.js": "aff8bc7b0c6e09260cac",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "e66317e7f533e37c36db",
+ "src/viewer.js": "984ce5cf65638b54674e",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [
