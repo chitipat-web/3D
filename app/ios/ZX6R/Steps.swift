@@ -19,6 +19,7 @@ struct Steps {
     // from one time to the next
     private var last: Double?
     private var before = 0.0
+    private var usual: Double? // share out of step, over the last seconds
     private var bad = 0
     private var easy = 0
     private var patience = 8 // s of ease before it waits less
@@ -73,7 +74,7 @@ struct Steps {
         self.hold = hold
         self.timed = timed
         changed = now
-        (bad, easy) = (0, 0)
+        (bad, easy, before, usual) = (0, 0, 0, nil)
         last = nil // the step to it is our own doing
         start(now)
     }
@@ -95,17 +96,23 @@ struct Steps {
             if timed { change(hold, false, now) }
             return
         }
-        let mean = (share + before) / 2
+        let long = usual.map { $0 + (share - $0) * 0.15 } ?? share
+        usual = long
+        let mean = max((share + before) / 2, long)
         before = share
         bad = share > 0.025 ? min(3, bad + 1) : max(0, bad - 1)
         if let was = trial {
             trial = nil
             if share > was.share * 0.8 { // that was not it
+                if timed, was.timed, need > hold { // or not enough of it
+                    trial = was
+                    return change(need, true, now)
+                }
                 settled = now + 60
                 return change(was.hold, was.timed, now)
             }
         }
-        if bad >= 2, now > settled {
+        if bad >= 2 || (long > 0.02 && now - changed > 8), now > settled {
             if timed, need > hold {
                 if now - changed < 10 { patience = min(120, patience * 2) }
                 trial = (mean, hold, timed)
