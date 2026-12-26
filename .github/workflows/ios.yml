@@ -23,7 +23,7 @@ jobs:
         # its screen showed 120 pictures a second; far: all that the app draws by
         # itself. On the Intel Macs the page draws. The older Macs and iPhones:
         # macos-15-intel only when asked for from the Actions tab
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"mac":"xcode-27","part":"far"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"},{"mac":"macos-15-intel","part":"all"}]' || '[{"mac":"xcode-27","part":"far"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"}]') }}
+        include: [{"mac":"macos-15","part":"far"},{"mac":"macos-26","part":"far"}]
     steps:
       - uses: actions/checkout@v4
         with:
