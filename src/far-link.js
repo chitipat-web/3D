@@ -1,9 +1,10 @@
-// From the page to the iPhone app and back. What far.js has written down goes there
-// as the body of a request to the app's own address (/far/… , PageFiles in
+// From the page to the phone app and back. What far.js has written down goes to the
+// iPhone's as the body of a request to the app's own address (/far/… , PageFiles in
 // app/ios/ZX6R/PageController.swift): of all the ways out of a page that is the one
-// which keeps it waiting the least. Each has a number, since they may overtake each
-// other; whoever wants an answer at once waits for it, and takes along what the app
-// has not got yet.
+// which keeps it waiting the least. The Android app brings a way of its own along
+// (app/android/phone.js). Each has a number, since they may overtake each other;
+// whoever wants an answer at once waits for it, and takes along what the app has not
+// got yet.
 import { Far, SAY } from './far.js';
 
 // The stand-in for WebGL, or null where the app does not draw: an older one, or one
@@ -20,7 +21,7 @@ export function openFar(canvas) {
     console.warn('the app does not draw:', why);
     draws.failed(String(why)); // from now on the page does
   };
-  const link = draws.link ?? phone(fail, () => over); // tests bring one along
+  const link = draws.link ?? phone(draws.way ?? requests, fail, () => over); // tests bring one along
   if (!link) return null;
   const far = new Far(canvas, shaders, link);
   // The app calls with every beat of the screen: when its picture will be seen, and
@@ -36,41 +37,56 @@ export function openFar(canvas) {
   return far;
 }
 
-function phone(fail, over) {
+const requests = {
+  // done(why) is called later, with nothing when all is well; returns the bytes to keep until then
+  take(k, bytes, done) {
+    const own = bytes.slice();
+    fetch(`/far/take/${k}`, { method: 'POST', body: own }).then(async (r) => done(r.ok ? '' : (await r.text()) || r.status), done);
+    return own;
+  },
+  // The answer, or the number of what has not come yet. A page may wait for text
+  // only: one letter for each byte.
+  read(k, from, body) {
+    const q = new XMLHttpRequest();
+    q.open('POST', `/far/read/${k}/${from}`, false);
+    q.overrideMimeType('text/plain; charset=x-user-defined');
+    q.send(body);
+    if (q.status === 200) return q.responseText;
+    if (q.status === 409) return +q.responseText;
+    throw new Error(`the app says ${q.status} ${q.responseText.slice(0, 200)}`);
+  },
+};
+
+function phone(way, fail, over) {
   const under = new Map(); // on their way: number -> bytes
   let n = 0;
   const send = (bytes) => {
     if (over()) return;
     const k = ++n;
-    const own = bytes.slice();
-    under.set(k, own);
-    fetch(`/far/take/${k}`, { method: 'POST', body: own }).then(async (r) => {
-      under.delete(k);
-      if (!r.ok) fail(await r.text());
-    }, fail);
-  };
-  // A page may wait for text only: one letter for each byte.
-  const ask = (path, body) => {
-    const q = new XMLHttpRequest();
-    q.open('POST', path, false);
-    q.overrideMimeType('text/plain; charset=x-user-defined');
-    q.send(body);
-    return q;
+    try {
+      const own = way.take(k, bytes, (why) => {
+        under.delete(k);
+        if (why) fail(why);
+      });
+      if (own) under.set(k, own);
+    } catch (e) {
+      fail(e?.message ?? e);
+    }
   };
   const read = (bytes, size) => {
     const k = ++n;
     let from = k;
     let body = bytes;
-    for (let i = 0; i < 4; i++) {
-      const { status, responseText: text } = ask(`/far/read/${k}/${from}`, body);
-      if (status === 200) {
+    for (let i = 0; i < 40; i++) {
+      const text = way.read(k, from, body);
+      if (typeof text === 'string') {
         const got = new Uint8Array(size);
         for (let q = 0; q < size; q++) got[q] = text.charCodeAt(q); // & 255 by itself
         return got;
       }
-      if (status !== 409) throw new Error(`the app says ${status} ${text.slice(0, 200)}`);
-      // something before it is still on its way: all of it once more, together with this
-      from = +text;
+      // something before it is still on its way: all of it once more, together with this;
+      // and again, if some of that has arrived meanwhile
+      from = text;
       const all = [];
       for (let q = from; q < k; q++) {
         if (!under.has(q)) throw new Error(`number ${q} is lost`);

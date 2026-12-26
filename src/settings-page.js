@@ -185,11 +185,11 @@ export class SettingsPage {
     return box;
   }
 
-  // who draws: the iPhone app itself (far.js), or the page
+  // who draws: the phone app itself (far.js), or the page
   #metal() {
-    const { metal, why, change } = this.ways.app;
-    const go = el('button', { type: 'button', id: 'set-metal', textContent: metal ? 'วาดแบบเดิม' : 'ใช้ Metal', onclick: () => { go.disabled = true; change(); } });
-    const now = metal ? 'แอปวาดเองด้วย Metal ลื่นที่สุด ถ้าภาพผิดปกติให้กลับไปวาดแบบเดิม' : why ? `ตอนนี้วาดแบบเดิม เพราะ Metal มีปัญหา: ${why}` : 'ตอนนี้วาดแบบเดิมผ่านหน้าเว็บ';
+    const { own, by, why, change } = this.ways.app;
+    const go = el('button', { type: 'button', id: 'set-metal', textContent: own ? 'วาดแบบเดิม' : `ใช้ ${by}`, onclick: () => { go.disabled = true; change(); } });
+    const now = own ? `แอปวาดเองด้วย ${by} ลื่นที่สุด ถ้าภาพผิดปกติให้กลับไปวาดแบบเดิม` : why ? `ตอนนี้วาดแบบเดิม เพราะ ${by} มีปัญหา: ${why}` : 'ตอนนี้วาดแบบเดิมผ่านหน้าเว็บ';
     return el('div', { className: 'set-trial' }, el('span', {}, el('b', { textContent: 'ตัววาดภาพ' }), el('small', { textContent: `${now} · เปลี่ยนแล้วเกมจะเปิดใหม่` })), go);
   }
 

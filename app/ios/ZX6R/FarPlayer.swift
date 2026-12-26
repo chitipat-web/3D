@@ -393,7 +393,7 @@ final class FarPlayer: @unchecked Sendable {
         queue.async { [self] in
             defer { safe { drawing -= 1 } }
             if n < next { return answer(.done) } // came along with another
-            if from > next {
+            if from != next { // less: meanwhile some of it has come by itself, and must not be drawn twice
                 if asks { return answer(.missing(next)) }
                 waiting[n] = (data, answer)
                 return

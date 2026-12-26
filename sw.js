@@ -71,8 +71,8 @@ const FILES = {
  "src/engine-rev.js": "605fcf011806c95149c2",
  "src/engine-sound.js": "a201e37a0d38bffc33f8",
  "src/engine.js": "ba2bbefc7bf0ae5f851d",
- "src/far-link.js": "3fb3699464cd020ae57a",
- "src/far.js": "ce839185ffc364cc0351",
+ "src/far-link.js": "1d461440427faaf962f6",
+ "src/far.js": "004b4bc4bf45af0d445c",
  "src/fender.js": "21bb89235fb95bc33b5f",
  "src/fonts.js": "55f2c8b6325770dfa260",
  "src/frame.js": "2c4226598de66bdf9853",
@@ -151,7 +151,7 @@ const FILES = {
  "src/rival.js": "d77fcee06396aa39b95c",
  "src/scrap.js": "e1bf5a85510a8379a7f0",
  "src/sdf.js": "8878df38407533089ce1",
- "src/settings-page.js": "d8bb601c9a6e6ca7a3d4",
+ "src/settings-page.js": "b1bf7fd32b9a31b31e29",
  "src/settings.js": "4066db42a9ce4ff6a987",
  "src/signal.js": "1cfda42d06a791ab0687",
  "src/silencer.js": "bf6d1d8c12a56c64bfec",
@@ -165,7 +165,7 @@ const FILES = {
  "src/tuning.js": "aff8bc7b0c6e09260cac",
  "src/vendor/delaunator.js": "3a62f99c9e16d89b636a",
  "src/vendor/meshopt_simplifier.js": "3f0c76f50b2ca7227106",
- "src/viewer.js": "b65b0d88cc67121e2212",
+ "src/viewer.js": "8b40b4090d746f12bc63",
  "src/zx6r.js": "f06d47c0e27bdc71ea11"
 };
 const CDN = [
