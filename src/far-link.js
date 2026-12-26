@@ -77,14 +77,15 @@ function phone(way, fail, over) {
     const k = ++n;
     let from = k;
     let body = bytes;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 40; i++) {
       const text = way.read(k, from, body);
       if (typeof text === 'string') {
         const got = new Uint8Array(size);
         for (let q = 0; q < size; q++) got[q] = text.charCodeAt(q); // & 255 by itself
         return got;
       }
-      // something before it is still on its way: all of it once more, together with this
+      // something before it is still on its way: all of it once more, together with this;
+      // and again, if some of that has arrived meanwhile
       from = text;
       const all = [];
       for (let q = from; q < k; q++) {

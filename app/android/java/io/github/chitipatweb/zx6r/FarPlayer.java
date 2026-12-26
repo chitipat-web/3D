@@ -232,7 +232,8 @@ final class FarPlayer implements SurfaceHolder.Callback, Choreographer.FrameCall
     }
 
     /**
-     * The page waits for the answer. from: the first number that is in it, for one that brings others along.
+     * The page waits for the answer. from: the first number that is in it, for one that brings others along;
+     * that has to be the next one.
      * What comes back begins with a letter: 0 the answer follows, 1 the number that is missing, 2 what went wrong.
      */
     String read(int n, int from, byte[] data) {
@@ -240,7 +241,7 @@ final class FarPlayer implements SurfaceHolder.Callback, Choreographer.FrameCall
         CountDownLatch ready = new CountDownLatch(1);
         boolean there = gl.post(() -> {
             try {
-                if (from > next && bad == null) {
+                if (from != next && bad == null) { // less: meanwhile some of it has come by itself, and must not be drawn twice
                     got[0] = "1" + next;
                     return;
                 }
