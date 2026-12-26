@@ -44,6 +44,7 @@ while [ $SECONDS -lt $end ]; do
     case " $seen " in *" $step "*) ;; *) shoot "$step"; seen="$seen $step" ;; esac
   done
   grep -aq 'log END' "$log" && break
+  grep -aq 'BAD far' "$log" && [ "${PART:-all}" = card ] && break
   # ended by a mistake, not by the page starting again
   grep -a 'trial ended failure' "$log" | grep -aqv 'no longer reachable' && break
   sleep 0.5
