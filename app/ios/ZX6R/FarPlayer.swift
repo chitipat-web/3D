@@ -141,6 +141,9 @@ final class FarPlayer: @unchecked Sendable {
         private let ready = DispatchSemaphore(value: 0)
         private var made: MTLRenderPipelineState?
         private var asked = false
+        var sort: MTLRenderPipelineDescriptor?
+        var other: [Int: MTLRenderPipelineState] = [:]
+        var cuts = false, blends = false
 
         init(program: Program, inputs: [Input], depth: MTLDepthStencilState, cull: MTLCullMode, front: MTLWinding, push: (much: Float, slope: Float), mode: MTLPrimitiveType) {
             self.program = program
@@ -205,6 +208,58 @@ final class FarPlayer: @unchecked Sendable {
     private var begun = false // this picture has been on the screen already
     private var empty = false // nothing of it would be seen
     private var brush: Look?
+    // ---- only on this branch: what does each thing cost
+    private var mode = 0
+    private var lastPicture = Data()
+    private var tapeNow = Data()
+    private func variant(_ look: Look) -> MTLRenderPipelineState? {
+        let want = mode & 2 != 0 ? 1 : mode & 16 != 0 && look.cuts ? 2 : 0
+        guard want > 0, let sort = look.sort else { return look.state }
+        if let s = look.other[want] { return s }
+        _ = look.state
+        let d = sort.copy() as! MTLRenderPipelineDescriptor
+        do {
+            if want == 1 {
+                d.fragmentFunction = try device.makeLibrary(source: "#include <metal_stdlib>\nusing namespace metal;\nfragment float4 flat1() { return float4(0.5); }", options: nil).makeFunction(name: "flat1")
+            } else {
+                let how = MTLCompileOptions()
+                how.languageVersion = .version2_3
+                d.fragmentFunction = try device.makeLibrary(source: texts[look.program.shader.known.metal[1]].replacingOccurrences(of: "discard_fragment();", with: ""), options: how).makeFunction(name: "main0")
+            }
+            let s = try device.makeRenderPipelineState(descriptor: d)
+            look.other[want] = s
+            return s
+        } catch {
+            print("variant \(want) \(look.program.shader.name): \(error)")
+            return look.state
+        }
+    }
+    private func soft(_ p: Picture) -> MTLSamplerState? {
+        guard mode & 4 != 0, let s = p.sampler, let key = samplers.first(where: { $0.value === s })?.key else { return p.sampler }
+        return sampling(Array(key[0 ... 4]) + [1])
+    }
+    // count: draws the last picture so many times. Gives ms a picture: by the clock, of the card, for telling it
+    private func again(_ count: Int) throws -> Data {
+        let last = lastPicture
+        _ = try work()
+        commit()?.waitUntilCompleted()
+        Thread.sleep(forTimeInterval: 0.002)
+        let was = safe { figures.card }
+        let t = CACurrentMediaTime()
+        var told = 0.0
+        for _ in 0 ..< count {
+            let t = CACurrentMediaTime()
+            _ = try autoreleasepool { try play(last) }
+            told += CACurrentMediaTime() - t
+        }
+        _ = try work()
+        commit()?.waitUntilCompleted()
+        let all = CACurrentMediaTime() - t
+        Thread.sleep(forTimeInterval: 0.004)
+        let n = Double(count)
+        let out: [Float] = [Float(all * 1000 / n), Float((safe { figures.card } - was) * 1000 / n), Float(told * 1000 / n), Float(last.count)]
+        return out.withUnsafeBytes { Data($0) }
+    }
     private var loaded: Look? // the one the encoder has
     private var shape = -1
     private var laid = -1
@@ -470,7 +525,11 @@ final class FarPlayer: @unchecked Sendable {
                 case 13: gone.append((Int(a[0]), Int(a[1])))
                 case 14: answer = try glance(a)
                 case 15: answer = Data(bytes: (0 ..< n).map { a[$0] &+ 1 }, count: n * 4)
-                case 0: finish(a, n)
+                case 0:
+                    finish(a, n)
+                    if mode & 1 != 0 { lastPicture = data }
+                case 99: mode = Int(a[0])
+                case 98: answer = try again(Int(a[0]))
                 case 20: try buffer(a, n)
                 case 21: try texture(a)
                 case 22: sampler(a)
@@ -848,7 +907,7 @@ final class FarPlayer: @unchecked Sendable {
         let d = MTLRenderPassDescriptor()
         let c = d.colorAttachments[0]!
         if upright {
-            if !kept {
+            if !kept, mode & 1 == 0 {
                 paper = nil
                 let size = CGSize(width: t.w, height: t.h)
                 if screen.drawableSize != size {
@@ -977,6 +1036,7 @@ final class FarPlayer: @unchecked Sendable {
         }
         let shader = program.shader
         d.vertexDescriptor = Self.describe(shader.known, inputs)
+        (look.sort, look.cuts, look.blends) = (d, texts[shader.known.metal[1]].contains("discard_fragment()"), a[3] == 1)
         let (device, texts) = (self.device, self.texts)
         makers.addOperation { [weak self] in
             autoreleasepool {
@@ -1107,7 +1167,7 @@ final class FarPlayer: @unchecked Sendable {
         guard let encoder, let brush else { return }
         for (i, m) in brush.program.maps.enumerated() where i < n {
             let own = a[i] == 0 ? nil : pictures[Int(a[i])]
-            guard let p = own?.made == nil || own?.kind != m.kind ? blank[m.kind] : own else { continue }
+            guard let p = own?.made == nil || own?.kind != m.kind || mode & 256 != 0 ? blank[m.kind] : own else { continue }
             if m.corners, seen[m.at] != p.number {
                 seen[m.at] = p.number
                 encoder.setVertexTexture(p.made, index: m.at)
@@ -1116,7 +1176,7 @@ final class FarPlayer: @unchecked Sendable {
             if m.pixels, seen[32 + m.at] != p.number {
                 seen[32 + m.at] = p.number
                 encoder.setFragmentTexture(p.made, index: m.at)
-                encoder.setFragmentSamplerState(p.sampler, index: m.at)
+                encoder.setFragmentSamplerState(soft(p), index: m.at)
             }
         }
     }
@@ -1131,7 +1191,11 @@ final class FarPlayer: @unchecked Sendable {
 
     private func draw(_ a: UnsafePointer<UInt32>) throws {
         let (n, from, times, type) = (Int(a[0]), Int(a[1]), Int(a[2]), a[3])
-        guard let encoder, !empty, n > 0, times > 0, let look = brush, shape >= 0, shape < shapes.count, let form = shapes[shape], let state = look.state else { return }
+        guard let encoder, !empty, n > 0, times > 0, let look = brush, shape >= 0, shape < shapes.count, let form = shapes[shape], let state = variant(look) else { return }
+        if mode & 32 != 0, look.blends, high > 300 { return }
+        if mode & 64 != 0, look.cuts { return }
+        if mode & 128 != 0, case .store(let s) = into?.colour ?? Part.none, s.samples > 1 { return }
+        if mode & 8 != 0 { encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: 1, height: 1)) }
         if loaded !== look {
             if loaded == nil || loaded!.odd || look.odd { laid = -1 }
             encoder.setRenderPipelineState(state)

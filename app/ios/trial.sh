@@ -16,7 +16,7 @@ xcrun simctl install booted "$app"
 # all of the app's shaders at once
 [ "${PART:-all}" = far ] && export SIMCTL_CHILD_ZX6R_ALL=1
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1}; window.__part = '${PART:-all}';
-$(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
+$(cat "$here/../$([ "${PART:-all}" = card ] && echo card || echo trial).js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
 # How much memory the page, its drawing and the app hold, every two seconds: a phone
 # ends a page that takes too much, a simulated one does not.
 sizes() {

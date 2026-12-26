@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ios-${{ github.ref }}
+  group: card-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
@@ -23,7 +23,7 @@ jobs:
         # its screen showed 120 pictures a second; far: all that the app draws by
         # itself. On the Intel Macs the page draws. The older Macs and iPhones:
         # macos-15-intel only when asked for from the Actions tab
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"mac":"xcode-27","part":"far"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"},{"mac":"macos-15-intel","part":"all"}]' || '[{"mac":"xcode-27","part":"far"},{"mac":"xcode-27","part":"all"},{"mac":"macos-26-intel","part":"all"}]') }}
+        include: [{"mac":"xcode-27","part":"card"}]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,25 +48,12 @@ jobs:
           xcodebuild -version
           xcodebuild -project app/ios/ZX6R.xcodeproj -scheme ZX6R -configuration Debug -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=$(uname -m) CODE_SIGNING_ALLOWED=NO -quiet build
-      - name: Build for the phone, unsigned
-        run: |
-          xcodebuild -project app/ios/ZX6R.xcodeproj -scheme ZX6R -configuration Release -sdk iphoneos \
-            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
-          mkdir -p out/Payload
-          cp -R build/Build/Products/Release-iphoneos/ZX6R.app out/Payload/
-          (cd out && zip -qry zx6r-2019-unsigned.ipa Payload && rm -r Payload)
-          ls -la out
-      - uses: actions/upload-artifact@v4
-        if: matrix.part == 'all'
-        with:
-          name: ipa-${{ matrix.mac }}
-          path: out/zx6r-2019-unsigned.ipa
       - name: Try it on a simulated iPhone
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for pro in (0, 1) for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone') and ('Pro' in x['name']) >= pro][-1])")
           xcrun simctl boot "$id"
           xcrun simctl bootstatus "$id" -b
-          PART=${{ matrix.part }} SLOW=3 app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
+          PART=card SLOW=3 PATIENCE=1500 app/ios/trial.sh build/Build/Products/Debug-iphonesimulator/ZX6R.app out/trial
       - uses: actions/upload-artifact@v4
         if: always()
         with:
