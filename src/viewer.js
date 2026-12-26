@@ -61,7 +61,7 @@ if (small) sideSize(3072);
 const stageEl = $('#stage');
 let renderer;
 // view: the canvas on the page; paper: the same, or its inside where it was handed over
-const quickScreen = phoneApp?.fast > 90; // the iPhone app knows its screen
+const quickScreen = phoneApp?.fast > 90; // the app knows its screen
 const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && quickScreen);
 // The app can show two pictures of one canvas in turn, which costs the least.
 // Where that did not work, the canvas is handed over as in Safari, until there is
@@ -1757,7 +1757,7 @@ function figuresLine() {
   const fps = Math.round(((picture.pair || far) && glass?.seen) || pace.fps);
   if (!fps) return '';
   const screen = glass && pace.fast ? ` · จอ ${glass.rate} Hz` : '';
-  return `v${FOUND} · ${fps} fps${screen} · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${far ? ` · Metal${glass?.card ? ` ${glass.card.toFixed(1)} ms` : ''}${far.lack.size ? ` · ขาด ${far.lack.size}` : ''}` : ''}${tired ? ` · 120 ไม่ไหว: ${why}` : ''}`;
+  return `v${FOUND} · ${fps} fps${screen} · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${far ? ` · ${phoneApp.by ?? 'Metal'}${glass?.card ? ` ${glass.card.toFixed(1)} ms` : ''}${far.lack.size ? ` · ขาด ${far.lack.size}` : ''}` : ''}${tired ? ` · 120 ไม่ไหว: ${why}` : ''}`;
 }
 // a power saver holds the screen of an iPhone at 60, whatever is drawn
 async function askSaver() {
@@ -2143,7 +2143,7 @@ const setPage = new SettingsPage({
     run: measure,
     choose: chooseFor,
   },
-  app: phoneApp?.drawBy && { metal: !!far, why: phoneApp.why, change: () => phoneApp.drawBy(far ? 'web' : 'metal') },
+  app: phoneApp?.drawBy && { own: !!far, by: phoneApp.by ?? 'Metal', why: phoneApp.why, change: () => phoneApp.drawBy(far ? 'web' : 'app') },
   game: ride.options(),
   opened(on) {
     root.classList.toggle('settings-open', on);

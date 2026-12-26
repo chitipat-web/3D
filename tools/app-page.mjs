@@ -1,5 +1,6 @@
 // The page as the phone apps carry it: one folder with everything it needs,
-// asking nothing of the network. Used by build-apk.mjs, and for iOS:
+// asking nothing of the network. Used by build-apk.mjs, which adds what the Android
+// app draws with, and for iOS:
 //   node tools/app-page.mjs app/ios/page
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,11 +52,21 @@ export async function buildPage(page) {
   fs.cpSync(path.join(root, 'app/fonts'), path.join(page, 'fonts'), { recursive: true });
 }
 
+// What goes before the game itself. The shaders in a language of its own are the app's;
+// the page only has to know what they ask for (src/far.js).
+export function first(page, shaders, ...more) {
+  fs.writeFileSync(path.join(page, 'shaders.js'), `window.ZX6RShaders=${JSON.stringify(shaders)};`);
+  const file = path.join(page, 'index.html');
+  const html = fs.readFileSync(file, 'utf8');
+  const tag = '<script src="viewer.js"></script>';
+  if (!html.includes(tag)) throw new Error('index.html has changed: no viewer.js');
+  fs.writeFileSync(file, html.replace(tag, [...more, 'shaders.js'].map((f) => `<script src="${f}"></script>`).join('') + tag));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const to = path.resolve(process.argv[2] || path.join(root, 'app/ios/page'));
   await buildPage(to);
-  // The shaders in Metal's language are the app's (FarPlayer.swift), each text once;
-  // the page only has to know what they ask for (src/far.js).
+  // for FarPlayer.swift, each text once
   const all = JSON.parse(fs.readFileSync(path.join(root, 'app/ios/metal.json'), 'utf8'));
   const texts = [];
   const number = new Map();
@@ -64,12 +75,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     known[name] = rest;
     mine[name] = { ...rest, values: undefined, metal: metal.map((t) => number.get(t) ?? (number.set(t, texts.push(t) - 1), texts.length - 1)) };
   }
-  fs.writeFileSync(path.join(to, 'shaders.js'), `window.ZX6RShaders=${JSON.stringify(known)};`);
   fs.writeFileSync(path.join(to, 'metal.json'), JSON.stringify({ texts, shaders: mine }));
-  const file = path.join(to, 'index.html');
-  const html = fs.readFileSync(file, 'utf8');
-  const tag = '<script src="viewer.js"></script>';
-  if (!html.includes(tag)) throw new Error('index.html has changed: no viewer.js');
-  fs.writeFileSync(file, html.replace(tag, `<script src="shaders.js"></script>${tag}`));
+  first(to, known);
   console.log('wrote', to);
 }

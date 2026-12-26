@@ -1,8 +1,9 @@
-// The iPhone app draws the game by itself, with Metal. three.js does not know: it
-// talks to a graphics card as ever, only that this here stands in for WebGL. What it
-// is told goes onto a tape, and the tape to the app for every picture
-// (app/ios/ZX6R/FarPlayer.swift). Nothing is drawn in the page, and nothing asked back,
-// but for the few pictures that the game wants to look at itself (readPixels).
+// The phone apps draw the game by themselves. three.js does not know: it talks to a
+// graphics card as ever, only that this here stands in for WebGL. What it is told
+// goes onto a tape, and the tape to the app for every picture: the iPhone's draws with
+// Metal (app/ios/ZX6R/FarPlayer.swift), Android's with OpenGL (FarPlayer.java in
+// app/android). Nothing is drawn in the page, and nothing asked back, but for the few
+// pictures that the game wants to look at itself (readPixels).
 //
 // The tape: 32-bit words. Each thing said begins with one that holds what it is (the
 // lowest 8 bits) and how many words follow. Everything has a number, given here and
@@ -688,7 +689,9 @@ export class Far {
     const before = this.last.get(target) ?? null;
     // what was put together from several samples a pixel is thrown away with its picture
     const lost = target === this.screen || (target.samples && !before);
-    const at = this.tape.say(SAY.pass, target.id, lost ? 2 : 0, target.samples ? 0 : 1, 0xffffffff, before || target.looked ? 0 : 2, +!!target.looked, 0, 0, 0, 0, 0);
+    // and the depth begins far away, whoever forgets to say so (three.js does, for the light of
+    // the surroundings): in a browser it is so, on the card itself it is whatever was there
+    const at = this.tape.say(SAY.pass, target.id, lost ? 2 : 0, target.samples ? 0 : 1, 0xffffffff, before || target.looked ? 0 : 1, +!!target.looked, 0, 0, 0, 0, 0);
     this.tape.floats[at + 10] = 1;
     this.pass = { target, at, before, draws: 0 };
     this.last.set(target, this.pass);

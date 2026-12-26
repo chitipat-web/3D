@@ -2,11 +2,13 @@
 // app/trial.js inside it, tries the back button and the saved picture.
 //   node tools/build-apk.mjs --test zx6r-test.apk
 //   node app/android/trial.mjs zx6r-test.apk <folder for the pictures>
+// PART=far: instead, everything that the app draws by itself (FarPlayer.java).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 
 const [apk, out] = process.argv.slice(2);
+const part = process.env.PART || 'all';
 const APP = 'io.github.chitipatweb.zx6r';
 const slow = +(process.env.SLOW || 1);
 const here = import.meta.dirname;
@@ -33,6 +35,8 @@ const tryFor = async (what, f, sec = 60) => {
 
 const alive = () => { try { return adb('shell', 'pidof', APP) || 'gone'; } catch (e) { return e.status === 1 && !e.stderr ? 'gone' : 'no answer from the phone: ' + (e.stderr || e.code); } };
 let run; // evaluates on the page
+let ended = false;
+const sheets = {};
 async function connect() {
   const pid = await tryFor('the app', () => adb('shell', 'pidof', APP));
   run = await tryFor('the page', async () => {
@@ -48,6 +52,12 @@ async function connect() {
       else if (m.method === 'Runtime.consoleAPICalled') {
         const t = m.params.args.map((a) => a.value ?? a.description).join(' ');
         if (t.startsWith('BAD')) bad++;
+        if (t === 'END') ended = true;
+        const piece = /^PICTURE (\w+) (\d+) (.*)/.exec(t); // what the page got, in pieces
+        if (piece) {
+          if (+piece[2] === 0) sheets[piece[1]] = '';
+          return void (sheets[piece[1]] += piece[3]);
+        }
         say((m.params.type === 'log' ? '' : m.params.type + ': ') + t);
         if (t.startsWith('STEP ')) try { picture(t.slice(5)); } catch (x) { say('no picture: ' + x.message); }
       } else if (m.method === 'Runtime.exceptionThrown') ok(false, 'error on the page: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
@@ -70,11 +80,12 @@ async function connect() {
   });
 }
 
+const most = part === 'far' ? 30 : 22;
 setTimeout(() => { // the page may never answer
-  say('BAD  gave up after 22 minutes; the app: ' + alive());
+  say('BAD  gave up after ' + most + ' minutes; the app: ' + alive());
   try { picture('stuck'); } catch {}
   process.exit(1);
-}, 22 * 60000).unref(); // some of GitHub's machines are half as fast as the others
+}, most * 60000).unref(); // some of GitHub's machines are half as fast as the others
 
 // a phone this slow drops a key press that waited five seconds behind the drawing
 async function back(what, done) {
@@ -109,7 +120,22 @@ try {
     }
   }, 100);
   say(await run('navigator.userAgent'));
-  await run(`window.__slow = ${slow}; (async () => { ${fs.readFileSync(path.join(here, '../trial.js'), 'utf8')} })()`);
+  const trial = `window.__slow = ${slow}; window.__part = '${part}'; window.__courses = ${process.env.COURSES ? JSON.stringify(process.env.COURSES.split(' ')) : 'null'}; (async () => { ${fs.readFileSync(path.join(here, '../trial.js'), 'utf8')} })()`;
+  if (part === 'far') {
+    for (let i = 0; i < 4 && !ended; i++) { // the app begins the page anew on the way
+      if (i) {
+        await wait(4000);
+        await connect();
+      }
+      await run(trial).catch((e) => { if (!/went away/.test(e.message)) throw e; });
+    }
+    ok(ended, 'the trial came to its end');
+    for (const [name, text] of Object.entries(sheets)) fs.writeFileSync(path.join(out, name + '-sheet.jpg'), Buffer.from(text, 'base64'));
+    say(bad ? bad + ' BAD' : 'all good');
+    log.end(() => process.exit(bad ? 1 : 0));
+    await new Promise(() => {});
+  }
+  await run(trial);
 
   const files = await tryFor('the picture on the phone', () => /\d{5,} .*\.png/.exec(adb('shell', 'ls', '-l', '/sdcard/Pictures/ZX-6R/ /sdcard/Android/data/' + APP + '/files/ 2>/dev/null || true'))?.[0], 20);
   ok(true, 'the picture is on the phone: ' + files);

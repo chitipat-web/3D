@@ -1,7 +1,8 @@
 // Runs inside the phone apps while they are tried out (android/trial.mjs,
 // ios/trial.sh). STEP lines ask for a picture. __slow: how patient to be.
 // __part: 'ride' without the video, 'make' without playing it, 'all', or 'far': all
-// that the iPhone app draws by itself (ios/ZX6R/FarPlayer.swift), and the way back
+// that the app draws by itself (FarPlayer.swift, FarPlayer.java), and the way back;
+// __courses: on which circuits
 const slow = window.__slow || 1;
 const part = window.__part || 'all';
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -94,7 +95,7 @@ if (part === 'far') {
     await w(2500 * slow);
   }
   $('#go-home').click();
-  for (const course of ['straight', 'buriram', 'hills']) {
+  for (const course of window.__courses || ['straight', 'buriram', 'hills']) {
     ride.setCourse(course);
     const race = course !== 'straight';
     const t = performance.now();

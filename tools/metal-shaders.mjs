@@ -1,10 +1,10 @@
 // Turns the ride's shaders, as three.js hands them to WebGL, into Metal's own
-// language, for the iPhone app, which draws by itself (src/far.js).
-//   node tools/metal-shaders.mjs <shaders.json> app/ios/metal.json [check.json]
+// language, for the iPhone app, which draws by itself (src/far.js), and back into
+// OpenGL's in the same shape, for the Android app, which does, too.
+//   node tools/metal-shaders.mjs <shaders.json> app/ios/metal.json app/android/glsl.json
 // shaders.json: { name: [corners, pixels] }, as the recorder finds them, added to
 // those that are there already. Needs glslangValidator and spirv-cross (apt install
-// glslang-tools spirv-cross). check.json: the same ones turned back into WebGL's
-// language, to see in a browser that nothing got lost on the way.
+// glslang-tools spirv-cross).
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,11 +12,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { kindOf } from '../src/far.js';
 const run = promisify(execFile);
-const [from, to, check] = process.argv.slice(2);
+const [from, to, too] = process.argv.slice(2);
 const room = mkdtempSync(join(tmpdir(), 'shaders-'));
 const read = (f) => (f && existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : {});
 const library = read(to);
-const back = read(check);
+const back = read(too);
 const SLOTS = { mat2: 2, mat3: 3, mat4: 4 };
 
 // What goes in and out gets numbers by its name, the same in both halves.
@@ -96,7 +96,7 @@ async function translate(name, [corners, pixels]) {
       m[0] |= 1 << stage;
       one.kinds[t.name] = t.type;
     }
-    if (check) essl.push(await does('spirv-cross', `${end}.spv`, ...ESSL));
+    if (too) essl.push((await does('spirv-cross', `${end}.spv`, ...ESSL)).replace(/\n\s+/g, '\n').trim());
   }
   // One number of a list lies in the room of four. Handed on to a function,
   // spirv-cross forgets to say which of them it is.
@@ -109,17 +109,17 @@ async function translate(name, [corners, pixels]) {
   one.values = one.values.filter(([n]) => new RegExp(`\\.${/^\w+/.exec(n)[0]}\\b`).test(all));
   for (const n of Object.keys(one.inputs)) if (!new RegExp(`\\bin\\.${n}\\b|\\bin\\.${n}_\\d`).test(one.metal[0])) delete one.inputs[n];
   library[name] = one;
-  if (check) back[name] = essl;
+  if (too) back[name] = essl;
 }
 
 const given = Object.entries(JSON.parse(readFileSync(from, 'utf8')));
-const wanted = given.filter(([name]) => !library[name] || (check && !back[name]));
+const wanted = given.filter(([name]) => !library[name] || (too && !back[name]));
 const bad = [];
 for (let i = 0; i < wanted.length; i += 4) await Promise.all(wanted.slice(i, i + 4).map((w) => translate(...w).catch((e) => bad.push(e.message))));
 for (const [name, texts] of given) if (library[name]) library[name].like = kindOf(texts.join('\n//\n')); // for one that is not here
-const lines = Object.keys(library).sort().map((name) => `${JSON.stringify(name)}:${JSON.stringify(library[name])}`);
-writeFileSync(to, `{\n${lines.join(',\n')}\n}\n`);
-if (check) writeFileSync(check, JSON.stringify(back));
+const write = (file, all) => writeFileSync(file, `{\n${Object.keys(all).sort().map((name) => `${JSON.stringify(name)}:${JSON.stringify(all[name])}`).join(',\n')}\n}\n`);
+write(to, library);
+if (too) write(too, back);
 console.log(`${wanted.length - bad.length} of ${wanted.length} translated, ${Object.keys(library).length} in the library`);
 for (const b of bad) console.log(b.slice(0, 900));
 process.exit(bad.length ? 1 : 0);

@@ -1,5 +1,5 @@
 // Builds the Android app, app/zx6r-2019.apk: the page with everything it needs
-// inside, in a full-screen window (app/android).
+// inside, in a full-screen window (app/android), and what the app draws it with.
 //   ANDROID_HOME=… ZX6R_KEY=…/zx6r-app-key.p12 node tools/build-apk.mjs
 //   ANDROID_HOME=… node tools/build-apk.mjs --test out.apk   for trying out only
 // ANDROID_HOME holds Google's build-tools and platforms. Java 17 or newer.
@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildPage } from './app-page.mjs';
+import { buildPage, first } from './app-page.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = path.join(root, 'app/android');
@@ -41,7 +41,26 @@ if (test) {
 
 try {
   // ---- the page
-  await buildPage(path.join(tmp, 'assets/page'));
+  const page = path.join(tmp, 'assets/page');
+  await buildPage(page);
+  fs.copyFileSync(path.join(src, 'phone.js'), path.join(page, 'phone.js'));
+
+  // ---- the shaders, one file each, as FarPlayer.java reads them: bytes of the values /
+  // name:kind:how many of a list, of every picture it looks at / corners NUL pixels
+  const KINDS = { sampler2D: 0xde1, samplerCube: 0x8513, sampler3D: 0x806f, sampler2DArray: 0x8c1a };
+  const glsl = JSON.parse(fs.readFileSync(path.join(src, 'glsl.json'), 'utf8'));
+  const known = {};
+  fs.mkdirSync(path.join(tmp, 'assets/glsl'));
+  for (const [name, { metal, ...rest }] of Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'app/ios/metal.json'), 'utf8')))) {
+    if (!glsl[name]) throw new Error(`no ${name} in app/android/glsl.json (tools/metal-shaders.mjs)`);
+    known[name] = rest;
+    const maps = Object.entries(rest.maps).map(([m, [, , many = 0]]) => {
+      if (!KINDS[rest.kinds[m]]) throw new Error(`${name}: ${m} is a ${rest.kinds[m]}`);
+      return `${m}:${KINDS[rest.kinds[m]]}:${many}`;
+    });
+    fs.writeFileSync(path.join(tmp, 'assets/glsl', name), `${rest.block}\n${maps.join(' ')}\n${glsl[name].join('\0')}`);
+  }
+  first(page, known, 'phone.js');
 
   // ---- the app around it
   const version = fs.readFileSync(path.join(src, 'version.txt'), 'utf8').trim();
@@ -49,10 +68,11 @@ try {
   tool('aapt2', ['link', '-I', jar, '--manifest', path.join(src, 'AndroidManifest.xml'), '--java', path.join(tmp, 'gen'), '-A', path.join(tmp, 'assets'), '-o', path.join(tmp, 'app.zip'),
     '--min-sdk-version', '24', '--target-sdk-version', '35', '--version-code', version, '--version-name', version, ...(test ? ['--debug-mode'] : []), path.join(tmp, 'res.zip')]);
   const java = (dir) => fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.java')).map((f) => path.join(dir, f));
+  const libs = fs.readdirSync(path.join(src, 'libs')).filter((f) => f.endsWith('.jar')).map((f) => path.join(src, 'libs', f));
   fs.mkdirSync(path.join(tmp, 'classes'));
-  run('javac', ['-nowarn', '-source', '11', '-target', '11', '-classpath', jar, '-d', path.join(tmp, 'classes'), ...java(path.join(src, 'java')), ...java(path.join(tmp, 'gen'))]);
+  run('javac', ['-nowarn', '-source', '11', '-target', '11', '-classpath', [jar, ...libs].join(path.delimiter), '-d', path.join(tmp, 'classes'), ...java(path.join(src, 'java')), ...java(path.join(tmp, 'gen'))]);
   const classes = fs.readdirSync(path.join(tmp, 'classes'), { recursive: true }).filter((f) => f.endsWith('.class')).map((f) => path.join(tmp, 'classes', f));
-  tool('d8', ['--release', '--min-api', '24', '--lib', jar, '--output', tmp, ...classes]);
+  tool('d8', ['--release', '--min-api', '24', '--lib', jar, '--output', tmp, ...classes, ...libs]);
   run('zip', ['-q', '-j', path.join(tmp, 'app.zip'), path.join(tmp, 'classes.dex')]);
   tool('zipalign', ['-f', '-p', '4', path.join(tmp, 'app.zip'), path.join(tmp, 'aligned.apk')]);
   fs.mkdirSync(path.dirname(out), { recursive: true });

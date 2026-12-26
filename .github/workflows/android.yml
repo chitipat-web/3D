@@ -23,8 +23,12 @@ jobs:
         image: ['android-30;google_apis', 'android-34;google_apis', 'android-36;google_apis']
         gpu: [swiftshader_indirect]
         size: ['1080x2340']
+        part: [all]
         include: # this one only stays up when it draws another way, which is slow: a quarter of the pixels
-          - { image: 'android-35;google_apis', gpu: swangle_indirect, size: '540x1170' }
+          - { image: 'android-35;google_apis', gpu: swangle_indirect, size: '540x1170', part: all }
+          # all that the app draws by itself: on an old WebView, which hands it over as letters, and on a new one
+          - { image: 'android-30;google_apis', gpu: swiftshader_indirect, size: '540x1170', part: far, courses: 'hills' }
+          - { image: 'android-36;google_apis', gpu: swiftshader_indirect, size: '540x1170', part: far, courses: 'buriram straight' }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,7 +66,11 @@ jobs:
           adb shell 'settings put global window_animation_scale 0; settings put global hide_error_dialogs 1; settings put secure immersive_mode_confirmations confirmed; input keyevent 82; wm size; getprop ro.build.version.release'
       - name: Try the app
         run: SLOW=3 node app/android/trial.mjs out/zx6r-test.apk out/trial
+        env:
+          PART: ${{ matrix.part }}
+          COURSES: ${{ matrix.courses }}
       - name: The signed app opens as well
+        if: matrix.part == 'all'
         run: |
           adb uninstall io.github.chitipatweb.zx6r
           adb install app/zx6r-2019.apk
@@ -84,7 +92,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: trial-${{ strategy.job-index }}
+          name: trial-${{ strategy.job-index }}-${{ matrix.part }}
           path: |
             out/trial
             emulator.log
