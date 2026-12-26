@@ -403,7 +403,17 @@ final class FarPlayer implements SurfaceHolder.Callback, Choreographer.FrameCall
 
     private int w(int i) { return words.getInt(i << 2); }
     private float f(int i) { return Float.intBitsToFloat(words.getInt(i << 2)); }
-    private ByteBuffer bytes(int from, int n) { return ByteBuffer.wrap(b, from << 2, n).slice(); }
+    private ByteBuffer bytes(int from, int n) { return bytes(b, from << 2, n); }
+
+    // Not from the middle of a list of Java's own: up to Android 11 the phone gives back
+    // the wrong place in it afterwards, and falls over.
+    private ByteBuffer stage = ByteBuffer.allocateDirect(1 << 20);
+    private ByteBuffer bytes(byte[] all, int from, int n) {
+        if (stage.capacity() < n) stage = ByteBuffer.allocateDirect(n + (n >> 2));
+        stage.clear();
+        stage.put(all, from, n).flip();
+        return stage;
+    }
 
     private byte[] play(byte[] data, int start) throws IOException {
         b = data;
@@ -604,7 +614,7 @@ final class FarPlayer implements SurfaceHolder.Callback, Choreographer.FrameCall
         try (DataInputStream i = new DataInputStream(new FileInputStream(f))) {
             int format = i.readInt();
             byte[] all = all(i);
-            GLES30.glProgramBinary(p.id, format, ByteBuffer.wrap(all), all.length);
+            GLES30.glProgramBinary(p.id, format, bytes(all, 0, all.length), all.length);
         } catch (IOException e) {
             return false;
         }
