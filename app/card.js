@@ -46,20 +46,13 @@ try {
       versus('at ' + k + ' edges 0', () => { V.picture.edges = 0; }, () => { V.picture.edges = 4; });
     }
     lean(0.8); mode(0);
-    const zoom = (V.camera.projectionMatrix.elements[5] * V.renderer.domElement.height) / 2, look = (z) => ride.world.userData.look(V.camera.position, z);
-    for (const [name, z] of [['every triangle of the circuit', 1e9], ['half as many far ones', zoom / 3], ['very few far ones', zoom / 12]]) versus(name, () => look(z), () => look(zoom));
+    lean(1);
+    const glow = V.picture.glow;
+    versus('glow off', () => { V.picture.glow = 0; }, () => { V.picture.glow = glow; }, 9);
+    lean(0.8);
+    versus('glow off at 0.8', () => { V.picture.glow = 0; }, () => { V.picture.glow = glow; }, 9);
+    lean(1);
     versus('- shadow drawn', () => { ride.casting = false; }, () => { ride.casting = true; });
-    // cut-outs at another place among what is solid; the nearest first; shadows not looked up
-    const cut = (o) => o.material.alphaToCoverage || o.material.alphaTest > 0;
-    const usual = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || (a.material.rank ?? 0) - (b.material.rank ?? 0) || a.material.id - b.material.id || a.z - b.z || a.id - b.id;
-    const sorts = {
-      'cut-outs after the ground, before the sky': (a, b) => (cut(a) ? 80 : a.renderOrder) - (cut(b) ? 80 : b.renderOrder) || usual(a, b),
-      'cut-outs after all that is solid': (a, b) => cut(a) - cut(b) || usual(a, b),
-      'the nearest first': (a, b) => a.renderOrder - b.renderOrder || a.z - b.z || usual(a, b),
-      'the nearest first, cut-outs last': (a, b) => cut(a) - cut(b) || a.renderOrder - b.renderOrder || a.z - b.z || usual(a, b),
-      'the farthest first': (a, b) => b.renderOrder - a.renderOrder || b.z - a.z || usual(a, b),
-    };
-    for (const [name, by] of Object.entries(sorts)) versus('order: ' + name, () => V.renderer.setOpaqueSort(by), () => V.renderer.setOpaqueSort(usual), 9);
     const lit = []; V.scene.traverse((o) => { if (o.receiveShadow) lit.push(o); });
     versus('shadow not looked up', () => { for (const o of lit) o.receiveShadow = false; }, () => { for (const o of lit) o.receiveShadow = true; });
     versus('- mirrored', () => { ride.shiny = false; }, () => { ride.shiny = true; });

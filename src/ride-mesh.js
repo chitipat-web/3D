@@ -55,7 +55,11 @@ export function edit(m, name, f) {
   m.customProgramCacheKey = () => list.map(([k]) => k).join();
   return m;
 }
-export const std = (o) => outdoors(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.75, ...o }));
+export function std(o) {
+  const m = outdoors(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.75, ...o }));
+  if (m.roughness > 0.5334 && !m.roughnessMap) m.defines.DULL = ''; // all over: see ROUND in ride-air.js
+  return m;
+}
 // for what lies on the ground: lifted a little towards the eye, so that paint
 // does not flicker on the road
 export const offset = (m, f, u) => Object.assign(m.isMeshStandardMaterial ? grounded(m) : m, { polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: u });
@@ -105,6 +109,23 @@ export const matte = (m) => edit(m, 'matte', (h) => {
       iblIrradiance += getIBLIrradiance( geometryNormal );
     #endif`);
 });
+// Sheets that are mostly empty (between people, blades of grass, the wires of a
+// net, beside the rubber on the road): where there is nothing, nothing more is
+// worked out. What comes after that must not ask how much anything differs from
+// one pixel to the next, since the next may have stopped. In the app's own shaders
+// 'discard' alone goes on to the end: tools/metal-shaders.mjs looks for SPARSE.
+export const sparse = (m) => {
+  m.defines.SPARSE = '';
+  return edit(m, 'sparse', (h) => {
+    if (m.transparent) h.fragmentShader = h.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\nif ( diffuseColor.a < 0.004 ) { gl_FragColor = vec4( 0.0 ); return; }');
+    h.fragmentShader = h.fragmentShader.replace('#include <lights_physical_fragment>', () => {
+      const text = THREE.ShaderChunk.lights_physical_fragment;
+      const flat = text.replace(/vec3 dxy = [^;]*;/, 'vec3 dxy = vec3( 0.0 );'); // each lies flat
+      if (flat === text) throw new Error('three.js has changed: dxy');
+      return flat;
+    });
+  });
+};
 // the colour of a picture as a whole, as the shader sees it
 function average(image) {
   const c = document.createElement('canvas');
@@ -139,8 +160,10 @@ export const glowing = (m, k = 0.2) => edit(m, 'glowing' + k, (h) => {
       reflectedLight.directDiffuse += diffuseColor.rgb * airKey * vec3( 1.0, 0.92, 0.55 ) * airLit * against * against * ${k.toFixed(2)};
     }`).replace('uniform float airFix;', 'uniform float airFix;\nuniform vec3 airKey;');
 });
+// not equally rough everywhere
+export const uneven = (m) => { delete m.defines.DULL; return m; };
 // Stones in the tarmac, close up: they catch the light one by one.
-export const stony = (m, tile, k = 0.55) => edit(m, 'stony' + tile + k, (h) => {
+export const stony = (m, tile, k = 0.55) => edit(uneven(m), 'stony' + tile + k, (h) => {
   h.uniforms.grit = { value: (stones ??= grit()) };
   h.fragmentShader = h.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform sampler2D grit;\nvec4 stone;')

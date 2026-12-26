@@ -3,7 +3,7 @@
 // Only those close by are drawn, and they sink into the ground before they go.
 import * as THREE from 'three';
 import { bedStart, pitsOf, shoulder } from './ride-ground.js';
-import { edit, glowing, matte, std, upright } from './ride-mesh.js';
+import { edit, glowing, matte, sparse, std, upright } from './ride-mesh.js';
 import { grounded } from './ride-air.js';
 import { rnd, span } from './ride-textures.js';
 import { meanOf } from './ride-scans.js';
@@ -20,7 +20,7 @@ export function verge(track, world, { small = false } = {}) {
   for (const c of track.corners) for (let i = c.a - 12; i <= c.b + 6; i++) beds.set(track.at(i) * 2 + (c.out > 0 ? 1 : 0), c.apron ? 7.4 : bedStart(c, i) - 0.5);
   const kerbs = new Set(track.kerbs.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => track.at(a + k))));
   const [r, g, b] = meanOf('grass').toArray();
-  const mat = matte(glowing(upright(grounded(std({ map: shortRow(), color: new THREE.Color(r * 5.6, g * 5.6, b * 5.6), side: THREE.DoubleSide, roughness: 1 }))), 0.3));
+  const mat = sparse(matte(glowing(upright(grounded(std({ map: shortRow(), color: new THREE.Color(r * 5.6, g * 5.6, b * 5.6), side: THREE.DoubleSide, roughness: 1 }))), 0.3)));
   fineEdges(mat, [1024, 128]);
   wetted(mat, 'vMapUv.y');
   edit(mat, 'verge', (h) => {

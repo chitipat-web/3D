@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { edit } from './ride-mesh.js';
 import { unpack } from './ride-baked.js';
 import { noise2 } from './ride-ground.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { dropDepth, sent } from './scrap.js';
 
 const { cos, sin, hypot, PI, max, min } = Math;
@@ -85,6 +86,7 @@ export const air = {
   airLie: { value: new THREE.Vector3(0, 0, 0.1) }, // mist on the ground: how thick, from what height, and 1 / how high it reaches
   airOver: { value: new THREE.Vector3() }, // clouds before the sun: how far they have come, and how much light they take
   airGo: { value: new THREE.Vector3(1, 0, 0) }, // which way over the ground the camera goes, x and z, and how far while a picture is taken
+  airRound: { value: white }, // the light from all round, see ROUND
   airTime: { value: 0 }, // seconds, for the rings that drops make in it
   airSeen: { value: null }, // what stands round the road, as the road mirrors it (ride-mirror.js)
   airLook: { value: new THREE.Matrix4() }, // from a place before the camera to its place there
@@ -98,7 +100,9 @@ uniform float airThin;
 vec3 airTint( vec3 ray ) {
   float s = max( dot( normalize( vec3( ray.x, 0.0, ray.z ) ), normalize( vec3( airSun.x, 0.0, airSun.z ) ) ) * 0.5 + 0.5, 0.0 );
   float close = s * s * s * s;
-  return mix( airHaze, airGlow, close * s ) * ( 1.0 + 0.45 * pow( close, 8.0 ) );
+  float most = close * close;
+  most *= most;
+  return mix( airHaze, airGlow, close * s ) * ( 1.0 + 0.45 * most * most );
 }
 // The air close by is clear: a long lens looks through a few hundred metres of it.
 // Mist lies low: how much of it is along a ray that climbs by so much on its way.
@@ -115,6 +119,7 @@ vec3 airThrough( vec3 c, vec3 ray, float far ) { return mix( airTint( ray ), c, 
 export const CLOUDS = `
 uniform vec3 airOver;
 float cloudAt( vec2 at ) {
+  if ( airOver.z <= 0.0 ) return 1.0;
   vec2 p = at - airOver.xy;
   float v = sin( p.x * 0.021 + 1.3 * sin( p.y * 0.013 ) ) + sin( p.y * 0.017 + 1.6 * sin( p.x * 0.011 ) ) + 0.5 * sin( p.x * 0.047 + p.y * 0.039 );
   return 1.0 - airOver.z * smoothstep( 0.35, 1.25, v );
@@ -159,6 +164,66 @@ float smearAt( vec2 p, float grain ) {
   return airGo.z / ( airGo.z + 4.0 * max( wide, grain ) + 0.05 );
 }`;
 
+// What a thing gets from all round, by where it looks and how rough it is. three.js
+// keeps that on the six sides of a cube laid out flat, blurred in steps, and works
+// out for every pixel, and for each of three looks at it, which side it is and
+// where on it: a third of all the work a phone's graphics card has with a wall or
+// a stand. Here the four roughest steps (1, 0.8, 0.667, 0.533; it goes evenly from
+// one to the next) lie side by side, each folded open like an octahedron, so that
+// every way has its place after one short sum.
+const FINE = 64; // points along an edge of each
+const ROUND = `
+uniform sampler2D airRound;
+vec2 roundIn( vec3 way ) {
+  vec3 w = ( vec4( way, 0.0 ) * viewMatrix ).xyz;
+  w /= abs( w.x ) + abs( w.y ) + abs( w.z );
+  vec2 at = w.y >= 0.0 ? w.xz : ( 1.0 - abs( w.zx ) ) * vec2( w.x >= 0.0 ? 1.0 : - 1.0, w.z >= 0.0 ? 1.0 : - 1.0 );
+  return at * vec2( ${(0.125 - 0.125 / FINE).toFixed(9)}, ${(0.5 - 0.5 / FINE).toFixed(9)} ) + vec2( 0.125, 0.5 );
+}
+vec3 roundRough( vec3 way, float rough ) {
+  float step1 = rough >= 0.8 ? ( 1.0 - rough ) * 5.0 : ( 0.8 - rough ) * 7.5 + 1.0;
+  float first = clamp( floor( step1 ), 0.0, 2.0 );
+  vec2 at = roundIn( way ) + vec2( first * 0.25, 0.0 );
+  return mix( textureLod( airRound, at, 0.0 ).rgb, textureLod( airRound, at + vec2( 0.25, 0.0 ), 0.0 ).rgb, step1 - first );
+}`;
+const swap = (text, was, is) => {
+  if (!text.includes(was)) throw new Error(`three.js has changed: ${was}`);
+  return text.replace(was, is);
+};
+const allRound = () => `${ROUND}\n` + swap(swap(swap(THREE.ShaderChunk.envmap_physical_pars_fragment,
+  'vec3 worldNormal = inverseTransformDirection( normal, viewMatrix );', ''),
+'vec4 envMapColor = textureCubeUV( envMap, envMapRotation * worldNormal, 1.0 );', 'vec3 envMapColor = textureLod( airRound, roundIn( normal ), 0.0 ).rgb;'),
+'reflectVec = inverseTransformDirection( reflectVec, viewMatrix );', '#ifdef DULL\n\t\t\treturn roundRough( reflectVec, roughness ) * envMapIntensity;\n\t\t\t#else\n\t\t\tif ( roughness > 0.5334 ) return roundRough( reflectVec, roughness ) * envMapIntensity;\n\t\t\treflectVec = inverseTransformDirection( reflectVec, viewMatrix );').replace(/(getIBLRadiance[\s\S]*?return envMapColor\.rgb \* envMapIntensity;)/, '$1\n\t\t\t#endif');
+// sky: what PMREMGenerator has made
+function opened(renderer, sky) {
+  const { width, height } = sky.image;
+  const most = Math.log2(height) - 2;
+  const pass = new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { envMap: { value: sky } },
+    defines: { ENVMAP_TYPE_CUBE_UV: '', CUBEUV_TEXEL_WIDTH: 1 / width, CUBEUV_TEXEL_HEIGHT: 1 / height, CUBEUV_MAX_MIP: most.toFixed(1) },
+    vertexShader: 'varying vec2 vUv;\nvoid main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
+    fragmentShader: `uniform sampler2D envMap; varying vec2 vUv;
+      #include <common>
+      #include <cube_uv_reflection_fragment>
+      void main() {
+        float part = floor( vUv.x * 4.0 );
+        // the outermost points lie right on the edge, so that what is folded meets
+        vec2 at = ( floor( vec2( fract( vUv.x * 4.0 ), vUv.y ) * ${FINE.toFixed(1)} ) / ${(FINE - 1).toFixed(1)} ) * 2.0 - 1.0;
+        vec3 way = vec3( at.x, 1.0 - abs( at.x ) - abs( at.y ), at.y );
+        if ( way.y < 0.0 ) way.xz = ( 1.0 - abs( way.zx ) ) * vec2( at.x >= 0.0 ? 1.0 : - 1.0, at.y >= 0.0 ? 1.0 : - 1.0 );
+        gl_FragColor = textureCubeUV( envMap, normalize( way ), part < 0.5 ? 1.0 : 0.8 - ( part - 1.0 ) / 7.5 );
+      }`,
+    depthTest: false, depthWrite: false, toneMapped: false,
+  }));
+  const t = new THREE.WebGLRenderTarget(FINE * 4, FINE, { type: THREE.HalfFloatType, depthBuffer: false });
+  const old = renderer.getRenderTarget();
+  renderer.setRenderTarget(t);
+  pass.render(renderer);
+  renderer.setRenderTarget(old);
+  pass.material.dispose();
+  return t.texture;
+}
+
 // For anything made of a MeshStandardMaterial out there: haze instead of fog,
 // and the lamp at its full strength also while it is dimmed for the bike.
 export function outdoors(m) {
@@ -167,6 +232,7 @@ export function outdoors(m) {
     Object.assign(h.uniforms, air);
     h.fragmentShader = h.fragmentShader
       .replace('#include <common>', `#include <common>\n${AIR}${CLOUDS}\nuniform float airFix;\nfloat airLit = 1.0;`)
+      .replace('#include <envmap_physical_pars_fragment>', allRound)
       .replace('#include <lights_fragment_begin>', 'airLit *= cloudAt( cameraPosition.xz + ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xz );\n' + THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= airFix * airLit;'))
       .replace('#include <tonemapping_fragment>', `
         gl_FragColor.rgb = airThrough( gl_FragColor.rgb, ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz, length( vViewPosition ) );
@@ -384,6 +450,7 @@ export function outdoorEnvironment(renderer, look) {
   const t = pm.fromScene(env, 0.01, 0.1, 100);
   pm.dispose();
   dropDepth(renderer, t);
+  t.texture.userData.round = opened(renderer, t.texture);
   env.traverse((o) => {
     if (o.isMesh) {
       o.geometry.dispose();

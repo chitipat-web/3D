@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './geom.js';
 import { country, hides, pitsOf, shoulder } from './ride-ground.js';
-import { box, indoors, mirrored, offset, pillow, ribbon, std, tinted } from './ride-mesh.js';
+import { box, indoors, mirrored, offset, pillow, ribbon, sparse, std, tinted } from './ride-mesh.js';
 import { grained, weathered } from './ride-scans.js';
 import { grounded } from './ride-air.js';
 import { crowd as seated, people as spectators } from './ride-people.js';
@@ -162,7 +162,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
   {
     const d = (i, s) => s * (rail(i, s) + 1.15);
     const net = fences.map(([s, a, b]) => ribbon(track, (i) => [[d(i, s), 0.02, 0], [d(i, s), 2.95, 1.46], [d(i, s) - s * 0.62, 3.55, 1.88]], { from: a, to: b, tile: 2, every, ground: lie }));
-    const m = std({ map: wire(), transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 0.5, metalness: 0.4 });
+    const m = sparse(std({ map: wire(), transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 0.54, metalness: 0.4 }));
     add(mergeGeometries(net), m, 'CatchFence');
     const post = (s) => mergeGeometries([box(0.09, 3.1, 0.09, 0, 1.45, 0), new THREE.BoxGeometry(0.08, 0.92, 0.08).rotateX(-s * 0.8).translate(0, 3.26, -s * 0.31)]);
     for (const s of [-1, 1]) instances(post(s), std({ color: '#8d9398', roughness: 0.55, metalness: 0.5 }), fences.filter((f) => f[0] === s).flatMap(([, a, b]) => along((i) => d(i, s), a, b, 4)), s < 0 ? 'FencePostsLeft' : 'FencePostsRight');
@@ -472,7 +472,7 @@ export function buildTrackside(track, world, { small = false, slow = [], tar = {
     const net = plane(W, 1.25, cx, 1.72, 10.2);
     const uv = net.attributes.uv;
     for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getY(k) * 0.62, (uv.getX(k) * W) / 2);
-    put(net, std({ map: wire(), transparent: true, side: THREE.DoubleSide, depthWrite: false }), 'PitNet');
+    put(net, sparse(std({ map: wire(), transparent: true, side: THREE.DoubleSide, depthWrite: false })), 'PitNet');
     put(mergeGeometries(Array.from({ length: floor(W / 18.6) }, (_, k) => plane(9, 0.74, P0 + 12 + k * 18.6, 0.54, 9.965, PI))), std({ map: banner(names?.front ?? 'NINJA ZX-6R', '#eeece6', '#2c2f33', 1024, 84), roughness: 0.6 }), 'PitWallBoards');
 
     // where the team managers sit

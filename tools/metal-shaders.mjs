@@ -88,7 +88,10 @@ async function translate(name, [corners, pixels]) {
       if (one.uses & (1 << stage) || (one.block && (one.block !== size || JSON.stringify(one.values) !== JSON.stringify(values)))) throw new Error(`${name}: not one block`);
       Object.assign(one, { block: size, uses: one.uses | (1 << stage), values });
     }
-    one.metal.push((await does('spirv-cross', `${end}.spv`, ...MSL)).replace(`[[buffer(${own})]]`, '[[buffer(0)]]'));
+    let metal = (await does('spirv-cross', `${end}.spv`, ...MSL)).replace(`[[buffer(${own})]]`, '[[buffer(0)]]');
+    // Metal goes on after a pixel has been thrown away; see sparse() in src/ride-mesh.js
+    if (stage && /^#define SPARSE\b/m.test(pixels)) metal = metal.replace(/^([ \t]*)discard_fragment\(\);$/gm, '$&\n$1return out;');
+    one.metal.push(metal);
     for (const t of j.textures ?? []) {
       if (!one.metal[stage].includes(`[[texture(${t.binding})]]`)) continue; // asked for, but never looked at
       const m = (maps[t.name] ??= [0, t.binding, ...(t.array ?? [])]);
