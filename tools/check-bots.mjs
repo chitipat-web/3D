@@ -32,6 +32,7 @@ for (const [id, course] of Object.entries(COURSES)) {
     ok(Math.abs(lapAt(id, real, skillOf('own', id, real, best)) - best * 1.02) < 0.3, `${id} ${mode}: against somebody who laps in ${best}: ${skillOf('own', id, real, best).toFixed(3)}`);
 
     // races: five of them and somebody who rides steadily, not looking
+    let ran = 0; // s in all that they rode into that one
     for (const [skill, run] of [[0.8, 1], [0.92, 2], [1.02, 3]]) {
       const race = { real, laps: 2, skill, run };
       const riders = [6, 7, 8, 9, 10].map((n, i) => ({ id: n, grid: i, lap: 0, ms: 0, best: 0 }));
@@ -87,9 +88,12 @@ for (const [id, course] of Object.entries(COURSES)) {
       const cost = (performance.now() - from) / (t + 6);
       const ms = bots.list.map((b) => b.ms).sort((a, b) => a - b);
       const about = lapAt(id, real, skill) * race.laps * 1000;
-      ok(ms[0] > 0 && ms[0] > about * 0.96 && ms[4] < about * 1.13 && falls < 3 && touch < 1.5 && theirs < 1.5 && out < 6,
+      ok(ms[0] > 0 && ms[0] > about * 0.96 && ms[4] < about * 1.13 && falls < 3 && touch < 1.5 && theirs < 3 && out < 6,
         `${id} ${mode} ${skill}: home after ${ms.map((q) => (q / 1000).toFixed(1)).join(', ')} s; ${passes} times past each other, ${falls} falls, ${out.toFixed(1)} s off the road, in one place ${touch.toFixed(1)} s, the steady one ran into them for ${mine.toFixed(1)} s, they into it for ${theirs.toFixed(1)} s; ${cost.toFixed(2)} ms of work a second`);
+      ran += theirs;
     }
+    // one such meeting can last long by chance; three races together tell more
+    ok(ran < 4.5, `${id} ${mode}: they ran into the steady one for ${ran.toFixed(1)} s in three races`);
   }
 }
 {

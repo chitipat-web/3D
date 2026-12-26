@@ -67,7 +67,7 @@ const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && qui
 // Where that did not work, the canvas is handed over as in Safari, until there is
 // another version of the game.
 const PAIRS = 'zx6r-pairs';
-const FOUND = 63; // what this version has found out about the phone does not count for the next one
+const FOUND = 64; // what this version has found out about the phone does not count for the next one
 let pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
 // Best of all, the app draws by itself, and calls for each picture (far.js). The
 // canvas stays empty then, and what is under the page is seen through it.

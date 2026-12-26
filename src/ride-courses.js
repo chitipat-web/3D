@@ -54,7 +54,7 @@ export const COURSES = {
     post: 1400,
     bridge: 1462,
     runup: 400,
-    target: { zx6r: { real: 91.34, easy: 85.8, wet: 103.17 }, r6: { real: 91.63, easy: 86.53, wet: 103.83 }, cbr600rr: { real: 91.85, easy: 86.87, wet: 103.99 } },
+    target: { zx6r: { real: 91.45, easy: 85.8, wet: 103.13 }, r6: { real: 91.67, easy: 86.53, wet: 103.79 }, cbr600rr: { real: 91.88, easy: 86.87, wet: 103.96 } },
   },
   // 1.2 km flat out past the stands and downhill, a hard stop at the end of it,
   // long quick bends round the infield, a hairpin on top of the hill, and a
@@ -83,7 +83,7 @@ export const COURSES = {
     post: 420,
     bridge: 2080,
     runup: 1200,
-    target: { zx6r: { real: 117.57, easy: 112.67, wet: 132.66 }, r6: { real: 118.59, easy: 113.28, wet: 132.71 }, cbr600rr: { real: 119.1, easy: 113.87, wet: 132.86 } },
+    target: { zx6r: { real: 117.49, easy: 112.67, wet: 132.62 }, r6: { real: 118.52, easy: 113.28, wet: 132.67 }, cbr600rr: { real: 119.03, easy: 113.87, wet: 132.83 } },
   },
   // The circuit at Buriram in Thailand, 4.554 km and twelve corners: flat, two
   // long straights to a hairpin at the far end, then the winding part in front of
@@ -131,6 +131,6 @@ export const COURSES = {
     stands: [],
     post: 700,
     runup: 1200,
-    target: { zx6r: { real: 125.62, easy: 118.37, wet: 139.3 }, r6: { real: 125.85, easy: 119.42, wet: 140.24 }, cbr600rr: { real: 126.19, easy: 119.86, wet: 140.61 } },
+    target: { zx6r: { real: 125.6, easy: 118.37, wet: 139.28 }, r6: { real: 125.83, easy: 119.42, wet: 140.22 }, cbr600rr: { real: 126.17, easy: 119.86, wet: 140.59 } },
   },
 };

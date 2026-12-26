@@ -8,7 +8,9 @@ const MU = 1.25; // warm sports tyres on dry tarmac: a lean of about 51 degrees
 const LOCKED = 0.65; // share of the grip a locked wheel keeps: 0.7-0.9 against a peak of 1.2 in TRL's tests
 const GRASS = 0.42; // share of that on the grass
 const BODY = 2.2; // how hard body weight alone rolls the bike, rad/s2
-const LAG = 0.06; // s for the arms and the tyres to build up a push
+const LAG = 0.04; // s for the arms and the tyres to build up a push
+const LEANT = 0.93; // share of the grip that a rider dares to lean on
+const CARE = 3.5; // rad/s for each rad still left up to there: the last of it goes slowly
 const DOWN = 1.32; // lying on its side, rad
 const { abs, atan, cos, exp, hypot, max, min, sign, sin, sqrt, tan } = Math;
 const clamp = (v, a, b) => min(b, max(a, v));
@@ -20,12 +22,13 @@ export const warmth = (t) => 1 - (t < 85 ? 0.12 * ((85 - t) / 50) ** 2 : t > 105
 // How a rider and the tyres bring something to where it should be: they do not
 // push at once with all they have, but build it up within `lag` seconds, and let
 // go in time to come to rest there. err: how far it still is, rate: how fast it
-// is moving, was: the push so far. Gives the push now, per s2.
-export function urge(err, rate, was, { quick, stop, top, gain, most, lag }, dt) {
+// is moving, was: the push so far; most: push to slow it down, go: to set it off.
+// Gives the push now, per s2.
+export function urge(err, rate, was, { quick, stop, top, gain, most, go = most, lag }, dt) {
   const r = rate + lag * was; // what it comes to with the push already there
   const e = err - lag * rate;
   const to = sign(e) * min(quick * abs(e), sqrt(stop * abs(e)), top);
-  return was + (clamp(gain * (to - r), -most, most) - was) * (1 - exp(-dt / lag));
+  return was + (clamp(gain * (to - r), e > 0 ? -most : -go, e > 0 ? go : most) - was) * (1 - exp(-dt / lag));
 }
 
 export class Limits {
@@ -51,6 +54,11 @@ export class Limits {
     this.abs = 0;
     this.hang = 0;
     this.fell = null;
+  }
+
+  // the hardest corner that a rider asks of the tyres as warm as they are, m/s2
+  dare(grip) {
+    return LEANT * MU * G * grip * min(warmth(this.heat.f), warmth(this.heat.r));
   }
 
   // One step. drive: what the engine asks of the rear tyre, brake: what the
@@ -127,11 +135,12 @@ export class Limits {
     const freeR = left(holdR, max(d, br));
     const free = min(front > 0.02 ? freeF / front : 99, front < 0.98 ? freeR / (1 - front) : 99);
     // nobody leans further than the brakes and the power leave grip for
-    const most = atan(min(0.93 * ground * min(warmth(this.heat.f), warmth(this.heat.r)), (0.95 * free) / g));
+    const most = atan(min(LEANT * ground * min(warmth(this.heat.f), warmth(this.heat.r)), (0.95 * free) / g));
     const want = clamp(atan((steer * kMax * v * v - fall) / g), -most, most);
     const { turn } = sim.spec;
-    const fast = (2.1 - 0.8 * clamp(v / 70, 0, 1)) * turn; // rad/s, a fast bike resists more
-    this.effort = urge(want - lean, this.tiltRate, this.effort, { quick: 4.4, stop: 5.5, top: fast, gain: 13, most: 9 * turn, lag: LAG }, dt);
+    const room = max(0, most - sign(want - lean) * lean);
+    const fast = min((2.1 - 0.8 * clamp(v / 70, 0, 1)) * turn, CARE * room); // rad/s, a fast bike resists more
+    this.effort = urge(want - lean, this.tiltRate, this.effort, { quick: 7.5, stop: 6.5, top: fast, gain: 20, most: 14 * turn, go: 7 * turn, lag: LAG }, dt);
     let roll = this.effort;
     const body = clamp(roll, -BODY, BODY);
     const side = sign(lean) || 1;

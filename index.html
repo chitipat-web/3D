@@ -726,6 +726,7 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   background: var(--chip); border: 1px solid var(--line); border-radius: 46px; align-items: center; justify-content: space-between; padding: 0 16px; box-sizing: border-box;
 }
 #ride-steer svg { width: 18px; height: 18px; opacity: 0.75; }
+#ride:not([data-steer="keys"]) #ride-steer::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 34px; margin: -17px -1px; border-radius: 1px; background: rgba(241, 243, 244, 0.5); } /* where it steers straight on */
 /* a thumb need not hit the button: it reaches to the edge of the screen and well around it */
 #ride-steer { transform: scale(var(--hand, 1)); transform-origin: 0 100%; opacity: var(--clear, 1); }
 .ride-pedals { transform: scale(var(--hand, 1)); transform-origin: 100% 100%; opacity: var(--clear, 1); pointer-events: auto; touch-action: none; }
@@ -741,14 +742,12 @@ a.ar:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 #ride[data-steer="keys"] #ride-knob { display: none; }
 #ride[data-steer="keys"] #ride-steer svg { position: relative; width: 93px; height: 96px; padding: 33px 31px; box-sizing: border-box; opacity: 1; background: var(--chip); border: 1px solid var(--line); border-radius: 18px; }
 #ride #ride-steer[data-dir="-1"] svg:first-of-type, #ride #ride-steer[data-dir="1"] svg:last-of-type { background: var(--accent); color: var(--accent-ink); }
-#ride-knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; border-radius: 50%; background: rgba(241, 243, 244, 0.9); transform: translate(-50%, -50%); }
+#ride-knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; border-radius: 50%; background: rgba(241, 243, 244, 0.9); transform: translate(-50%, -50%); z-index: 1; will-change: transform; }
 .ride-pedals { position: absolute; right: var(--side); bottom: var(--bottom); gap: 10px; align-items: flex-end; }
 #ride .pedal { width: 76px; height: 92px; justify-content: center; border-radius: 16px; touch-action: none; font: 600 14px/1.2 var(--font-body); }
 #ride #ride-gas { height: 124px; }
-#ride[data-mode="real"] #ride-gas.held { background: linear-gradient(0deg, #4f9418 calc(var(--press, 1) * 100%), var(--chip) 0); color: #fff; }
-#ride[data-mode="real"] #ride-brake.held { background: linear-gradient(0deg, #d8322a calc(var(--press, 1) * 100%), var(--chip) 0); }
-#ride #ride-gas.held { background: var(--accent); color: var(--accent-ink); }
-#ride #ride-brake.held { background: #d8322a; color: #fff; }
+#ride #ride-gas.held { background: linear-gradient(0deg, #4f9418 calc(var(--press, 1) * 100%), var(--chip) 0); color: #fff; }
+#ride #ride-brake.held { background: linear-gradient(0deg, #d8322a calc(var(--press, 1) * 100%), var(--chip) 0); color: #fff; }
 @media (pointer: coarse) {
   #ride-steer, .ride-pedals { display: flex; }
   #ride-hint .touch { display: inline; }
@@ -1338,7 +1337,7 @@ try {
     <p id="race-note"></p>
     <div class="race-acts"><button type="button" id="race-more">แข่งอีกรอบ</button><button type="button" id="race-film">ดูรีเพลย์</button><button type="button" id="race-back">กลับห้อง</button></div>
   </div>
-  <p id="ride-hint"><span class="keys">↑ บิดคันเร่ง · ↓ เบรก · ← → เลี้ยว<span class="if-real"> · Shift ค้าง = เบามือ</span><br>C เปลี่ยนกล้อง · V รีเพลย์ · G รถเงา · M โหมด · R กลับเข้าแทร็ก · Esc ออก</span><span class="touch"><span class="turned">หมุนเครื่องเป็นแนวนอน จะเห็นสนามเต็มตา<br></span>กดคันเร่งค้างเพื่อออกตัว <span class="by-pad">วางนิ้วบนแป้นแล้วเลื่อนเพื่อเลี้ยว</span><span class="by-keys">กดลูกศรเพื่อเลี้ยว</span><span class="if-real by-feel"><br>แตะปุ่มสูงขึ้น = บิดหรือเบรกแรงขึ้น</span></span><span class="if-real"><br>เบรกให้เสร็จก่อนเอียงรถ ล้มได้จริง</span></p>
+  <p id="ride-hint"><span class="keys">↑ บิดคันเร่ง · ↓ เบรก · ← → เลี้ยว<span class="if-real"> · Shift ค้าง = เบามือ</span><br>C เปลี่ยนกล้อง · V รีเพลย์ · G รถเงา · M โหมด · R กลับเข้าแทร็ก · Esc ออก</span><span class="touch"><span class="turned">หมุนเครื่องเป็นแนวนอน จะเห็นสนามเต็มตา<br></span>กดคันเร่งค้างเพื่อออกตัว <span class="by-pad">วางนิ้วบนแป้นแล้วเลื่อนเพื่อเลี้ยว</span><span class="by-keys">กดลูกศรเพื่อเลี้ยว</span><span class="by-feel"><br>เลื่อนนิ้วบนปุ่มขึ้น = แรงขึ้น เลื่อนลง = ผ่อน</span></span><span class="if-real"><br>เบรกให้เสร็จก่อนเอียงรถ ล้มได้จริง</span></p>
   <div class="ride-dash">
     <div class="ride-bar"><div id="ride-rpm"></div></div>
     <div><b id="ride-gear">N</b><small>เกียร์</small></div>

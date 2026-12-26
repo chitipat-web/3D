@@ -234,11 +234,13 @@ export class Track {
   }
 }
 
-// Steering from two keys: builds up while held, so a tap leans the bike a
-// little and holding it leans all the way.
+// Steering from two keys: builds up while held, slowly at first, so a tap leans
+// the bike a little and holding it leans all the way.
 export function keySteer(now, dir, dt, quick = 1) {
-  const rate = dir === 0 || dir * now < 0 ? 5.5 : 2.1 * quick;
-  return now + clamp(dir - now, -rate * dt, rate * dt);
+  if (dir === 0 || dir * now < 0) return now + clamp(dir - now, -5.5 * dt, 5.5 * dt);
+  const x = Math.abs(now);
+  const rate = (y) => quick * Math.min(1.1 + 5 * y, 2.3);
+  return dir * Math.min(1, x + dt * rate(x + (dt / 2) * rate(x)));
 }
 
 // the engine's speed at v in a gear, with the clutch in
@@ -426,12 +428,15 @@ export class RideSim {
     };
   }
 
-  // tightest curvature available at this speed: steering lock, then lean.
+  // tightest curvature available at this speed: steering lock, then lean. In
+  // realistic mode it is what the tyres hold as warm as they are, so that the
+  // last bit of a thumb's way still does something.
   // side: + to the right, where banking helps in one direction
   kLimit(side = Math.sign(this.steer.x)) {
     const v = Math.max(0.5, this.v);
     const { weight, bank } = this.felt;
-    const lat = Math.min(MAX_LEAN_G * this.spec.grip, 2.5 + 0.85 * v) * (weight + this.press * v * v) * (1 - 0.5 * this.loose) + G * bank * side;
+    const { grip } = this.spec;
+    const lat = Math.min(MAX_LEAN_G * grip, this.real ? this.limits.dare(grip) : Infinity, 2.5 + 0.85 * v) * (weight + this.press * v * v) * (1 - 0.5 * this.loose) + G * bank * side;
     return Math.min(1 / 3.4, Math.max(1, lat) / (v * v));
   }
 
@@ -579,14 +584,15 @@ export class RideSim {
     const { track, v } = this;
     const s = clamp(u.steer, -1, 1);
     if (this.auto) return s;
-    // hands off on a straight: it holds the road's direction, and leaves that to
-    // the rider little by little as the bars are turned or a bend comes up
+    // hands off on a straight: it holds the road's direction. What the rider asks
+    // for comes on top of that at once and in full, and the help fades meanwhile.
     const p = this.pos;
     const bend = Math.max(Math.abs(p.k), Math.abs(track.k[track.at(p.i + Math.round((v * 0.6) / track.step))]));
-    const alone = this.off || v < 8 ? 0 : (1 - smooth(Math.abs(s), 0.01, 0.12)) * (1 - smooth(bend, 1 / 420, 1 / 250));
-    this.kept += (alone - this.kept) * (1 - Math.exp(-dt * (alone > this.kept ? 9 : 12)));
+    const straight = this.off || v < 8 ? 0 : 1 - smooth(bend, 1 / 420, 1 / 250);
+    const alone = Math.abs(s) > 0.004 ? 0 : straight;
+    this.kept += (alone - this.kept) * (1 - Math.exp(-dt * (alone > this.kept ? 6 : straight < this.kept ? 12 : 3.5)));
     if (this.kept < 0.002) return s;
-    return s + this.kept * (clamp((wrap(this.yaw - p.yaw) * 0.022 + p.k) / kMax, -0.3, 0.3) - s);
+    return clamp(s + this.kept * clamp((wrap(this.yaw - p.yaw) * 0.022 + p.k) / kMax, -0.3, 0.3), -1, 1);
   }
 
   #bars(s, dt) {

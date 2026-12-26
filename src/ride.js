@@ -877,8 +877,9 @@ export class Ride {
 
     // two quick taps and a hold: an iPhone brings up its glass for picking text,
     // even where none can be picked, unless the page keeps the touch for itself
-    for (const el of [pad, $('.ride-pedals'), this.canvas]) el.addEventListener('touchstart', (e) => {
-      if (e.cancelable && (el !== this.canvas || this.active)) e.preventDefault();
+    // (src/hands.js does so for the buttons)
+    this.canvas.addEventListener('touchstart', (e) => {
+      if (e.cancelable && this.active) e.preventDefault();
     }, { passive: false });
 
     // drag the picture to look round the bike, wheel to move closer

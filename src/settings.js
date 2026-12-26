@@ -27,6 +27,7 @@ const OWN = {
   // controls on the screen
   steer: 'pad', // 'pad': slide a finger, 'keys': two buttons
   turn: 1, // how much the steering gives for the same movement
+  fine: 1, // how much finer it is round the middle, 0–2
   gas: 'feel', // 'feel': the higher the finger, the more; 'full': all or nothing
   size: 1,
   clear: 1, // how plainly the buttons are seen
@@ -43,7 +44,7 @@ const OWN = {
 const ALLOWED = {
   scene: ['real', 'drawn'],
   look: ['own', ...Object.keys(LOOKS)], fps: ['auto', 30, 60, 120], sharp: ['auto', 0.6, 0.8, 1], edges: [0, 2, 4], shadow: [0, 1, 2], detail: [0, 1, 2],
-  steer: ['pad', 'keys'], gas: ['feel', 'full'], size: [0.85, 1, 1.15, 1.3], turn: [0.7, 0.85, 1, 1.2, 1.4], clear: [0.5, 0.75, 1], crisp: [0, 0.5, 1],
+  steer: ['pad', 'keys'], gas: ['feel', 'full'], size: [0.85, 1, 1.15, 1.3], turn: [0.7, 0.85, 1, 1.2, 1.4], fine: [0, 1, 2], clear: [0.5, 0.75, 1], crisp: [0, 0.5, 1],
 };
 const fits = (key, v, like) => (ALLOWED[key] ? ALLOWED[key].includes(v) : typeof v === typeof like && (typeof v !== 'number' || (v >= 0 && v <= 1)));
 
