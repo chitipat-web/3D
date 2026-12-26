@@ -169,6 +169,12 @@ if (await until('the bike', () => $('html.ready'))) {
   const seen = () => ['#home', '#shop-bar', '.dock', '#ride-gas'].map((q) => +($(q).offsetHeight > 0)).join('');
   ok(seen() === '1000', 'only the title screen: ' + seen());
   await w(2500);
+  // where the app draws, its first picture takes a simulated phone a while
+  if (window.__viewer.far) {
+    let n = 0;
+    for (let i = 0; i < 90 * slow && n < 2; i++) { n += (await window.ZX6RApp.shown())[2]; if (n < 2) await w(1000); }
+    ok(n > 1, 'the app shows its pictures');
+  }
   console.log('STEP studio');
   await w(5000 * slow);
   if (V.ride.track.course.id !== 'straight') $('#pick-course').click(); // chosen already, if the app had to start again
