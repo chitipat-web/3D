@@ -15,7 +15,14 @@ const ROW = 48; // pictures one after the other, to see how long one takes
 
 if (recording) {
   watch();
-  // Always the same race, whatever the player has chosen; and nothing of it is kept.
+  // Always the same race, whatever the player has chosen, chance included; and nothing of it is kept.
+  let seed = 636;
+  Math.random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
   const kept = new Map(Object.entries({
     'zx6r-bike': 'zx6r',
     'zx6r-ride-course': 'buriram',

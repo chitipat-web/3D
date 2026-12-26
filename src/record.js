@@ -80,8 +80,9 @@ export function letGo() {
   sources.clear();
 }
 
-// Which shaders: the same text always has the same name.
+// Which shaders: the same text always has the same name, whatever the material is called.
 export function nameOf(text) {
+  text = text.replace(/^#define SHADER_NAME .*$/gm, '');
   let [a, b] = [0xdeadbeef, 0x41c6ce57];
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
