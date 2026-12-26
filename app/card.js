@@ -20,58 +20,56 @@ try {
   const g = V.renderer.getContext();
   const say = (what, n) => { g.tape.say(what, n); };
   const mode = (m) => { say(99, 1 | m); };
-  const many = 24;
-  const run = () => { V.renderFrame(); V.renderFrame(); g.tape.say(98, many); if (g.ahead.at) g.link.send(g.ahead.taken()); return [...new Float32Array(g.link.read(g.tape.taken(), 16).buffer)]; };
-  const best = (n = 4) => { let b = null; for (let i = 0; i < n; i++) { const r = run(); if (!b || r[0] < b[0]) b = r; } return b; };
-  const say2 = (name, r, from) => console.log('CARD ' + name.padEnd(34) + r[0].toFixed(2).padStart(7) + ' ms' + (from ? (r[0] - from).toFixed(2).padStart(8) : '        ') + '   card says ' + r[1].toFixed(2) + ', telling ' + r[2].toFixed(2) + ', ' + Math.round(r[3] / 1024) + ' KB');
+  const many = 10;
+  const run = () => { V.renderFrame(); V.renderFrame(); g.tape.say(98, many); if (g.ahead.at) g.link.send(g.ahead.taken()); return new Float32Array(g.link.read(g.tape.taken(), 16).buffer)[0]; };
+  const mid = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
+  const f = (x) => x.toFixed(2).padStart(7);
+  // a and b in turn, so that whatever else the machine does meets both
+  const versus = (name, on, off, times = 7) => {
+    const a = [], b = [];
+    run();
+    for (let i = 0; i < times; i++) { off(); a.push(run()); on(); b.push(run()); }
+    off();
+    const d = a.map((x, i) => b[i] - x);
+    console.log('CARD ' + name.slice(0, 52).padEnd(52) + f(mid(a)) + ' ->' + f(mid(b)) + '  by' + f(mid(d)) + '  least' + f(Math.min(...a)) + ' ->' + f(Math.min(...b)) + '  by' + f(Math.min(...b) - Math.min(...a)));
+  };
   const lean = (k) => { const { rungs } = V.pace; V.pace.apply({ ...rungs[1], share: k, lean: false, fast: true }); };
   console.log('CARD screen ' + V.picture.own.join('x') + ', ' + many + ' in a row');
   for (const [place, secs] of [['at the start', 5], ['on the way', 55]]) {
     for (let i = 0; i < secs * 60; i++) ride.update(1 / 60);
     console.log('CARD ==== ' + place + ' ' + ride.sim.dist.toFixed(0) + ' m');
-    mode(0);
-    for (const k of [1, 0.8, 0.6, 0.4, 0.2]) { lean(k); say2('sharp ' + k, best(6)); }
+    mode(0); lean(1);
+    for (const k of [0.8, 0.6, 0.4, 0.2]) versus('sharp 1 -> ' + k, () => lean(k), () => lean(1));
     for (const k of [1, 0.6]) {
-      lean(k); mode(0);
-      const from = best(6)[0];
-      console.log('CARD -- at ' + k + ': ' + from.toFixed(2));
-      for (const [name, m] of [['no shading: one colour', 2], ['only corners', 8], ['nothing blended', 32], ['no cut-outs drawn', 64], ['cut-outs without cutting', 16], ['flat angles: 1 sample', 4], ['no pictures to look at', 256], ['main pass empty', 128], ['one colour, nothing blended', 34]]) { mode(m); say2(name, best(), from); }
-      mode(0);
-      for (const n of [0, 4]) { V.picture.edges = n; say2('edges ' + n, best(), from); }
-      say2('again as it is', best(), from);
+      lean(k);
+      for (const [name, m] of [['nothing changed', 0], ['no shading: one colour', 2], ['only corners', 8], ['nothing blended', 32], ['no cut-outs drawn', 64], ['cut-outs without cutting', 16], ['flat angles: 1 sample', 4], ['no pictures to look at', 256], ['main pass empty', 128]]) versus('at ' + k + ' ' + name, () => mode(m), () => mode(0));
+      versus('at ' + k + ' edges 0', () => { V.picture.edges = 0; }, () => { V.picture.edges = 4; });
     }
     lean(0.8); mode(0);
-    const from = best(6)[0];
-    console.log('CARD -- at 0.8 without: ' + from.toFixed(2));
-    const without = (name, list) => { const gone = list.filter((o) => o?.visible); if (!gone.length) return; for (const o of gone) o.visible = false; say2('- ' + name, best(), from); for (const o of gone) o.visible = true; };
-    const zoom = (V.camera.projectionMatrix.elements[5] * V.renderer.domElement.height) / 2;
-    for (const [name, z] of [['every triangle of the circuit', 1e9], ['half as many far ones', zoom / 3], ['very few far ones', zoom / 12]]) { ride.world.userData.look(V.camera.position, z); say2(name, best(), from); }
-    ride.world.userData.look(V.camera.position, zoom);
-    ride.casting = false; say2('- shadow drawn', best(), from); ride.casting = true;
-    ride.shiny = false; say2('- mirrored', best(), from); ride.shiny = true;
+    const zoom = (V.camera.projectionMatrix.elements[5] * V.renderer.domElement.height) / 2, look = (z) => ride.world.userData.look(V.camera.position, z);
+    for (const [name, z] of [['every triangle of the circuit', 1e9], ['half as many far ones', zoom / 3], ['very few far ones', zoom / 12]]) versus(name, () => look(z), () => look(zoom));
+    versus('- shadow drawn', () => { ride.casting = false; }, () => { ride.casting = true; });
+    versus('- mirrored', () => { ride.shiny = false; }, () => { ride.shiny = true; });
+    const without = (name, list) => { const gone = list.filter((o) => o?.visible); if (gone.length) versus('- ' + name, () => { for (const o of gone) o.visible = false; }, () => { for (const o of gone) o.visible = true; }, 5); };
     without('our bike and rider', [ride.rig]);
     without('others', ride.race?.rivals.map((r) => r.bike.group) ?? []);
     without('sky', [ride.sky]);
     without('effects', [ride.effects.group]);
-    const kids = [...ride.world.children].filter((o) => o.visible);
-    const names = new Map();
-    for (const o of kids) names.set(o.name || o.type, [...(names.get(o.name || o.type) ?? []), o]);
-    for (const [name, list] of names) without(name + (list.length > 1 ? ' x' + list.length : ''), list);
     without('all of the world', [ride.world]);
-    // what is drawn over other things, or cut out: each kind by itself
-    const kinds = new Map();
+    // each kind of thing by itself
+    const kinds = new Map(), seen = new Set(), draw = V.renderer.renderBufferDirect;
+    V.renderer.renderBufferDirect = function (cam, scene, geometry, m, o) { if (cam === V.camera) seen.add(o); return draw.apply(this, arguments); };
+    V.renderFrame(); V.renderer.renderBufferDirect = draw;
     V.scene.traverseVisible((o) => {
-      const m = o.material; if (!m || Array.isArray(m) || !o.isMesh) return;
-      const how = (m.transparent ? 'T' : '') + (m.alphaTest > 0 || m.alphaToCoverage ? 'A' : '') + (m.transmission ? 'G' : '');
-      let up = o, name = []; while (up && up !== V.scene && name.length < 3) { if (up.name) name.unshift(up.name); up = up.parent; }
-      const key = m.uuid; const k = kinds.get(key) ?? { how, name: name.join('/').slice(-40), list: [] }; k.list.push(o); kinds.set(key, k);
+      const m = o.material; if (!m || Array.isArray(m) || !seen.has(o)) return;
+      const how = (m.transparent ? 'T' : '') + (m.alphaTest > 0 || m.alphaToCoverage ? 'A' : '');
+      let up = o; const name = []; while (up && up !== V.scene && name.length < 3) { if (up.name) name.unshift(up.name); up = up.parent; }
+      const k = kinds.get(m.uuid) ?? { how, name: name.join('/').slice(-40), list: [] }; k.list.push(o); kinds.set(m.uuid, k);
     });
-    for (const k of [...kinds.values()].filter((k) => k.how)) without(k.how + ' ' + k.name + ' x' + k.list.length, k.list);
-    without('everything blended', [...kinds.values()].filter((k) => /T/.test(k.how)).flatMap((k) => k.list));
-    without('everything cut out', [...kinds.values()].filter((k) => /A/.test(k.how)).flatMap((k) => k.list));
-    say2('again as it is, 2', best(), from);
-    for (const k of [...kinds.values()].filter((k) => !k.how)) without(k.name + ' x' + k.list.length, k.list);
-    say2('again as it is', best(), from);
+    const every = [...kinds.values()];
+    without('everything blended', every.filter((k) => /T/.test(k.how)).flatMap((k) => k.list));
+    without('everything cut out', every.filter((k) => /A/.test(k.how)).flatMap((k) => k.list));
+    for (const k of [...every.filter((k) => k.how), ...every.filter((k) => !k.how)]) without((k.how || '-') + ' ' + k.name + ' x' + k.list.length, k.list);
     await w(50);
   }
 } catch (e) { console.log('BAD ' + e.stack); }
