@@ -168,6 +168,7 @@ loadLiveryFonts()
     kit.repaint();
     lettered = true;
     garage.words(kind, true);
+    if (garage.group.parent) applyTheme(); // the lamps may be on already
   })
   .catch(() => {});
 

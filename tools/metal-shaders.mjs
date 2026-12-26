@@ -90,7 +90,7 @@ async function translate(name, [corners, pixels]) {
     one.metal.push((await does('spirv-cross', `${end}.spv`, ...MSL)).replace(`[[buffer(${own})]]`, '[[buffer(0)]]'));
     for (const t of j.textures ?? []) {
       if (!one.metal[stage].includes(`[[texture(${t.binding})]]`)) continue; // asked for, but never looked at
-      const m = (maps[t.name] ??= [0, t.binding]);
+      const m = (maps[t.name] ??= [0, t.binding, ...(t.array ?? [])]);
       if (m[1] !== t.binding) throw new Error(`${name}: ${t.name} is in two places`);
       m[0] |= 1 << stage;
       one.kinds[t.name] = t.type;

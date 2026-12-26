@@ -287,13 +287,16 @@ export class Far {
       }
     }
     const maps = [];
-    for (const [n, [halves, at]] of Object.entries(known.maps)) {
+    for (const [n, [halves, at, many = 0]] of Object.entries(known.maps)) {
       const [type, kind] = SAMPLERS[known.kinds[n]] ?? (this.#strange(`a sampler of type ${known.kinds[n]}`), [0x8b5e, 0]);
-      p.list.push({ name: n, type, size: 1 });
-      p.places.set(n, { p, map: maps.length });
-      p.units.push(0);
-      p.kinds.push(kind);
-      maps.push(at + 256 * halves);
+      p.list.push({ name: many ? `${n}[0]` : n, type, size: many || 1 });
+      p.places.set(n, { p, map: maps.length, many: many || 1 });
+      if (many) p.places.set(`${n}[0]`, p.places.get(n));
+      for (let i = 0; i < (many || 1); i++) {
+        p.units.push(0);
+        p.kinds.push(kind);
+        maps.push(at + i + 256 * halves);
+      }
     }
     for (const n of Object.keys(known.inputs)) p.inputs.push({ name: n, type: n === 'instanceMatrix' ? 0x8b5c : 0x8b52, size: 1 });
     p.seen = new Array(maps.length).fill(null);
@@ -311,7 +314,7 @@ export class Far {
   setValues(at, v, whole, from = 0, length = 0) {
     if (!at) return;
     if (at.map >= 0) {
-      at.p.units[at.map] = v[from];
+      for (let i = 0; i < at.many; i++) at.p.units[at.map + i] = v[from + i];
       return;
     }
     const { rows, columns, next, column, first, p } = at;
