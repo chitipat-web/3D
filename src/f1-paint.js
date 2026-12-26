@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { paint, twill } from './sport-paint.js';
 import { scrap } from './scrap.js';
 import { rearGlass } from './rear-view.js';
+import { readable } from './gauge.js';
 
 const TAU = Math.PI * 2;
 const FONT = '$ Kanit, "Arial Black", sans-serif';
@@ -630,7 +631,7 @@ export function f1Screen() {
   const c = document.createElement('canvas');
   c.width = 448;
   c.height = 256;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', readable);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const say = (s, x, y, size, fill, align = 'center') => {

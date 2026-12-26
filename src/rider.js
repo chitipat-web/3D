@@ -704,6 +704,7 @@ export class Rider {
   constructor({ livery = 'krt', detail = 1, later = false } = {}) {
     this.group = new THREE.Group();
     this.group.name = 'Rider';
+    this.eyes = new THREE.Vector3(); // where the head is now
     this.rest = solvePose(REST, 'zx6r'); // the same body on every bike
     this.bones = BONES.map((n) => {
       const b = new THREE.Bone();
@@ -891,10 +892,9 @@ export class Rider {
   }
 
   pose(s) {
-    const r = solvePose(s);
-    BONES.forEach((n, i) => this.bones[i].matrix.copy(r.F[n]));
-    this.joints = r.J;
-    return r;
+    const { J, F } = solvePose(s, undefined, true);
+    BONES.forEach((n, i) => this.bones[i].matrix.copy(F[n]));
+    this.eyes.copy(J.head);
   }
 
   // For a camera inside the helmet: the head and torso are not drawn, but

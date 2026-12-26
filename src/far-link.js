@@ -31,7 +31,12 @@ export function openFar(canvas) {
     draws.beat = (t, now) => {
       const by = performance.now() - now;
       if (!(by > ahead && by < ahead + 100)) ahead = by; // some calls take longer to get here
-      f(t + ahead);
+      far.due = t;
+      try {
+        f(t + ahead);
+      } finally {
+        far.due = 0;
+      }
     };
   };
   return far;
@@ -110,6 +115,14 @@ function phone(way, fail, over) {
   }
   return {
     send,
+    get sent() {
+      return n;
+    },
+    // has the app done all up to this one?
+    through(k) {
+      const [first] = under.keys();
+      return over() || first === undefined || first > k;
+    },
     read(bytes, size) {
       try {
         return read(bytes, size);

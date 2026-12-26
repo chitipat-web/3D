@@ -632,7 +632,7 @@ export class Rival {
 
   #sit(q, bank, dt, { calm, clock }) {
     const s = bodyPose(this.sat, { v: q.v, thr: q.thr, brk: q.brk, lean: q.lean, bank, kappa: q.k, squat: q.squat, steer: 0 }, dt, calm, clock + this.id);
-    const { F } = solvePose(s);
+    const { F } = solvePose(s, undefined, true);
     BONES.forEach((n, i) => this.bones[i].matrix.copy(F[n]));
   }
 

@@ -219,7 +219,9 @@ final class FarPlayer: @unchecked Sendable {
     private var drawing = 0 // on their way through here, or through the card
     private var errors = 0
     private var bad: String?
-    private var figures = (since: CACurrentMediaTime(), beats: 0, shown: 0, own: 0.0, card: 0.0, late: 0)
+    private var figures = (since: CACurrentMediaTime(), beats: 0, shown: 0, own: 0.0, card: 0.0, late: 0, uneven: 0, known: 0)
+    private var steps: Steps // when they go to the screen
+    private let unit: Double
 
     // ---- what comes from the page, by its number
     private var next = 1
@@ -233,6 +235,9 @@ final class FarPlayer: @unchecked Sendable {
         self.device = device
         self.line = line
         self.zero = zero
+        let unit = 1 / Double(max(60, UIScreen.main.maximumFramesPerSecond))
+        self.unit = unit
+        steps = Steps(unit: unit, quick: false)
         glass = Glass()
         glass.isUserInteractionEnabled = false
         let l = glass.metal
@@ -322,6 +327,7 @@ final class FarPlayer: @unchecked Sendable {
     /// 120 pictures a second, or 60
     @MainActor
     func pace(_ quick: Bool) {
+        if quick != self.quick { safe { steps = Steps(unit: unit, quick: quick) } }
         self.quick = quick
         link?.preferredFrameRateRange = quick ? CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120) : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
     }
@@ -374,14 +380,15 @@ final class FarPlayer: @unchecked Sendable {
     }
 
     /// Since it was last asked for: seconds, beats of the screen, pictures, nothing, those
-    /// that were late; and then, ms a picture: the card, this app.
+    /// that were late; then, ms a picture: the card, this app; and how many came to the
+    /// screen out of step, of how many that is known, and how many beats they wait for it.
     func count() -> [Double] {
         safe {
             let now = CACurrentMediaTime()
             let f = figures
-            figures = (now, 0, 0, 0, 0, 0)
+            figures = (now, 0, 0, 0, 0, 0, 0, 0)
             let n = Double(max(1, f.shown))
-            return [now - f.since, Double(f.beats), Double(f.shown), 0, Double(f.late), f.card * 1000 / n, f.own * 1000 / n]
+            return [now - f.since, Double(f.beats), Double(f.shown), 0, Double(f.late), f.card * 1000 / n, f.own * 1000 / n, Double(f.uneven), Double(f.known), steps.timed ? Double(steps.hold) : -1]
         }
     }
 
@@ -460,7 +467,7 @@ final class FarPlayer: @unchecked Sendable {
                 case 13: gone.append((Int(a[0]), Int(a[1])))
                 case 14: answer = try glance(a)
                 case 15: answer = Data(bytes: (0 ..< n).map { a[$0] &+ 1 }, count: n * 4)
-                case 0: finish()
+                case 0: finish(a, n)
                 case 20: try buffer(a, n)
                 case 21: try texture(a)
                 case 22: sampler(a)
@@ -530,15 +537,21 @@ final class FarPlayer: @unchecked Sendable {
         return b
     }
 
-    // hands over what there is to the card
+    // hands over what there is to the card; due: when the picture should be seen, 0: at once
     @discardableResult
-    private func commit() -> MTLCommandBuffer? {
+    private func commit(due: Double = 0) -> MTLCommandBuffer? {
         closeEncoders()
         guard let c = commands, let t = turn else { return nil }
         let shown = drawable != nil
-        if let drawable { c.present(drawable) }
+        if let drawable {
+            let at = due > 0 ? safe { steps.time(for: due) } : nil
+            #if !targetEnvironment(simulator)
+            if due > 0 { drawable.addPresentedHandler { [weak self] d in self?.seen(d.presentedTime, due) } }
+            #endif
+            if let at, at > CACurrentMediaTime() { c.present(drawable, atTime: at) } else { c.present(drawable) }
+        }
         drawable = nil
-        c.addCompletedHandler { [weak self] c in self?.through(c, t, shown) }
+        c.addCompletedHandler { [weak self] c in self?.through(c, t, shown, due) }
         c.commit()
         commands = nil
         turn = nil
@@ -546,7 +559,15 @@ final class FarPlayer: @unchecked Sendable {
         return c
     }
 
-    private func through(_ c: MTLCommandBuffer, _ t: Turn, _ shown: Bool) {
+    private func seen(_ at: Double, _ due: Double) {
+        let now = CACurrentMediaTime()
+        safe {
+            if at > 0 { figures.known += 1 }
+            if steps.seen(at, for: due, now: now) { figures.uneven += 1 }
+        }
+    }
+
+    private func through(_ c: MTLCommandBuffer, _ t: Turn, _ shown: Bool, _ due: Double) {
         // no more of it than was needed this time
         if t.pages.count > t.page + 2 { t.pages.removeLast(t.pages.count - t.page - 2) }
         t.page = 0
@@ -555,6 +576,7 @@ final class FarPlayer: @unchecked Sendable {
             free.append(t)
             drawing -= 1
             if shown { figures.shown += 1 }
+            if shown, due > 0, c.gpuEndTime > 0 { steps.done(c.gpuEndTime, for: due) }
             figures.card += max(0, c.gpuEndTime - c.gpuStartTime)
             if c.status == .error { errors += 1 } else if shown { errors = 0 }
             return errors
@@ -566,8 +588,8 @@ final class FarPlayer: @unchecked Sendable {
     }
 
     // the end of a picture
-    private func finish() {
-        commit()
+    private func finish(_ a: UnsafePointer<UInt32>, _ n: Int) {
+        commit(due: n > 2 ? Double(bitPattern: UInt64(a[1]) | UInt64(a[2]) << 32) / 1000 : 0)
         begun = false
         for (what, id) in gone {
             switch what {

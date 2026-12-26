@@ -35,7 +35,7 @@ export function kindOf(text) {
 }
 
 export const SAY = {
-  end: 0, // of a picture: its number
+  end: 0, // of a picture: its number, and in two words (a double) when it should be seen, in ms by the app's clock; 0: at once
   pass: 1, // target, colour in (0 as it was, 1 clear, 2 whatever), colour out (0 thrown away, 1 kept, 2 put together, 3 both), put together into, depth in, depth out (0, 1), r, g, b, a, depth
   view: 2, // x, y, w, h
   cut: 3, // x, y, w, h
@@ -138,6 +138,7 @@ export class Far {
     this.kinds = new Map(); // kind -> the names of all that are known
     for (const [name, { like }] of Object.entries(shaders)) if (like) this.kinds.set(like[0], [...(this.kinds.get(like[0]) ?? []), name]);
     this.odd = new Map(); // what could not be passed on -> how often
+    this.due = 0; // when the picture that is being drawn should be seen, by the app's clock
     this.keep = false; // the page wants to have the pictures itself: they come onto "sheet", and are not shown
     this.sheet = document.createElement('canvas');
     this.tape = new Tape();
@@ -170,10 +171,12 @@ export class Far {
     this.last = new Map(); // of this picture: target -> its last pass
     this.targets = new Map();
     this.sorts = new Map();
-    this.looks = new Map();
+    this.looks = [];
+    this.now = new Array(17).fill(0);
     this.pipes = new Map();
     this.shapes = new Map();
     this.forms = new Map();
+    this.canvases = new WeakMap(); // those that have been sent -> what of them the app has
     this.look = -1;
     this.pipe = this.shape = -1;
     this.mapsOf = null;
@@ -203,7 +206,8 @@ export class Far {
 
   // The picture is complete.
   show() {
-    this.tape.say(SAY.end, this.picture);
+    moment[0] = this.due;
+    this.tape.say(SAY.end, this.picture, half[0], half[1]);
     this.#send();
     this.pass = null;
     this.last.clear();
@@ -499,6 +503,8 @@ export class Far {
 
   texParameteri(target, k, v) {
     const t = this.#texture(target);
+    const { wrap, min, mag, fine } = t;
+    if ((k === 0x2802 ? wrap[0] : k === 0x2803 ? wrap[1] : k === 0x8072 ? wrap[2] : k === 0x2801 ? min : k === 0x2800 ? mag : k === 0x84fe ? fine : NaN) === v) return; // three.js says it again with every new picture
     if (k === 0x2802) t.wrap[0] = v;
     else if (k === 0x2803) t.wrap[1] = v;
     else if (k === 0x8072) t.wrap[2] = v;
@@ -546,6 +552,16 @@ export class Far {
     if (rest.length === 3) { // a canvas or the like
       const { data, width, height } = pixels(rest[2]);
       const wide = BYTES[t.format];
+      t.still = false;
+      if (wide === 4 && !level && !layer && !x && !y && !this.store[0x9241] && rest[2].getContext) {
+        const part = this.#changed(t, rest[2], data, width, height);
+        if (part) {
+          const [a, b, w, h] = part;
+          if ((t.still = !w)) return; // it is there already
+          const from = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+          return this.#paint(t, 0, 0, a, this.store[0x9240] ? height - b - h : b, w, h, from, width * 4, (b * width + a) * 4, 4);
+        }
+      }
       let all = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
       if (wide < 4) { // only red, or red and green
         const some = new Uint8Array(width * height * wide);
@@ -556,6 +572,32 @@ export class Far {
     }
     const [w, h, , , data, from = 0] = rest;
     return this.#given(t, level, layer, x, y, w, h, 1, data, from);
+  }
+  // A dash in front of the rider is drawn anew many times a second, and most of it stays
+  // as it was. Which part of a canvas is new, [x, y, w, h] from its first row on; null: all.
+  #changed(t, canvas, data, w, h) {
+    const was = this.canvases.get(canvas);
+    if (!was || was.t !== t || was.stamp !== t.stamp || was.flip !== this.store[0x9240] || was.w !== w || was.h !== h) {
+      this.canvases.set(canvas, { t, stamp: t.stamp, flip: this.store[0x9240], w, h, words: null });
+      return null;
+    }
+    const now = new Uint32Array(data.buffer, data.byteOffset, w * h);
+    const { words } = was;
+    was.words = now; // whoever asks a canvas gets a copy, which is ours from here on
+    if (!words) return null; // the second time: seems to go on like that
+    let [a, b, c, d] = [w, -1, -1, 0];
+    for (let y = 0, at = 0; y < h; y++, at += w) {
+      let i = 0;
+      while (i < w && now[at + i] === words[at + i]) i++;
+      if (i === w) continue;
+      let k = w - 1;
+      while (now[at + k] === words[at + k]) k--;
+      if (b < 0) b = y;
+      d = y;
+      if (i < a) a = i;
+      if (k > c) c = k;
+    }
+    return b < 0 ? [0, 0, 0, 0] : [a, b, c - a + 1, d - b + 1];
   }
   texSubImage3D(target, level, x, y, z, w, h, d, form, type, data, from = 0) { this.#given(this.#texture(target), level, z, x, y, w, h, d, data, from); }
 
@@ -604,6 +646,7 @@ export class Far {
   generateMipmap(target) {
     const t = this.#texture(target);
     if (!t.told) t.levels = Math.floor(Math.log2(Math.max(t.w, t.h))) + 1;
+    else if (t.still) return;
     this.#tell(t);
     const before = t.used !== this.picture && t.drawn !== this.picture;
     if (!before) this.pass = null;
@@ -767,10 +810,22 @@ export class Far {
 
   #lookNow() {
     const push = this.pushes ? this.push : null;
-    const words = [+this.blending, ...(this.blending ? this.blend : [0, 0, 0, 0, 0, 0]), this.mask, +this.deep, this.deep ? this.depth : 0x207, +(this.deep && this.writes), this.culls ? this.side : 0, this.front];
-    const key = `${words} ${push} ${this.covers}`;
-    let one = this.looks.get(key);
-    if (!one) this.looks.set(key, (one = { n: this.looks.size, words, push, cover: +this.covers }));
+    const { blend, blending, deep, now } = this;
+    // asked a hundred times a picture: without making anything for it
+    now[0] = blending ? 1 : 0;
+    for (let i = 0; i < 6; i++) now[i + 1] = blending ? blend[i] : 0;
+    now[7] = this.mask;
+    now[8] = deep ? 1 : 0;
+    now[9] = deep ? this.depth : 0x207;
+    now[10] = deep && this.writes ? 1 : 0;
+    now[11] = this.culls ? this.side : 0;
+    now[12] = this.front;
+    now[13] = this.covers ? 1 : 0;
+    now[14] = push ? 1 : 0;
+    now[15] = push ? push[0] : 0;
+    now[16] = push ? push[1] : 0;
+    let one = this.looks.find(isNow, now);
+    if (!one) this.looks.push((one = { n: this.looks.length, now: now.slice(), words: now.slice(0, 13), push, cover: now[13] }));
     this.lookOf = one;
     this.look = one.n;
   }
@@ -870,9 +925,17 @@ export class Far {
     sheet.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(got.buffer), w, h), 0, 0);
   }
 
-  fenceSync() { return {}; }
+  // How far the app has got: all before the mark is on its way to the card.
+  fenceSync() {
+    if (this.tape.at) this.tape.say(SAY.end, this.picture);
+    this.#send();
+    this.pass = null;
+    this.last.clear();
+    this.picture++;
+    return { no: this.link.sent };
+  }
   clientWaitSync() { return 0x911a; }
-  getSyncParameter() { return 0x9119; }
+  getSyncParameter({ no }) { return no && !this.link.through(no) ? 0x9118 : 0x9119; }
   deleteSync() {}
 }
 
@@ -885,6 +948,12 @@ for (const n of [1, 2, 3, 4]) for (const k of ['f', 'i', 'ui']) {
 for (const n of [2, 3, 4]) Far.prototype[`uniformMatrix${n}fv`] = function (at, _, v, from, length) { this.setValues(at, v, false, from, length); };
 
 // What is on a canvas or in a picture, its first row on top, colours not mixed with how solid they are.
+const moment = new Float64Array(1);
+const half = new Uint32Array(moment.buffer);
+function isNow({ now }) {
+  for (let i = 0; i < now.length; i++) if (now[i] !== this[i]) return false;
+  return true;
+}
 let desk = null;
 function pixels(source) {
   if (source.data) return source;

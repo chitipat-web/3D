@@ -35,7 +35,7 @@ import { GROUPS, SETS, ANOD, WHEELS } from './accessories.js';
 import { tune, bench, effectText } from './tuning.js';
 import { PICTURE, startAgain } from './lost.js';
 import { dropDepth } from './scrap.js';
-import { byShader, drawing, feed, rank } from './ride-lean.js';
+import { bringOut, byShader, drawing, feed, rank } from './ride-lean.js';
 import { SettingsPage } from './settings-page.js';
 import { openFar } from './far-link.js';
 import { keepTry, lastTry, tryPhone } from './try-phone.js';
@@ -69,7 +69,7 @@ const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && qui
 // Where that did not work, the canvas is handed over as in Safari, until there is
 // another version of the game.
 const PAIRS = 'zx6r-pairs';
-const FOUND = 66; // what this version has found out about the phone does not count for the next one
+const FOUND = 67; // what this version has found out about the phone does not count for the next one
 let pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
 // Best of all, the app draws by itself, and calls for each picture (far.js). The
 // canvas stays empty then, and what is under the page is seen through it.
@@ -1671,36 +1671,66 @@ const WARM = 29; // a layer for what is being made ready
         const lamps = [];
         scene.traverse((o) => o.isLight && lamps.push(o));
         for (const o of lamps) o.layers.enable(WARM);
-        const drawable = list.filter((o) => o.geometry);
+        const drawable = list.filter((o) => o.geometry?.attributes.position);
+        const small = ride.mirrored(); // which of them the mirrors show: those have a kind of picture of their own
         to.viewport.set(0, 0, 64, 64); // the shapes count here, not the pixels
-        renderer.shadowMap.autoUpdate = false; // the shadows come with the last one
-        const some = Math.max(8, Math.ceil(drawable.length / 12));
-        for (let i = 0; i < drawable.length; i += some) {
-          const part = drawable.slice(i, i + some).map((o) => [o, o.frustumCulled]);
-          for (const [o] of part) {
+        const putBack = bringOut(drawable, scene);
+        const once = (target, part, shades = false) => {
+          const were = part.map((o) => o.frustumCulled);
+          for (const o of part) {
             o.frustumCulled = false;
             o.layers.enable(WARM);
           }
           camera.layers.set(WARM);
-          renderer.setRenderTarget(to);
+          renderer.shadowMap.autoUpdate = shades;
+          renderer.setRenderTarget(target);
           renderer.render(scene, camera);
           renderer.setRenderTarget(null);
           camera.layers.mask = mask;
-          for (const [o, culled] of part) {
-            o.frustumCulled = culled;
+          part.forEach((o, i) => {
+            o.frustumCulled = were[i];
             o.layers.disable(WARM);
+          });
+        };
+        const some = Math.max(8, Math.ceil(drawable.length / 12));
+        try {
+          for (let i = 0; i < drawable.length; i += some) {
+            const part = drawable.slice(i, i + some);
+            once(to, part);
+            if (small) once(small.target, part.filter(small.shows));
+            // the coarser shapes for further away
+            for (const k of [0, 1, 2]) {
+              const far = part.filter((o) => o.userData.grades && o.geometry !== o.userData.grades[k]);
+              const were = far.map((o) => o.geometry);
+              for (const o of far) o.geometry = o.userData.grades[k];
+              if (far.length) once(to, far);
+              far.forEach((o, n) => (o.geometry = were[n]));
+            }
+            tell(0.6 + 0.3 * Math.min(1, (i + some) / drawable.length));
+            await caughtUp();
           }
-          tell(0.6 + 0.36 * Math.min(1, (i + some) / drawable.length));
+          once(to, drawable, true); // and all of their shadows
           await caughtUp();
+        } finally {
+          putBack();
+          small?.target.dispose();
+          renderer.shadowMap.autoUpdate = true;
         }
-        renderer.shadowMap.autoUpdate = true;
         for (const o of lamps) o.layers.disable(WARM);
         rank(renderer, drawable);
         renderer.setOpaqueSort(byShader);
         renderFrame();
+        tell(0.92);
         await caughtUp();
+      },
+      // The first pictures, with all their mirrors, while nobody sees them yet.
+      async settle(tell) {
+        for (let k = 1; k <= 4; k++) {
+          renderFrame();
+          await caughtUp();
+          tell(0.92 + 0.02 * k);
+        }
         clock.getDelta();
-        tell(1);
         setTimeout(askSaver, 1500);
       },
       onExit() {
@@ -1791,9 +1821,9 @@ let glass = null;
 let odd = 0; // seconds that something was not as it should be
 let why = ''; // 120 was given up
 async function lookAtGlass() {
-  const [s, beats, upper, lower, , card] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
+  const [s, beats, upper, lower, late, card, , uneven, known] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
   if (!(s > 0.5 && s < 3) || !ride.active || !(pace.fast || far)) return;
-  glass = { rate: Math.round(beats / s), seen: Math.round((upper + lower) / s), card };
+  glass = { rate: Math.round(beats / s), seen: Math.round((upper + lower) / s), card, even: known > 5 ? Math.max(0, Math.round(100 * (1 - (uneven + late) / beats))) : null }; // even: came when it should
   if (far && upper + lower > 5) pace.card = card;
   if (!(picture.pair || (far && pace.fast)) || document.hidden) return;
   const held = glass.rate < 100; // a power saver, heat, or as set for the whole phone
@@ -1808,7 +1838,8 @@ function figuresLine() {
   const fps = Math.round(((picture.pair || far) && glass?.seen) || pace.fps);
   if (!fps) return '';
   const screen = glass && pace.fast ? ` · จอ ${glass.rate} Hz` : '';
-  return `v${FOUND} · ${fps} fps${screen} · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${far ? ` · ${phoneApp.by ?? 'Metal'}${glass?.card ? ` ${glass.card.toFixed(1)} ms` : ''}${far.lack.size ? ` · ขาด ${far.lack.size}` : ''}` : ''}${tired ? ` · 120 ไม่ไหว: ${why}` : ''}`;
+  const even = far && glass?.even != null ? ` · นิ่ง ${glass.even}%` : '';
+  return `v${FOUND} · ${fps} fps${screen}${even} · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${far ? ` · ${phoneApp.by ?? 'Metal'}${glass?.card ? ` ${glass.card.toFixed(1)} ms` : ''}${far.lack.size ? ` · ขาด ${far.lack.size}` : ''}` : ''}${tired ? ` · 120 ไม่ไหว: ${why}` : ''}`;
 }
 // a power saver holds the screen of an iPhone at 60, whatever is drawn
 async function askSaver() {

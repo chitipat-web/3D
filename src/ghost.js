@@ -239,7 +239,7 @@ export class Ghost {
 
   pose(s) {
     if (!this.rider) return;
-    const { F } = solvePose(s);
+    const { F } = solvePose(s, undefined, true);
     BONES.forEach((n, i) => this.bones[i].matrix.copy(F[n]));
   }
 

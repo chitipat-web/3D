@@ -306,7 +306,7 @@ export class Race {
       if (!dot) continue;
       const seen = !!q;
       if (r.shown !== seen) dot.style.display = (r.shown = seen) ? '' : 'none';
-      if (seen) {
+      if (seen && ride.frame % (ride.quick ? 6 : 3) === 0) {
         dot.setAttribute('cx', r.bike.group.position.x.toFixed(0));
         dot.setAttribute('cy', r.bike.group.position.z.toFixed(0));
       }

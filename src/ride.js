@@ -513,6 +513,7 @@ export class Ride {
     this.real = settings.scene === 'real';
     await Promise.all([paint(), ready(), this.#loadSky(), loadTrees(), this.real && detail() > 0 && loadNear(), this.real && loadGrass(), this.real && detail() > 0 && loadBikes(), this.real && loadScans(detail() > 0), this.real && loadPeople()]);
     this.hooks.onEnter();
+    this.engine.crowdAhead?.();
     await this.hooks.shade();
     const old = this.#build();
     tell(0.4);
@@ -543,7 +544,13 @@ export class Ride {
     await this.hooks.warm((k) => tell(0.8 + 0.2 * k));
     old?.traverse((o) => [o.material ?? []].flat().forEach((m) => m.dispose()));
     this.unseen.look(this.renderer, bike, light.meshes);
-    this.active = drawing.live = true;
+    drawing.live = this.settling = true;
+    try {
+      await this.hooks.settle((k) => tell(0.8 + 0.2 * k));
+    } finally {
+      this.settling = false;
+    }
+    this.active = true;
     this.loading = false;
     cover.hidden = true;
     document.documentElement.classList.remove('loading-ride');
@@ -746,10 +753,33 @@ export class Ride {
     else this.mirror.rest();
   }
 
+  // A picture like those of the mirrors, and which things show in one of them; null
+  // where there are none.
+  mirrored() {
+    if (!detail()) return null;
+    const target = new THREE.WebGLRenderTarget(64, 64, { colorSpace: THREE.SRGBColorSpace, resolveDepthBuffer: false });
+    target.texture.internalFormat = 'RGBA8'; // as the picture itself, see picture.js
+    target.isXRRenderTarget = true;
+    const never = new Set();
+    for (const top of [this.sky, this.effects.group, this.rain.mesh, this.ghost.group]) top.traverse((o) => never.add(o));
+    const some = [];
+    if (this.real) {
+      const own = new Set();
+      this.rig.traverse((o) => own.add(o));
+      const small = new Set(this.around.small);
+      some.push((o) => !own.has(o) && !small.has(o));
+    }
+    for (const mirror of [this.rain.mesh.visible ? this.mirror : this.real && this.world.userData.water ? this.still : null]) if (mirror) {
+      const flat = new Set(mirror.flat);
+      some.push((o) => !flat.has(o));
+    }
+    return some.length ? { target, shows: (o) => !never.has(o) && some.some((f) => f(o)) } : null;
+  }
+
   // Before each picture of the ride: what is round the bike, for its paint, and
   // what a wet road mirrors.
   reflect(camera, size) {
-    if (!this.active) return; // the studio draws with this as well
+    if (!this.active && !this.settling) return; // the studio draws with this as well
     const steady = !this.tumble && !this.sim.fall;
     this.light.from(null);
     this.#mirrored(camera, size, (eye) => this.unseen.from(eye, steady, true));
@@ -1265,7 +1295,7 @@ export class Ride {
       this.#spectre(g ? { ...g, t: s.ghostT } : null, step, show.seek);
       this.#look(step, show.seek);
       this.race?.replay(show.t, step);
-      this.#hud();
+      this.#hud(show.seek);
       this.#mic();
     } finally {
       this.sim = live;
@@ -1652,7 +1682,7 @@ export class Ride {
       const eye = v3(-0.16, 1.24 - 0.07 * speed, 0);
       if (this.withRider) {
         // from inside the helmet, a little high so that the clocks and hands are in view
-        eye.copy(this.rider.joints.head).add(v3(-0.27, 0.06, 0));
+        eye.copy(this.rider.eyes).add(v3(-0.27, 0.06, 0));
         eye.y = Math.max(eye.y, 1.26);
         eye.z *= 0.45; // keeps the bike in the picture when hanging off
       }
@@ -1907,7 +1937,7 @@ export class Ride {
     const seen = ghost.group.visible;
     if (seen && this.withRider) ghost.pose(bodyPose(ghost.pace ??= newBody(), { v: p.v, thr: ghost.a > -0.5 && p.v > 0 ? 1 : 0, brk: clamp(-(ghost.a + 1.5) / 6, 0, 1), lean: p.lean, bank: p.bank, kappa: p.k }, dt, this.reducedMotion, this.beat));
     if (seen !== this.seen) this.them.style.display = (this.seen = seen) ? '' : 'none';
-    if (seen) {
+    if (seen && this.frame % (this.quick ? 6 : 3) === 0) {
       this.them.setAttribute('cx', p.x.toFixed(0));
       this.them.setAttribute('cy', p.z.toFixed(0));
     }
@@ -1919,19 +1949,31 @@ export class Ride {
     if (sign !== this.sign) $('#ride-gap').dataset.sign = this.sign = sign;
   }
 
-  #hud() {
+  // Whatever changes on the page the phone has to paint anew, on top of the picture. So
+  // the bar moves 60 times a second, and all that is to be read changes 20 times, together.
+  #hud(now = false) {
     const { sim } = this;
-    this.#put('#ride-speed', String(Math.round(sim.v * 3.6)));
+    const each = this.quick ? 2 : 1;
+    if (!now && this.frame % each) return;
+    const bar = $('#ride-rpm');
+    const revs = sim.rpm / this.kind.limit;
+    bar.style.transform = `scaleX(${clamp(revs, 0, 1).toFixed(3)})`;
+    const zone = revs > 0.925 ? 'red' : revs > 0.781 ? 'amber' : '';
+    if (zone !== this.zone) bar.dataset.zone = this.zone = zone;
     this.#put('#ride-gear', sim.neutral ? 'N' : String(sim.gear));
+    const warn = this.#tooFast();
+    if (warn !== this.warn) $('#ride-warn').hidden = !(this.warn = warn);
+    if (!now && this.frame % (3 * each)) return;
+    this.#put('#ride-speed', String(Math.round(sim.v * 3.6)));
     if (this.car) {
       const { charge = 1, flat = 0 } = sim.limits;
-      if (this.frame % 3 === 0) this.#put('#ride-lean', this.car.sideways.toFixed(1));
+      this.#put('#ride-lean', this.car.sideways.toFixed(1));
       const left = charge.toFixed(2);
       if (left !== this.left) $('#ride-charge').style.transform = `scaleX(${(this.left = left)})`;
       if (flat > 0.5 !== this.lying) $('#ride-ers').classList.toggle('flat', (this.lying = flat > 0.5));
       this.#put('#ride-charge-is', `${Math.round(charge * 20) * 5}%`);
     } else this.#put('#ride-lean', `${Math.round(Math.abs(sim.lean) * 57.3)}°`);
-    if (this.frame % 4 === 0) this.#put('#ride-lap', sim.lapOn ? clock(Math.max(0, sim.lapTime)) : clock(0));
+    this.#put('#ride-lap', sim.lapOn ? clock(Math.max(0, sim.lapTime)) : clock(0));
     if (this.frame % 6 === 0 && !this.held && !this.race) {
       this.rival = this.#opponent();
       this.#put('#ride-gap-name', GHOSTS[this.rival.who].versus);
@@ -1943,7 +1985,7 @@ export class Ride {
     }
     this.#put('#ride-last', clock(sim.last));
     this.#put('#ride-best', clock(sim.best));
-    if (sim.real && this.frame % 3 === 0) {
+    if (sim.real) {
       const { use, heat, tc, abs } = sim.limits;
       for (const k of ['f', 'r']) {
         const u = sim.fall ? 0 : use[k];
@@ -1958,15 +2000,8 @@ export class Ride {
         if (this[id] !== lit) $(id).classList.toggle('lit', (this[id] = lit));
       }
     }
-    const bar = $('#ride-rpm');
-    const revs = sim.rpm / this.kind.limit;
-    bar.style.transform = `scaleX(${clamp(revs, 0, 1).toFixed(3)})`;
-    const zone = revs > 0.925 ? 'red' : revs > 0.781 ? 'amber' : '';
-    if (zone !== this.zone) bar.dataset.zone = this.zone = zone;
     this.dot.setAttribute('cx', sim.x.toFixed(0));
     this.dot.setAttribute('cy', sim.z.toFixed(0));
-    const warn = this.#tooFast();
-    if (warn !== this.warn) $('#ride-warn').hidden = !(this.warn = warn);
     if (!this.moved && sim.v > 9) {
       this.moved = true;
       $('#ride-hint').classList.add('gone');

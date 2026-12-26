@@ -22,12 +22,39 @@ export function shell(g) {
 const sight = new THREE.Frustum();
 const seen = new THREE.Matrix4();
 let due = null; // stretches for the next draw
+
+// ---- On the way into the ride everything is drawn once, also what does not show yet:
+// a brake disc at speed, a pile of tyres further on, dust. With whatever a phone has
+// never drawn before it has to get ready first, and the picture waits for it.
+let whole = false; // no stretch is left out
+export function bringOut(list, top) {
+  const back = [];
+  const put = (o, k, v) => {
+    const was = o[k];
+    if (was === v) return;
+    back.push(() => (o[k] = was));
+    o[k] = v;
+  };
+  for (const o of list) {
+    for (let p = o; p && p !== top; p = p.parent) put(p, 'visible', true);
+    if (o.isInstancedMesh && !o.count) put(o, 'count', Math.min(1, o.instanceMatrix.count));
+    if (o.userData.count === 0) put(o.userData, 'count', 1);
+    if (o.geometry.instanceCount === 0) put(o.geometry, 'instanceCount', 1);
+    if (!o.geometry.drawRange.count) put(o.geometry.drawRange, 'count', 3);
+  }
+  whole = true;
+  return () => {
+    whole = false;
+    for (const f of back.reverse()) f();
+  };
+}
 export function inParts(o, parts) {
   const size = o.geometry.index.array.BYTES_PER_ELEMENT;
   const starts = new Int32Array(parts.length);
   const counts = new Int32Array(parts.length);
   o.onBeforeRender = (renderer, scene, camera, g) => {
     due = null;
+    if (whole) return g.setDrawRange(0, Infinity);
     sight.setFromProjectionMatrix(seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), renderer.coordinateSystem);
     let n = 0;
     let end = -1;

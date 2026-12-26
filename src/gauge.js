@@ -34,13 +34,17 @@ const angleAt = (k) => {
 };
 const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', '-': 'g', N: 'efabc' };
 
+// Where the phone app draws, the page has to read each picture itself to pass it on:
+// quick only as long as the graphics card has no part in it.
+export const readable = { willReadFrequently: !!globalThis.ZX6RApp?.draws };
+
 // Drawing tools for a dash picture, in the dash's own coordinates (the ZX-6R's
 // here, those of the other bikes in sport-gauge.js).
 export function gaugeKit(box, width, height) {
   const c = document.createElement('canvas');
   c.width = width;
   c.height = height;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', readable);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;

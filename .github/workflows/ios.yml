@@ -41,6 +41,8 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       - run: node node_modules/esbuild/install.js && node tools/app-page.mjs app/ios/page
+      - name: Are the pictures shown at even steps
+        run: swiftc -O -o steps app/ios/ZX6R/Steps.swift app/ios/steps/main.swift && ./steps
       - name: Build for the simulator
         run: |
           xcodebuild -version

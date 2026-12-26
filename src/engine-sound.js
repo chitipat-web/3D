@@ -294,6 +294,11 @@ export class EngineSound {
     this.place();
   }
 
+  // before a ride: the people on the stands
+  crowdAhead() {
+    this.seat?.();
+  }
+
   // before a race: everything to hear the other bikes with. wait(): a pause
   // for the page between two pieces of work; kinds: which bikes are in it
   async company(wait, kinds = ['zx6r']) {
@@ -415,6 +420,10 @@ export class EngineSound {
     q.quiet = +this.quiet;
     this.rpm = q.rpm;
     if (!this.master) return this.rpm;
+    // sixty times a second is plenty for all that follows
+    this.idle = (this.idle ?? 1) + dt;
+    if (this.idle < 0.0125) return this.rpm;
+    this.idle = 0;
     const t = this.now;
     this.send({ ...q });
     const air = this.drive && !this.muted ? Math.min(1, this.drive.speed / 72) : 0;
