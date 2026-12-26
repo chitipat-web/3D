@@ -6,6 +6,67 @@ const part = window.__part || 'all';
 // the trial of drawing without the browser: the app says how it goes (RideController.swift)
 if (part === 'metal') return location.pathname === '/index.html' && !location.search && window.ZX6RApp.metal();
 const w = (ms) => new Promise((r) => setTimeout(r, ms));
+if (part === 'link') {
+  // How quickly can the page hand its drawing commands to the app? 100 KB for a
+  // picture, two of them at each call of the page, and now and then a large one.
+  const phone = (...what) => webkit.messageHandlers.phone.postMessage(what);
+  window.__viewer?.renderer.setAnimationLoop(null);
+  const at = (a, q) => a.sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))]?.toFixed(2);
+  const all = (a) => `half ${at(a, 0.5)}, 99% ${at(a, 0.99)}, most ${at(a, 1)}`;
+  const wall = () => performance.timeOrigin + performance.now();
+  const beat = () => new Promise((r) => requestAnimationFrame(r));
+  const tape = new Uint8Array(800 << 10).map((_, i) => i * 7);
+  const ways = {
+    async post(bytes) { const a = await (await fetch('/take', { method: 'POST', body: bytes })).json(); return a[1] === bytes.length ? a[0] : NaN; },
+    async words(bytes) {
+      const u = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.length >> 1);
+      let text = '';
+      for (let i = 0; i < u.length; i += 8192) text += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+      const a = await phone('words', text);
+      return a[1] === u.length ? a[0] : NaN;
+    },
+  };
+  const where = await phone('link');
+  console.log('LINK socket at', String(where).replace(/#.*/, ''));
+  if (where) {
+    const [url, word] = where.split('#');
+    const s = new WebSocket(url);
+    s.binaryType = 'arraybuffer';
+    const open = await new Promise((r) => { s.onopen = () => r(true); s.onerror = s.onclose = () => r(false); setTimeout(() => r(false), 8000); });
+    console.log('LINK socket open:', open);
+    if (open) {
+      s.send(new TextEncoder().encode(word));
+      await w(300);
+      const waiting = new Map();
+      let n = 0;
+      s.onmessage = ({ data }) => { const [k, t] = new Float64Array(data); waiting.get(k)?.(t); waiting.delete(k); };
+      ways.socket = (bytes) => { new Float64Array(bytes.buffer, bytes.byteOffset, 1)[0] = ++n; const k = n; s.send(bytes); return new Promise((r) => waiting.set(k, r)); };
+    }
+  }
+  for (const [name, send] of Object.entries(ways)) {
+    try {
+      if (!((await send(tape.subarray(0, 1024))) > 0)) { console.log(`LINK ${name}: does not arrive whole`); continue; }
+      const [own, there, back] = [[], [], []];
+      const under = [];
+      for (let i = 0; i < 300; i++) {
+        await beat();
+        for (let k = 0; k < 2; k++) {
+          const bytes = tape.subarray(0, i % 60 === 59 && !k ? tape.length : 100 << 10);
+          const [t, t2] = [performance.now(), wall()];
+          under.push(send(bytes).then((when) => { there.push(when - t2); back.push(performance.now() - t); }));
+          own.push(performance.now() - t);
+        }
+      }
+      await Promise.race([Promise.all(under), w(20000)]);
+      console.log(`LINK ${name}: ${there.length} of 600 came; ms of the page's own: ${all(own)}; until the app has it: ${all(there)}; there and back: ${all(back)}`);
+      const big = tape.subarray(0, 768 << 10);
+      const t = performance.now();
+      for (let i = 0; i < 170; i++) await send(big);
+      console.log(`LINK ${name}: ${(170 * 0.75 / ((performance.now() - t) / 1000)).toFixed(0)} MB a second`);
+    } catch (e) { console.log(`LINK ${name}: ${e}`); }
+  }
+  return console.log('END');
+}
 const until = async (what, f, ms = 90000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms * slow) { console.log('BAD waited too long for ' + what); return false; } await w(200); } console.log('ok   ' + what + ' after ' + (Date.now() - t) + ' ms'); return true; };
 const $ = (q) => document.querySelector(q);
 // GitHub's Macs draw without a graphics card and give up now and then: the app

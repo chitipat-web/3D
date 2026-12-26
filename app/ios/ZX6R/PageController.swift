@@ -15,6 +15,9 @@ final class PageController: UIViewController {
     private let turns = Turns()
     private var trying = false // the page writes a race down for the trial
     private var doing = "กำลังเปิดหน้า" // and is at this
+    #if DEBUG
+    private var link: Link? // app/trial.js, part link
+    #endif
 
     override func loadView() {
         view = UIView()
@@ -236,6 +239,14 @@ extension PageController: WKScriptMessageHandlerWithReply {
             share(text ?? "")
             return (true, nil)
         #if DEBUG
+        case "link": // gives the first eight bytes back, and when they came
+            let link = Link { data in
+                var now = Date().timeIntervalSince1970 * 1000
+                return data.prefix(8) + Data(bytes: &now, count: 8)
+            }
+            self.link = link
+            return (await link.start(), nil)
+        case "words": return ([Date().timeIntervalSince1970 * 1000, Double(text?.utf16.count ?? 0)], nil)
         case "log":
             print("PAGE", text ?? "")
             fflush(stdout)
@@ -406,6 +417,15 @@ final class PageFiles: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let url = task.request.url!
+        #if DEBUG
+        if url.path == "/take" { // app/trial.js, part link
+            let now = Date().timeIntervalSince1970 * 1000
+            let got = task.request.httpBody?.count ?? -1
+            task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!)
+            task.didReceive(Data("[\(now), \(got), \(task.request.httpBodyStream == nil ? 0 : 1)]".utf8))
+            return task.didFinish()
+        }
+        #endif
         let file = folder.appendingPathComponent(url.path).standardizedFileURL
         guard file.path.hasPrefix(folder.path + "/"), let data = try? Data(contentsOf: file) else {
             task.didReceive(HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: [:])!)
