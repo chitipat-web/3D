@@ -1,6 +1,5 @@
 // Interactive viewer for the procedural models of three 600s: Kawasaki Ninja
 // ZX-6R (2019), Yamaha YZF-R6 (2017) and Honda CBR600RR (2021).
-import { record, recording } from './metal-trial.js'; // before anything that reads the settings
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -36,7 +35,7 @@ import { PICTURE, startAgain } from './lost.js';
 import { dropDepth } from './scrap.js';
 import { byShader, drawing, feed, rank } from './ride-lean.js';
 import { SettingsPage } from './settings-page.js';
-import { Far } from './far.js';
+import { openFar } from './far-link.js';
 import { keepTry, lastTry, tryPhone } from './try-phone.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
@@ -69,11 +68,14 @@ const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && qui
 // another version of the game.
 const PAIRS = 'zx6r-pairs';
 const FOUND = 61; // what this version has found out about the phone does not count for the next one
-const pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
-// Or the app draws by itself, and the canvas stays empty (far.js).
-const draws = phoneApp?.draws ?? null;
-const { view, paper } = canvases(wantsQuick() && !pairs && !draws);
-const far = draws && new Far(paper, draws.shaders, draws);
+let pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
+// Best of all, the app draws by itself, and calls for each picture (far.js). The
+// canvas stays empty then, and what is under the page is seen through it.
+const app = phoneApp?.draws ? document.createElement('canvas') : null;
+const far = app && openFar(app);
+if (far) pairs = false;
+const { view, paper } = far ? { view: app, paper: app } : canvases(wantsQuick() && !pairs);
+root.classList.toggle('far', !!far);
 try {
   // (edges are made smooth in the picture itself, see picture.js, and nothing
   // solid is ever drawn straight onto the canvas)
@@ -1422,9 +1424,11 @@ function renderFrame() {
   drawing.no++;
 }
 $('#save-png').addEventListener('click', () => {
+  if (far) far.keep = true;
   renderFrame();
+  if (far) far.keep = false;
   const give = (blob) => blob && offer(`${kind.file}.png`, blob);
-  if (paper === view) view.toBlob(give, 'image/png');
+  if (paper === view) (far?.sheet ?? view).toBlob(give, 'image/png');
   else paper.convertToBlob({ type: 'image/png' }).then(give);
 });
 // AR: iPhone/iPad (AR Quick Look, USDZ) and Android (Scene Viewer, GLB).
@@ -1701,13 +1705,6 @@ const WARM = 29; // a layer for what is being made ready
   online = new Online({ ride, start, open: openPage, look: () => ride.hooks.look(), sound: () => engine.unlock(), busy: () => starting });
   if (Online.on) root.dataset.net = 'on';
   if (online.invited) openPage('online');
-  if (recording) {
-    online.alone();
-    record({ ride, renderer, picture, draw: renderFrame, app: phoneApp, stop: () => renderer.setAnimationLoop(null) }).catch((e) => {
-      console.error(e);
-      phoneApp.play(String(e?.message ?? e)); // back to the game
-    });
-  }
   const button = $('#ride-full');
   button.hidden = !canFill();
   button.addEventListener('click', () => {
@@ -1728,7 +1725,7 @@ const beat = new Beat({
   stuck: startAgain,
 });
 let tired = false; // 120 was too much; asked for, it is tried again with every ride, else when the game is opened again
-const rate = () => (settings.fps !== 'auto' ? settings.fps : !tired && (beat.native || (beat.twice && quickScreen)) ? 'auto' : 60);
+const rate = () => (settings.fps !== 'auto' ? settings.fps : !tired && (beat.native || ((beat.twice || far) && quickScreen)) ? 'auto' : 60);
 // The settings say so, and the line with the frame rate: nothing in the way of the road.
 function tooSlow(slow) {
   if (slow && !tired) why ||= work * 2 > 13 ? 'หน้าเกมช้า' : 'การ์ดจอไม่ทัน';
@@ -1741,12 +1738,12 @@ let glass = null;
 let odd = 0; // seconds that something was not as it should be
 let why = ''; // 120 was given up
 async function lookAtGlass() {
-  const [s, beats, upper, lower] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
-  if (!(s > 0.5 && s < 3) || !ride.active || !pace.fast) return;
-  glass = { rate: Math.round(beats / s), seen: Math.round((upper + lower) / s) };
-  if (!picture.pair || document.hidden) return;
+  const [s, beats, upper, lower, , card] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
+  if (!(s > 0.5 && s < 3) || !ride.active || !(pace.fast || far)) return;
+  glass = { rate: Math.round(beats / s), seen: Math.round((upper + lower) / s), card };
+  if (!(picture.pair || (far && pace.fast)) || document.hidden) return;
   const held = glass.rate < 100; // a power saver, heat, or as set for the whole phone
-  odd = held || !lower ? odd + 1 : 0;
+  odd = held || (picture.pair && !lower) ? odd + 1 : 0;
   if (odd < 4) return;
   odd = 0;
   if (!held) keep(PAIRS, `no ${FOUND}`); // the app does not find the canvas: the other way from the next start on
@@ -1754,10 +1751,10 @@ async function lookAtGlass() {
   pace.steady();
 }
 function figuresLine() {
-  const fps = Math.round((picture.pair && glass?.seen) || pace.fps);
+  const fps = Math.round(((picture.pair || far) && glass?.seen) || pace.fps);
   if (!fps) return '';
   const screen = glass && pace.fast ? ` · จอ ${glass.rate} Hz` : '';
-  return `v${FOUND} · ${fps} fps${screen} · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${tired ? ` · 120 ไม่ไหว: ${why}` : ''}`;
+  return `v${FOUND} · ${fps} fps${screen} · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${far ? ` · Metal${glass?.card ? ` ${glass.card.toFixed(1)} ms` : ''}${far.lack.size ? ` · ขาด ${far.lack.size}` : ''}` : ''}${tired ? ` · 120 ไม่ไหว: ${why}` : ''}`;
 }
 // a power saver holds the screen of an iPhone at 60, whatever is drawn
 async function askSaver() {
@@ -1795,6 +1792,7 @@ async function measure(tell) {
   line?.hold?.(true); // a race against computer riders waits as well
   trying = true;
   pairUp(false);
+  if (far) far.keep = true; // as many as it can, not as many as the screen shows
   try {
     const found = await tryPhone({
       gl: renderer.getContext(),
@@ -1820,6 +1818,7 @@ async function measure(tell) {
     if (found) keepTry(found, FOUND);
   } finally {
     trying = false;
+    if (far) far.keep = false;
     ride.casting = true;
     picture.edges = settings.edges;
     if (ride.active) usePicture({ share: pace.share, lean: pace.lean, fast: pace.fast });
@@ -1839,6 +1838,7 @@ function chooseFor(fps, share) {
 function usePicture({ share, lean, fast }) {
   picture.slim = paper !== view;
   picture.share = share;
+  if (far) askScreen(fast);
   ride.shiny = !lean; // what is mirrored goes before the picture gets soft
   ride.quick = fast;
 }
@@ -1877,7 +1877,7 @@ function applySettings(names) {
       sizeStudio();
     }
     // the canvas can be handed over only before the first picture
-    if (has('fps') && wantsQuick() && !beat.native && !beat.twice && canHandOver()) {
+    if (has('fps') && wantsQuick() && !far && !beat.native && !beat.twice && canHandOver()) {
       if (ride.active) say('จะวาด 120 เฟรมเมื่อเปิดเกมครั้งหน้า');
       else {
         say('กำลังเปิดใหม่ให้วาดได้ 120 เฟรม', true);
@@ -1897,13 +1897,17 @@ paper.addEventListener('webglcontextlost', () => engine.ctx?.suspend());
 // ---- a video of the replay: the picture gets the size of the video meanwhile
 // and every pixel of it, whatever the ride can afford
 function sizeTo(w, h) {
+  if (far) {
+    far.keep = true;
+    stageEl.append(far.sheet);
+  }
   picture.pair = picture.slim = false;
   picture.share = 1;
   picture.size(w, h, 1);
   camera.aspect = w / h;
 }
 clip = new ClipPanel({
-  ride, engine, canvas: paper, app: phoneApp, picky: !!window.claude,
+  ride, engine, canvas: far?.sheet ?? paper, app: phoneApp, picky: !!window.claude,
   save: (file, tell) => offer(file.name, file, tell),
   stage: {
     draw: renderFrame,
@@ -1911,6 +1915,10 @@ clip = new ClipPanel({
     size(w, h) {
       if (w) sizeTo(w, h);
       else {
+        if (far) {
+          far.keep = false;
+          far.sheet.remove();
+        }
         picture.slim = paper !== view && ride.active;
         picture.share = pace.share;
         resize();
@@ -1932,6 +1940,7 @@ let sinceResize = 0; // frames
 let emptied = 0;
 const pixel = new Uint8Array(4);
 function lookForEmpty() { // straight after drawing
+  if (far) return;
   sinceResize++;
   if (sinceResize !== 1 && (ride.active || (sinceResize !== 10 && sinceResize !== 50))) return;
   const gl = renderer.getContext();
@@ -1994,7 +2003,8 @@ let checked = 0;
 let lastQualityCheck = 0;
 let shown = 0; // when the frame rate was last written out
 let work = 0; // ms the page itself is busy with a picture
-renderer.setAnimationLoop((t) => beat.call(t));
+if (far) far.beats((t) => beat.call(t));
+else renderer.setAnimationLoop((t) => beat.call(t));
 // The canvas has room for two pictures only as long as both are drawn. Changed
 // before drawing: what it held is gone then.
 function pairUp(on) {
@@ -2036,7 +2046,7 @@ function frame(t, low) {
       shown = now;
       if (rate() !== pace.rate) pace.load(steps(), { rate: rate() }); // the screen turned out to be quicker
       askScreen(pace.fast || picture.pair);
-      if (picture.pair) lookAtGlass();
+      if (picture.pair || far) lookAtGlass();
       if (settings.count) $('#ride-fps').textContent = figuresLine();
     }
     return;
@@ -2129,8 +2139,8 @@ const setPage = new SettingsPage({
     rates: () => (quickScreen || beat.native ? [120, 60] : [60]),
     run: measure,
     choose: chooseFor,
-    metal: phoneApp?.metal, // the app can draw by itself, to compare
   },
+  app: phoneApp?.drawBy && { metal: !!far, why: phoneApp.why, change: () => phoneApp.drawBy(far ? 'web' : 'metal') },
   game: ride.options(),
   opened(on) {
     root.classList.toggle('settings-open', on);
@@ -2169,7 +2179,7 @@ if (phoneApp) {
   };
 }
 Object.defineProperty(window, '__bike', { get: () => bike, configurable: true });
-window.__viewer = { renderFrame, settingsPage: setPage, composer, gtao, bloom, renderer, picture, settings, set, setQuality: (q) => ((quality = q), applyQuality(), sizeStudio()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, get kit() { return kit; }, fitKit, get kind() { return kind.id; }, choose: (id) => chooseBike(id), get online() { return online; }, get pace() { return pace; }, beat, paper, garage, home, shots, get nooks() { return nooks; }, showNooks, openPage, scene, camera, controls, floor, lampsOn,
+window.__viewer = { renderFrame, settingsPage: setPage, composer, gtao, bloom, renderer, picture, settings, set, setQuality: (q) => ((quality = q), applyQuality(), sizeStudio()), goTo, setHotspots, openHot, explode: (k) => ((explodeTarget = k), (explodeK = k), applyExplode(k)), engine, ride, clip, setRider, get kit() { return kit; }, fitKit, get kind() { return kind.id; }, choose: (id) => chooseBike(id), get online() { return online; }, get pace() { return pace; }, beat, paper, far, garage, home, shots, get nooks() { return nooks; }, showNooks, openPage, scene, camera, controls, floor, lampsOn,
   free: () => [free.left, free.top, free.right, free.bottom],
   // where the bike is on the screen
   fitted() {

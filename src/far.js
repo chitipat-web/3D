@@ -9,7 +9,20 @@
 // never used twice; the app first hears of it when it is needed. What has to be there
 // before the drawing begins (from 20 on, and pictures that nothing has looked at yet)
 // is on a tape of its own, which comes first.
-import { nameOf } from './record.js';
+
+// Which shaders: the same text always has the same name, whatever the material is called.
+export function nameOf(text) {
+  text = text.replace(/^#define SHADER_NAME .*$/gm, '');
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (b >>> 0).toString(16).padStart(8, '0') + (a >>> 0).toString(16).padStart(8, '0');
+}
 
 export const SAY = {
   end: 0, // of a picture: its number
@@ -26,12 +39,13 @@ export const SAY = {
   mips: 11, // picture
   wipe: 12, // 1 colour + 2 depth, r, g, b, a, depth: only what "cut" leaves
   drop: 13, // 1 buffer, 2 picture, 3 store; which: after this picture
-  read: 14, // target, x, y, w, h, bytes a pixel
+  read: 14, // target, x, y, w, h, bytes a pixel: the page waits for the answer; nothing wide: only until all is drawn
+  same: 15, // three words: the answer is each of them and one more (far-link.js)
   buffer: 20, // which, bytes, 1 if it holds indices; maybe words
   texture: 21, // which, kind, format, w, h, d, levels
   sampler: 22, // picture, wrap x, y, z, smaller, larger, anisotropy
   store: 23, // which, format, w, h, samples
-  target: 24, // which, colour: (0 none, 1 a picture, 2 a store), which, level, layer; depth: the same four; w, h, samples, format
+  target: 24, // which, colour: (0 none, 1 a picture, 2 a store), which, level, layer; depth: the same four; w, h, samples, format. 0: the screen; with 1 for its colour it is not shown, but kept for the page
   program: 25, // which, its name in two words, then for each picture it looks at: place + 256 * halves (1 corners, 2 pixels)
   pipeMade: 26, // which, program, mode, blend (0 or 1, two ways, four factors), mask, depth (0 or 1, how, written), side, front, push (0 or 1, two floats), cover, format, samples, depth there, the screen, then for each input: place, numbers, type, 0…1, stride, per instance, whole
   shapeMade: 27, // which, buffer of the indices or 0, their type, then for each input: place, buffer, offset
@@ -111,6 +125,8 @@ export class Far {
     this.link = link;
     this.lack = new Map(); // shaders nobody has translated: name -> their text
     this.odd = new Map(); // what could not be passed on -> how often
+    this.keep = false; // the page wants to have the pictures itself: they come onto "sheet", and are not shown
+    this.sheet = document.createElement('canvas');
     this.tape = new Tape();
     this.ahead = new Tape();
     this.n = 0; // the last number given
@@ -179,6 +195,7 @@ export class Far {
     this.pass = null;
     this.last.clear();
     this.picture++;
+    if (this.keep) this.#look();
     const { draws } = this;
     this.draws = 0;
     return draws;
@@ -602,9 +619,10 @@ export class Far {
   #target(f) {
     if (!f) {
       const { width: w, height: h } = this.canvas;
-      if (this.screen?.w !== w || this.screen.h !== h) {
-        this.screen = { id: 0, w, h, samples: 0, deep: false, looked: null, colour: null, sort: this.#sort(0, 0, 0, 1) };
-        this.ahead.say(SAY.target, 0, 0, 0, 0, 0, 0, 0, 0, 0, w, h, 0, 0);
+      const { keep } = this;
+      if (this.screen?.w !== w || this.screen.h !== h || this.screen.keep !== keep) {
+        this.screen = { id: 0, w, h, keep, samples: 0, deep: false, looked: null, colour: null, sort: this.#sort(0, 0, 0, 1) };
+        this.ahead.say(SAY.target, 0, +keep, 0, 0, 0, 0, 0, 0, 0, w, h, 0, 0);
       }
       return this.screen;
     }
@@ -798,20 +816,30 @@ export class Far {
   readPixels(x, y, w, h, form, type, into) {
     const wide = (form === 0x1908 ? 4 : form === 0x8227 ? 2 : 1) * (type === 0x1406 ? 4 : type === 0x140b ? 2 : 1);
     const size = w * h * wide;
-    let got;
-    if (!this.from) got = new Uint8Array(size).fill(255); // the screen is nobody's business
-    else {
-      const target = this.#target(this.from);
-      this.pass = null;
-      this.tape.say(SAY.read, target.id, x, y, w, h, wide);
-      if (this.ahead.at) this.link.send(this.ahead.taken());
-      got = this.link.read(this.tape.taken(), size);
-      this.last.clear(); // cannot be changed any more
-      this.picture++;
-    }
+    // the screen is nobody's business, but whoever asks can tell when it is drawn
+    const got = this.from ? this.#read(this.#target(this.from).id, x, y, w, h, wide, size) : (this.#read(0, 0, 0, 0, 0, 0, 0), new Uint8Array(size).fill(255));
     if (typeof into === 'number') this.pack.data = got;
     else new Uint8Array(into.buffer, into.byteOffset, into.byteLength).set(got.subarray(0, into.byteLength));
   }
+  #read(...of) {
+    const size = of.pop();
+    this.pass = null;
+    this.tape.say(SAY.read, ...of);
+    if (this.ahead.at) this.link.send(this.ahead.taken());
+    const got = this.link.read(this.tape.taken(), size);
+    this.last.clear(); // cannot be changed any more
+    this.picture++;
+    return got;
+  }
+  // The last picture, for the page itself: its first row on top, as a canvas has it.
+  #look() {
+    const { width: w, height: h } = this.canvas;
+    const { sheet } = this;
+    if (sheet.width !== w || sheet.height !== h) [sheet.width, sheet.height] = [w, h];
+    const got = this.#read(0, 0, 0, w, h, 4, w * h * 4);
+    sheet.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(got.buffer), w, h), 0, 0);
+  }
+
   fenceSync() { return {}; }
   clientWaitSync() { return 0x911a; }
   getSyncParameter() { return 0x9119; }

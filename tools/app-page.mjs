@@ -54,6 +54,22 @@ export async function buildPage(page) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const to = path.resolve(process.argv[2] || path.join(root, 'app/ios/page'));
   await buildPage(to);
-  fs.copyFileSync(path.join(root, 'app/ios/metal.json'), path.join(to, 'metal.json')); // for the trial of drawing without the browser
+  // The shaders in Metal's language are the app's (FarPlayer.swift), each text once;
+  // the page only has to know what they ask for (src/far.js).
+  const all = JSON.parse(fs.readFileSync(path.join(root, 'app/ios/metal.json'), 'utf8'));
+  const texts = [];
+  const number = new Map();
+  const [known, mine] = [{}, {}];
+  for (const [name, { metal, ...rest }] of Object.entries(all)) {
+    known[name] = rest;
+    mine[name] = { ...rest, values: undefined, metal: metal.map((t) => number.get(t) ?? (number.set(t, texts.push(t) - 1), texts.length - 1)) };
+  }
+  fs.writeFileSync(path.join(to, 'shaders.js'), `window.ZX6RShaders=${JSON.stringify(known)};`);
+  fs.writeFileSync(path.join(to, 'metal.json'), JSON.stringify({ texts, shaders: mine }));
+  const file = path.join(to, 'index.html');
+  const html = fs.readFileSync(file, 'utf8');
+  const tag = '<script src="viewer.js"></script>';
+  if (!html.includes(tag)) throw new Error('index.html has changed: no viewer.js');
+  fs.writeFileSync(file, html.replace(tag, `<script src="shaders.js"></script>${tag}`));
   console.log('wrote', to);
 }

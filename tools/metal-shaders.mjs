@@ -1,5 +1,5 @@
 // Turns the ride's shaders, as three.js hands them to WebGL, into Metal's own
-// language, for the trial of drawing without the browser (src/record.js).
+// language, for the iPhone app, which draws by itself (src/far.js).
 //   node tools/metal-shaders.mjs <shaders.json> app/ios/metal.json [check.json]
 // shaders.json: { name: [corners, pixels] }, as the recorder finds them, added to
 // those that are there already. Needs glslangValidator and spirv-cross (apt install

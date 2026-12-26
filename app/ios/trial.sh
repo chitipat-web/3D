@@ -9,14 +9,10 @@ xcrun simctl install booted "$app"
 # the drawing of a page that takes longer than about half a minute, and its sound
 # system gives up as well: so fewer pixels there, no sound, and the light picture
 # that the game takes by itself after losing its drawing twice (src/lost.js).
-[ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext; try { localStorage.getItem('zx6r-settings') || localStorage.setItem('zx6r-settings', '{\"look\":\"smooth\",\"fps\":60,\"scene\":\"drawn\"}'); } catch {}"
+# The page draws there, too, as it does after the app had trouble with it.
+[ "$(uname -m)" = x86_64 ] && export SIMCTL_CHILD_ZX6R_WEB=1 SIMCTL_CHILD_ZX6R_FIRST="Object.defineProperty(window, 'devicePixelRatio', { value: 0.5 }); delete window.AudioContext; delete window.webkitAudioContext; try { localStorage.getItem('zx6r-settings') || localStorage.setItem('zx6r-settings', '{\"look\":\"smooth\",\"fps\":60,\"scene\":\"drawn\"}'); } catch {}"
 # as if its screen showed 120: a simulated one never does, but the drawing is the same
 [ "$(uname -m)" = arm64 ] && export SIMCTL_CHILD_ZX6R_FAST=${FAST:-120}
-# the trial of drawing without the browser: how much of the ride
-if [ "${PART:-all}" = metal ]; then
-  export SIMCTL_CHILD_ZX6R_PICTURES=${PICTURES:-480}
-  export SIMCTL_CHILD_ZX6R_FIRST="${SIMCTL_CHILD_ZX6R_FIRST:-}; { let was; setInterval(() => { const t = document.querySelector('#record-said')?.textContent; if (t && t !== was) console.log('DOING ' + (was = t)); }, 200); }"
-fi
 SIMCTL_CHILD_ZX6R_TRIAL="window.__slow = ${SLOW:-1}; window.__part = '${PART:-all}';
 $(cat "$here/../trial.js")" xcrun simctl launch --console-pty booted $id > "$log" 2>&1 &
 # How much memory the page, its drawing and the app hold, every two seconds: a phone
@@ -25,11 +21,11 @@ sizes() {
   while sleep 2; do
     ps -axo pid=,comm= | grep -E 'WebKit\.(WebContent|GPU)|/ZX6R$' | awk '{ p = $1; sub(/.*\//, ""); sub(/com.apple.WebKit./, ""); print p, $1 }' > "$out/who.txt"
     top -l 1 -stats pid,mem | awk 'NR == FNR { who[$1] = $2; next } $1 in who { printf "%s %s; ", who[$1], $2 }' "$out/who.txt" -
-    grep -a DOING "$log" | tail -1 | sed 's/.*DOING/|/'
+    grep -a STEP "$log" | tail -1 | sed 's/.*STEP/|/'
     [ -s "$out/who.txt" ] || echo
   done
 }
-[ "${PART:-all}" = metal ] && { sizes > "$out/memory.txt" 2>&1 & trap "kill $!" EXIT; }
+[ "${PART:-all}" = far ] && { sizes > "$out/memory.txt" 2>&1 & trap "kill $!" EXIT; }
 few() { # few <seconds> <command>: for so long at most
   local most=$1; shift
   "$@" & local it=$!
@@ -52,7 +48,6 @@ while [ $SECONDS -lt $end ]; do
 done
 cat "$log"
 shoot end; cat "$out/pictures.txt" 2> /dev/null
-[ "${PART:-all}" = metal ] && cp "$(xcrun simctl get_app_container booted $id data)/tmp/ride-metal.bgra" "$out" # one picture as it came out
 xcrun simctl spawn booted log show --last 20m --style compact --predicate 'process BEGINSWITH "com.apple.WebKit" OR process == "ZX6R"' > "$out/system.log" 2>&1 &
 reader=$!; for i in $(seq 90); do kill -0 $reader 2> /dev/null || break; sleep 1; done; kill $reader 2> /dev/null # it can go on for ever
 cp ~/Library/Logs/DiagnosticReports/*{WebKit,ZX6R}* "$out" 2> /dev/null
