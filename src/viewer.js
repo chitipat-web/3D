@@ -69,7 +69,7 @@ const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && qui
 // Where that did not work, the canvas is handed over as in Safari, until there is
 // another version of the game.
 const PAIRS = 'zx6r-pairs';
-const FOUND = 65; // what this version has found out about the phone does not count for the next one
+const FOUND = 66; // what this version has found out about the phone does not count for the next one
 let pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
 // Best of all, the app draws by itself, and calls for each picture (far.js). The
 // canvas stays empty then, and what is under the page is seen through it.
@@ -799,6 +799,7 @@ function placeEars(rider, by = engine) {
   s[0].tone = rider ? 2600 : 5200 + 12000 * Math.min(1, Math.max(0, 0.75 - s[0].ahead) / 1.2);
   s[1].tone = rider ? 5000 : 4000 + 7000 * Math.max(0, s[1].ahead);
   s[2].tone = rider ? 4200 : 16000;
+  by.spot = ride?.active ? ride.hears(camera.position, earRight, s[0].d) : null;
   by.place(...s, { outdoor: !!(ride && ride.active), helmet: rider });
 }
 

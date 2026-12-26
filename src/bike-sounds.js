@@ -27,7 +27,7 @@ export const SOUNDS = {
       head: [0.31, 0.308, 0.31, 0.313], headD: 0.035, pair: [0.262, 0.266], pairD: 0.0415, flap: [0.72, 3000, 7000],
       box: [0.149, 0.1, 0.91, 2070], link: [0.44, 0.05, 0.932, 8000], body: [[0.143, 0.1, 0.769, 2510], [0.0529, 0.05, 0.96, 3000], [0.05, 0.1, 0.888, 3800], [0.132, 0.042, 0.97, 5000]],
     },
-    slip: { body: [[0.311, 0.046, 0.623, 900]] },
+    slip: { body: [[0.311, 0.046, 0.66, 1000]] },
     gp: { body: [[0.142, 0.0487, 0.813, 5150]] },
     full: { box: [0.13, 0.052, 0.922, 9000], link: [0.44, 0.05, 0.924, 9000], body: [[0.418, 0.046, 0.873, 1300]] },
   },
@@ -48,13 +48,15 @@ export const SOUNDS = {
   // three crank pins, so that it fires after 90 and 150 degrees in turn: the
   // growl. Both banks blow through one turbine (the box here) and out of one pipe.
   f1: {
-    bore: 0.08, stroke: 0.053, rod: 0.112, squeeze: 16, fire: [0, 240, 480, 90, 330, 570], join: [[0, 1, 2], [3, 4, 5]],
+    bore: 0.08, stroke: 0.053, rod: 0.12, squeeze: 16, fire: [0, 240, 480, 90, 330, 570], join: [[0, 1, 2], [3, 4, 5]],
     out: [0.0265, 0.0105, 112, 392], into: [0.0315, 0.012, 322, 604], trim: [1.012, 0.99, 1.004, 0.986, 1.01, 0.998],
-    boost: 3.1, breathe: 1.5, whistle: 1.3, hum: 0.03, hush: 0.16, // the turbine takes most of the bang away
+    // Above 10,500 rpm the fuel is rationed and each cylinder gets less. 128 dB(A) was
+    // measured on the bench in 2016; without the generator on the turbo about 6 dB more are expected.
+    boost: 2.2, rich: 10500, breathe: 1.5, whistle: 2.4, hum: 2.2, turbine: 3e5, press: 2.6e5, smear: 1500, ear: 0.24,
     horn: 0.14, duct: [0.7, 0.13, 0.95, 5000], teeth: 34, rear: 52, tick: 0.9, whine: 1.6, ring: 1.12,
     stock: {
       head: [0.34, 0.33, 0.345, 0.335, 0.342, 0.328], headD: 0.04, pair: [0.16, 0.172], pairD: 0.052,
-      box: [0.11, 0.085, 0.72, 5200], link: [0.55, 0.1, 0.96, 9000], body: [[0.62, 0.1, 0.97, 9000]], jet: 0.03, pops: 0.35,
+      box: [0.11, 0.085, 0.72, 5200], link: [0.45, 0.1, 0.85, 6000], body: [[0.5, 0.105, 0.85, 5000]], jet: 0.055, pops: 0.35,
     },
   },
 };

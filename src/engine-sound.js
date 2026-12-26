@@ -2,10 +2,13 @@
 // thread where allowed, otherwise on the page's own. No recordings.
 import { makeEngineDSP } from './engine-dsp.js';
 import { Crowd, loops } from './crowd.js';
+import { gravel, kerb, KERB_TEETH, people, RATE } from './ground-sounds.js';
 import { RevModel } from './engine-rev.js';
 import { BIKES, bikeOf } from './bikes.js';
 
 const NAME = 'zx6r-engine';
+const TOP = 0.95;
+const LOUD = 0.52; // the engine into the limiter below: full throttle just reaches it, the rest keeps its dynamics
 const WORKLET = `const make = ${makeEngineDSP.toString()};
 registerProcessor('${NAME}', class extends AudioWorkletProcessor {
   constructor(o) {
@@ -40,6 +43,16 @@ function echo(ctx, seconds, first, density, damp) {
   return buf;
 }
 
+// what is played over and over, made once for all: [kerb, gravel], and the people
+let ground = null;
+let voices = null;
+const soon = () => new Promise((r) => setTimeout(r, 12));
+const sheet = (ctx, data) => {
+  const b = ctx.createBuffer(1, data.length, RATE);
+  b.getChannelData(0).set(data);
+  return b;
+};
+
 export class EngineSound {
   constructor() {
     this.ctx = null;
@@ -47,8 +60,10 @@ export class EngineSound {
     this.rpm = 0;
     this.throttle = 0; // 0..1, the rider's hand
     // while riding, from the riding model: { rpm, load, speed, cut, off: engine
-    // stopped by a fall, squeal: sliding tyres, scrape: metal on the road, 0..1 }
+    // stopped by a fall, squeal: sliding tyres, scrape: metal on the road, 0..1,
+    // on: what the wheels run over, motor: how hard the car's electric one works, 0..1 }
     this.drive = null;
+    this.spot = null; // walls, roof and people round about, see ride-ears.js
     this.muted = false;
     this.levels = { volume: 1, engine: 1, wind: 1, others: 1 }; // as set by the player, 0–1
     this.open = 0; // which exhaust: 0 as built, 1 slip-on, 2 short and open, 3 complete system
@@ -181,12 +196,12 @@ export class EngineSound {
     mix.connect(pre).connect(shaper).connect(this.own).connect(master);
 
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -9;
+    comp.threshold.value = -11;
     comp.knee.value = 8;
     comp.ratio.value = 8;
     comp.attack.value = 0.002;
     comp.release.value = 0.12;
-    const out = gain(0.82 * this.levels.volume); // bangs slip past the compressor: leave them room
+    const out = gain(TOP * this.levels.volume); // bangs slip past the compressor: leave them room
     this.out = out;
     comp.connect(out).connect(ctx.destination);
     master.connect(filterChain(filter('highpass', 28), comp));
@@ -227,7 +242,54 @@ export class EngineSound {
     this.scrapeGain = gain();
     for (const [f, q] of [[520, 1.6], [1900, 2.2], [4300, 1.2]]) noise.connect(filter('bandpass', f, q)).connect(this.scrapeGain);
     this.scrapeGain.connect(comp);
+    // the grass, and what flies about in it
+    this.grass = gain();
+    noise.connect(filter('bandpass', 210, 0.5)).connect(this.grass).connect(comp);
     noise.start();
+    ground ??= [kerb(), gravel()];
+    const round = (data, to, from = 0) => {
+      const s = ctx.createBufferSource();
+      s.buffer = sheet(ctx, data);
+      s.loop = true;
+      s.connect(to);
+      s.start(0, from);
+      return s;
+    };
+    this.kerbGain = gain();
+    this.kerbTone = filter('lowpass', 900, 0.5);
+    this.kerb = round(ground[0], this.kerbTone);
+    this.kerbTone.connect(this.kerbGain).connect(comp);
+    this.stones = gain();
+    this.gravel = round(ground[1], this.stones);
+    this.stones.connect(comp);
+    // walls on the left and on the right throw the sound back
+    this.walls = [0, 1].map((side) => {
+      const wait = ctx.createDelay(0.5);
+      wait.delayTime.value = 0.06;
+      const back = gain();
+      const both = ctx.createChannelMerger(2);
+      const [near, far] = [gain(0.95), gain(0.4)];
+      master.connect(wait).connect(filter('lowpass', 3400, 0.5)).connect(back);
+      back.connect(near).connect(both, 0, side);
+      back.connect(far).connect(both, 0, 1 - side);
+      both.connect(comp);
+      return { wait: wait.delayTime, back: back.gain };
+    });
+    // the people: the same voices for both ears, but not at the same time
+    this.folk = [gain(), gain()];
+    this.folkTone = filter('lowpass', 5000, 0.5);
+    {
+      const both = ctx.createChannelMerger(2);
+      this.folk.forEach((g, i) => g.connect(both, 0, i));
+      both.connect(this.folkTone).connect(comp);
+      const sit = (data) => this.folk.forEach((g, i) => round(data, g, i * 2.7));
+      if (voices?.length) sit(voices);
+      else this.seat = () => {
+        this.seat = null;
+        voices ??= people(soon).then((data) => (voices = data));
+        Promise.resolve(voices).then(sit);
+      };
+    }
     this.master = master;
     this.place();
   }
@@ -262,7 +324,7 @@ export class EngineSound {
   level(more) {
     Object.assign(this.levels, more);
     const { volume, engine, others } = this.levels;
-    if (this.out) this.#aim(this.out.gain, 0.82 * volume, 0.05);
+    if (this.out) this.#aim(this.out.gain, TOP * volume, 0.05);
     if (this.own) this.#aim(this.own.gain, engine, 0.05);
     if (this.theirs) this.#aim(this.theirs.gain, others, 0.05);
   }
@@ -295,8 +357,41 @@ export class EngineSound {
       this.#aim(e.r.gain, g * Math.sin(a), 0.06);
       this.#aim(e.tone.frequency, Math.min(s.tone || 18000, this.ctx.sampleRate * 0.45), 0.06);
     });
-    this.#aim(this.rooms[0].gain, outdoor ? 0 : 0.5, 0.1);
-    this.#aim(this.rooms[1].gain, outdoor && !helmet ? 1.3 : 0, 0.1);
+    // under a bridge it is a room for a moment
+    const roof = (outdoor && this.spot?.roof) || 0;
+    this.#aim(this.rooms[0].gain, outdoor ? (helmet ? 0.6 : 1.1) * roof : 0.5, outdoor ? 0.03 : 0.1);
+    this.#aim(this.rooms[1].gain, outdoor && !helmet ? 0.45 * (1 - 0.6 * roof) : 0, 0.1);
+  }
+
+  // the ground, the walls and the people
+  #here(loud, t) {
+    const d = this.muted ? null : this.drive;
+    const spot = d && this.spot;
+    const v = d ? d.speed : 0;
+    const go = Math.min(1, v / 25);
+    const ear = this.helmet ? 0.6 : 1;
+    this.#aim(this.kerbGain.gain, d?.on === 'kerb' ? loud * ear * (this.bike.car ? 0.85 : 0.6) * go : 0, 0.02);
+    if (d?.on === 'kerb') {
+      // a tooth every 60 cm
+      this.#aim(this.kerb.playbackRate, Math.min(5, Math.max(0.3, v / (0.6 * KERB_TEETH))), 0.03);
+      this.#aim(this.kerbTone.frequency, 500 + 14 * v, 0.05);
+    }
+    this.#aim(this.stones.gain, d?.on === 'gravel' ? loud * ear * 0.95 * go : 0, 0.05);
+    this.#aim(this.gravel.playbackRate, 0.75 + Math.min(1, v / 50) * 0.6, 0.05);
+    this.#aim(this.grass.gain, d?.on === 'grass' ? loud * ear * 0.65 * go : d?.on === 'gravel' ? loud * ear * 0.35 * go : 0, 0.05);
+    this.walls.forEach((w, i) => {
+      const q = spot && (i ? spot.right : spot.left);
+      this.#aim(w.back, q ? q.k * (this.helmet ? 0.7 : 1) : 0, 0.05);
+      if (q) this.#aim(w.wait, q.wait, 0.08);
+    });
+    const many = spot ? spot.crowd : 0;
+    if (many > 0.02) this.seat?.();
+    // they rise as one comes near
+    const cheer = 0.75 + 0.35 * Math.sin(t * 0.7) * Math.sin(t * 0.23 + 2) + 0.4 * Math.max(0, many - 0.6);
+    const a = ((1 + 0.6 * (spot ? spot.pan : 0)) * Math.PI) / 4;
+    this.#aim(this.folk[0].gain, loud * ear * 0.45 * many * cheer * Math.cos(a), 0.15);
+    this.#aim(this.folk[1].gain, loud * ear * 0.45 * many * cheer * Math.sin(a), 0.15);
+    this.#aim(this.folkTone.frequency, this.helmet ? 1900 : 5000, 0.2);
   }
 
   // Advance the simulation; returns the current rpm.
@@ -310,6 +405,7 @@ export class EngineSound {
       q.fuel = d.off || (d.load < 0.015 && d.rpm > 6500) ? 0 : 1;
       q.starter = 0;
       q.speed = d.speed;
+      q.motor = d.motor || 0;
       this.revs.rpm = d.rpm;
     } else {
       Object.assign(q, this.revs.update(dt, this.throttle));
@@ -338,8 +434,9 @@ export class EngineSound {
       const pitch = 1 - 0.12 * squeal + 0.05 * Math.sin(t * 9.1) * Math.sin(t * 3.7);
       this.squeal.forEach((f, i) => this.#aim(f.frequency, [980, 1530][i] * pitch, 0.04));
     }
+    this.#here(loud, t);
     this.#aim(this.scrapeGain.gain, loud * scrape * (0.55 + 0.3 * Math.sin(t * 23) * Math.sin(t * 7.3 + 1) + 0.15 * Math.sin(t * 61)), 0.02);
-    this.#aim(this.master.gain, this.muted ? 0 : 0.9, 0.03);
+    this.#aim(this.master.gain, this.muted ? 0 : LOUD, 0.03);
     return this.rpm;
   }
 }

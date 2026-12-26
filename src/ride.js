@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { FA, RA, SD, PIVOT, R_FRONT, R_REAR, CHAIN_RR, steerAt, withTeeth } from './layout.js';
 import { Track, RideSim, keySteer, stockOf, SLICK } from './ride-physics.js';
+import { hums } from './ride-car.js';
+import { Surroundings } from './ride-ears.js';
 import { tune, setupKey, pilotLap } from './tuning.js';
 import { LapPath } from './ghost-path.js';
 import { Ghost } from './ghost.js';
@@ -1327,6 +1329,14 @@ export class Ride {
     d.squeal *= show.pace;
   }
 
+  // walls, bridges and people near an ear there, with the direction to its
+  // right; near: metres from it to the engine
+  hears(ear, right, near) {
+    const { track } = this;
+    if (this.place?.track !== track) this.place = new Surroundings(track);
+    return this.place.hear(this.sim.pos, ear, right, near, this.apart);
+  }
+
   // the picture is taken from beside the road, not from the bike
   get apart() {
     return !!this.show && (this.view === 'tv' || this.view === 'heli');
@@ -1473,7 +1483,18 @@ export class Ride {
     }
     if (wet) this.race?.wake((key, p, v) => effects.spray(key, p, v, wet, dt), this.camera.position);
     effects.update(dt, this.hooks.tall() / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
-    this.engine.drive = { rpm: sim.rpm, load: sim.thr, speed: v, cut: sim.shiftT > 0, off: !!fall, squeal, scrape };
+    // Down a gear the throttle blips to bring the revs up; up a gear the spark
+    // is cut for a moment (the car's gearbox needs only 30 ms).
+    if (sim.gear !== this.geared) {
+      this.blip = sim.gear < this.geared && v > 4 && !sim.neutral ? 0.12 : 0;
+      this.geared = sim.gear;
+    }
+    this.blip = Math.max(0, this.blip - dt);
+    const blip = this.blip > 0 && !fall;
+    this.engine.drive = {
+      rpm: sim.rpm, load: blip ? Math.max(sim.thr, 0.55) : sim.thr, speed: v, cut: sim.shiftT > (this.car ? 0.025 : 0) && !blip, off: !!fall, squeal, scrape,
+      on: fall ? '' : sim.ground, motor: hums(sim),
+    };
   }
 
   #setBlur(b) {

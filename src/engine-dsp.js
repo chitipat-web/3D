@@ -31,6 +31,8 @@ export function makeEngineDSP(k = {}) {
   const { horn: HORN = 0.105, short: SHORT = 0, shortAt: SHORT_AT = 0, duct: DUCT = [0.42, 0.068, 0.97, 5000] } = k;
   // no two cylinders are quite alike
   const TRIM = k.trim || [1.02, 0.985, 0.97, 1.025];
+  // a valve lets less through the wrong way round
+  const BACKWARD = 0.45;
   // teeth on the crankshaft's gear and on the rear sprocket; how loud the
   // valve gear and the gears are, and how high the castings ring
   const { teeth: TEETH = 40, rear: REAR = 43, tick: TICK = 1, whine: WHINE = 1, ring: RING = 1 } = k;
@@ -49,8 +51,11 @@ export function makeEngineDSP(k = {}) {
   // which cylinders share a pipe: 1 + 4 and 2 + 3, or the banks of a vee
   const JOIN = k.join || [[0, 3], [1, 2]];
   // how many times the air outside its turbo packs in, how much air passes a
-  // throttle, and how loud turbo and electric motor sing
-  const { boost: BOOST = 1, breathe: BREATHE = 1, whistle: WHISTLE = 0, hum: HUM = 0, hush: HUSH = 1 } = k;
+  // throttle, and how loud turbo and electric motor sing, Pa; what its turbine
+  // holds back, Pa for (m3/s)2 of gas, the pressure in front of it and up to
+  // which pitch it lets the pulses through; from which revs on fuel is rationed;
+  // and how far the ear is from it all
+  const { boost: BOOST = 1, breathe: BREATHE = 1, whistle: WHISTLE = 0, hum: HUM = 0, turbine: TURBINE = 0, press: PRESS = PA, smear: SMEAR = 2600, rich: RICH = 0, ear: EAR = 0.42, clack: CLACK = 16 } = k;
 
   // tables over the 720 degree cycle, 0 = top dead centre on the power stroke
   const STEP = 0.5;
@@ -70,25 +75,60 @@ export function makeEngineDSP(k = {}) {
     AIN[i] = 0.66 * 2 * Math.PI * VIN[0] * VIN[1] * lift(d, VIN[2], VIN[3]);
   }
 
-  // A length of pipe: one wave runs right, one left. Strong compression waves
-  // travel faster than weak ones, so they steepen on the way (the rasp).
+  // Waves under way through a pipe, each piece with the time it will arrive.
+  // Strong compression travels faster than weak one, so the waves steepen on
+  // the way (the rasp). What catches up with the piece before it takes it
+  // along: a shock, which is where very strong waves lose their power.
+  class Way {
+    constructor(size) {
+      this.t = new Float64Array(size);
+      this.p = new Float64Array(size);
+      this.mask = size - 1;
+      this.a = 0; // the piece that arrived last ...
+      this.b = 1; // ... and the end of the row
+      this.t[0] = -1;
+    }
+
+    send(at, p) {
+      const { t, mask } = this;
+      let b = this.b;
+      while (b - this.a > 1 && t[(b - 1) & mask] >= at) {
+        b--;
+        at = 0.5 * (at + t[b & mask]);
+      }
+      t[b & mask] = at;
+      this.p[b & mask] = p;
+      this.b = b + 1;
+    }
+
+    read(now) {
+      const { t, p, mask } = this;
+      let a = this.a;
+      while (a + 1 < this.b && t[(a + 1) & mask] <= now) a++;
+      this.a = a;
+      const i = a & mask;
+      if (a + 1 >= this.b) return p[i];
+      const j = (a + 1) & mask;
+      const f = (now - t[i]) / (t[j] - t[i]);
+      return p[i] + (p[j] - p[i]) * (f > 1 ? 1 : f > 0 ? f : 0);
+    }
+  }
+
+  // A length of pipe: one wave runs right, one left.
   class Pipe {
-    constructor(fs, length, area, gain, cutoff, max) {
+    constructor(fs, length, area, gain, cutoff, press) {
       this.fs = fs;
       this.length = length;
       this.area = area;
       this.gain = gain;
       this.cutoff = cutoff;
-      const size = 1 << Math.ceil(Math.log2((length / 300) * fs * 1.6 + 8));
-      this.r = new Float64Array(size);
-      this.l = new Float64Array(size);
-      this.mask = size - 1;
+      const size = 1 << Math.ceil(Math.log2((length / 300) * fs * 2 + 16));
+      this.r = new Way(size);
+      this.l = new Way(size);
       this.w = 0;
       this.fr = 0;
       this.fl = 0;
-      this.qr = 0; // how much faster the last sample travelled
-      this.ql = 0;
-      this.max = max || 0.3;
+      this.steep = 0.87 / (press || PA);
       this.gas(300);
     }
 
@@ -101,35 +141,23 @@ export function makeEngineDSP(k = {}) {
       this.k = 1 - Math.exp((-2 * Math.PI * this.cutoff) / this.fs);
     }
 
-    read(b, d) {
-      const t = this.w - d;
-      const i = Math.floor(t);
-      const f = t - i;
-      return b[i & this.mask] * (1 - f) + b[(i + 1) & this.mask] * f;
-    }
-
     // waves that arrive at the right and at the left end
     pull() {
-      const { max, d, k } = this;
-      let q = this.qr;
-      q = q > max ? max : q < -max ? -max : q;
-      let p = this.read(this.r, Math.max(1, d * (1 - q)));
-      this.qr = (0.87 / PA) * p;
-      this.fr += k * (p - this.fr);
-      q = this.ql;
-      q = q > max ? max : q < -max ? -max : q;
-      p = this.read(this.l, Math.max(1, d * (1 - q)));
-      this.ql = (0.87 / PA) * p;
-      this.fl += k * (p - this.fl);
+      const { k, w } = this;
+      this.fr += k * (this.r.read(w) - this.fr);
+      this.fl += k * (this.l.read(w) - this.fl);
       this.atR = this.fr * this.gain;
       this.atL = this.fl * this.gain;
     }
 
     // waves sent in at the left and at the right end
     push(fromL, fromR) {
-      this.w = (this.w + 1) & 0x3fffffff;
-      this.r[this.w & this.mask] = fromL;
-      this.l[this.w & this.mask] = fromR;
+      const { d, steep } = this;
+      const w = ++this.w;
+      let q = steep * fromL;
+      this.r.send(w + Math.max(1, d * (1 - (q > 0.3 ? 0.3 : q < -0.3 ? -0.3 : q))), fromL);
+      q = steep * fromR;
+      this.l.send(w + Math.max(1, d * (1 - (q > 0.3 ? 0.3 : q < -0.3 ? -0.3 : q))), fromR);
     }
   }
 
@@ -168,7 +196,7 @@ export function makeEngineDSP(k = {}) {
       this.h = 1 / fs;
       this.seed = seed || 20190636;
       // what the rider and the engine management ask for
-      this.p = { rpm: 0, throttle: 0, spark: 0, fuel: 1, open: 0, starter: 0, speed: 0, quiet: 0 };
+      this.p = { rpm: 0, throttle: 0, spark: 0, fuel: 1, open: 0, starter: 0, speed: 0, quiet: 0, motor: 0.5, sway: 1 };
       this.chain = 0;
       this.speed = 0;
       this.rpm = 0;
@@ -198,6 +226,10 @@ export function makeEngineDSP(k = {}) {
       this.boxPrev = 0;
       // castings and moving parts
       this.modes = [[640, 9, 1.0], [1180, 12, 0.9], [1930, 14, 0.8], [2850, 16, 0.9], [4150, 18, 0.75], [5900, 18, 0.5], [7800, 16, 0.3]].map(([f, q, g]) => new Mode(fs, f * RING, q, g));
+      this.fed = 1;
+      this.sparked = false;
+      this.tug = 0;
+      this.sway = 0;
       this.tick = 0;
       this.mesh = 0;
       this.meshWob = 0;
@@ -205,6 +237,7 @@ export function makeEngineDSP(k = {}) {
       this.motor = 0;
       this.pPrev = 0;
       this.spool = 0; // the turbo, 0..1
+      this.past = 0; // the gas behind the turbine
       this.sigh = 0; // the air it is left with when the throttle shuts
       this.sing = 0;
       this.buzz = 0;
@@ -226,8 +259,8 @@ export function makeEngineDSP(k = {}) {
       this.fit();
     }
 
-    pipe(l, d, g, f) {
-      return new Pipe(this.fs, l, (Math.PI * d * d) / 4, g, f);
+    pipe(l, d, g, f, press) {
+      return new Pipe(this.fs, l, (Math.PI * d * d) / 4, g, f, press);
     }
 
     // The exhaust that is asked for: four headers, two pairs, box under the
@@ -239,9 +272,9 @@ export function makeEngineDSP(k = {}) {
       this.fitted = n;
       const s = PIPES[n & 3];
       this.x = this.systems[n] ??= (() => {
-        const head = s.head.map((l) => this.pipe(l, s.headD, 0.97, 9000));
-        const pair = s.pair.map((l) => this.pipe(l, s.pairD, 0.97, 9000));
-        const box = this.pipe(...s.box);
+        const head = s.head.map((l) => this.pipe(l, s.headD, 0.97, 9000, PRESS));
+        const pair = s.pair.map((l) => this.pipe(l, s.pairD, 0.97, 9000, PRESS));
+        const box = this.pipe(...s.box, PRESS);
         const link = this.pipe(...s.link);
         // the insert that quietens an open silencer: a narrow way out
         const body = (n > 3 ? s.body.map(([l, d, g, f], i, { length }) => (i === length - 1 ? [l, d * 0.8, g * 0.86, f * 0.72] : [l, d, g, f])) : s.body).map((q) => this.pipe(...q));
@@ -305,6 +338,8 @@ export function makeEngineDSP(k = {}) {
       const kt = 1 - Math.exp(-h / 0.012);
       const cutEnd = 1 - Math.exp((-2 * Math.PI * 2600) / fs);
       const cutIn = 1 - Math.exp((-2 * Math.PI * 1500) / fs);
+      const tugs = 1 - Math.exp((-2 * Math.PI * 9) / fs);
+      const smear = 1 - Math.exp((-2 * Math.PI * SMEAR) / fs);
       const hornSum = MANY / horn[0].z;
       const kBox = (h * RHO0 * C0 * C0) / 0.0078;
       const twoPi = 2 * Math.PI;
@@ -332,8 +367,12 @@ export function makeEngineDSP(k = {}) {
         const rpm = this.rpm;
         // each compression holds the crank back; much on the starter, a little at idle
         const ripple = p.starter > 0 ? 0.3 : Math.min(0.12, 3e4 / (rpm * rpm + 1));
-        const wdeg = rpm * 6 * h * (1 + ripple * Math.sin(2 * RAD * cyl[0].deg)); // degrees per sample
         const white = this.rnd();
+        // No engine turns as evenly as a clock: tyre, chain and road tug at it,
+        // and no two bursts push alike. A few thousandths, a few times a second.
+        this.tug += tugs * (white - this.tug);
+        this.sway += tugs * (this.tug - this.sway);
+        const wdeg = rpm * 6 * h * (1 + ripple * Math.sin(2 * RAD * cyl[0].deg) + p.sway * this.sway * (this.speed > 1 ? 0.4 - 0.15 * this.thr : 0.14)); // degrees per sample
         this.n1 += 0.35 * (white - this.n1);
         this.n2 += 0.08 * (white - this.n2);
         this.n3 += 0.0015 * (white - this.n3);
@@ -348,16 +387,21 @@ export function makeEngineDSP(k = {}) {
         if (BOOST > 1) {
           const goal = Math.min(1, rpm / 9500) * (0.25 + 0.75 * thr);
           this.spool += (goal - this.spool) * h * (goal > this.spool ? 9 : 2.2);
-          PI += PA * (BOOST - 1) * this.spool * thr;
+          PI += PA * (BOOST * (RICH && rpm > RICH ? RICH / rpm : 1) - 1) * this.spool * thr;
           this.sigh = thr < 0.12 ? this.sigh * (1 - 5 * h) : Math.min(1, this.sigh + h * 6 * this.spool);
         }
+
+        // dogs of the gearbox letting go and catching
+        const sparked = p.spark > 0.5;
+        const clack = sparked !== this.sparked && this.speed > 3 ? CLACK * (sparked ? 1 : 0.6) : 0;
+        this.sparked = sparked;
 
         for (const q of all) q.pull();
         for (const q of horn) q.pull();
         this.duct.pull();
 
         let knock = 0;
-        let strike = 0;
+        let strike = clack;
         let boxIn = 0;
         for (let c = 0; c < MANY; c++) {
           const y = cyl[c];
@@ -425,7 +469,7 @@ export function makeEngineDSP(k = {}) {
             U = orifice(k, D, q.z + zc);
             const choke = k * Math.sqrt(0.46 * P);
             if (U > choke) U = choke;
-            else if (U < 0) U = Math.max(U, -k * Math.sqrt(0.46 * PA));
+            else if (U < 0) U = Math.max(U * BACKWARD, -k * Math.sqrt(0.46 * PA));
             const dm = U * q.rho * h;
             if (U > 0) {
               P -= (GAMMA * P * dm) / y.m;
@@ -499,11 +543,23 @@ export function makeEngineDSP(k = {}) {
         a.push(a.send, pj - a.atR);
         b.push(b.send, pj - b.atR);
         const boxL = pj - box.atL + burst;
-        pj = (2 * (box.atR / box.z + link.atL / link.z)) / (1 / box.z + 1 / link.z);
-        box.push(boxL, pj - box.atR + burst);
+        let send;
+        if (TURBINE) {
+          // the blades of a turbine let through what the pressure in front of
+          // them presses through, and turn the rest of a pulse back
+          const s = 2 * (box.atR - link.atL);
+          const z = box.z + link.z;
+          const u = (Math.sqrt(z * z + 4 * TURBINE * Math.abs(s)) - z) / (2 * TURBINE) * (s < 0 ? -1 : 1);
+          this.past += smear * (u - this.past); // its scroll and blades smooth what passes
+          box.push(boxL, box.atR - box.z * u + burst);
+          send = link.atL + link.z * this.past * (1 + 0.1 * hiss);
+        } else {
+          pj = (2 * (box.atR / box.z + link.atL / link.z)) / (1 / box.z + 1 / link.z);
+          box.push(boxL, pj - box.atR + burst);
+          send = (pj - link.atL) * this.flap;
+        }
         // through the silencer, piece by piece, and out
         let last = link;
-        let send = (pj - link.atL) * this.flap;
         for (const q of body) {
           pj = (2 * (last.atR / last.z + q.atL / q.z)) / (1 / last.z + 1 / q.z);
           last.push(send, pj - last.atR);
@@ -514,7 +570,10 @@ export function makeEngineDSP(k = {}) {
         const v = end.u / last.area; // speed of the jet
         let ex = end.out * fs + v * Math.abs(v) * hiss * jet;
         // sound pressure one metre away, Pa
-        ex *= (HUSH * RHO0) / (4 * Math.PI);
+        // (without fuel the pipes would still ring too loudly at some revs: held
+        // down so that an engine that is dragged along is quieter than one that pulls)
+        this.fed += kt * ((p.fuel > 0.5 ? 1 : 0.62) - this.fed);
+        ex *= (this.fed * RHO0) / (4 * Math.PI);
 
         // ---- intake network
         const duct = this.duct;
@@ -547,18 +606,21 @@ export function makeEngineDSP(k = {}) {
           mech += Math.min(1, this.speed / 45) * 0.05 * (Math.sin(twoPi * this.chain) * (0.35 + thr) + 1.6 * hiss) * wob;
         }
         if (WHISTLE) {
-          // the turbo sings higher the faster it turns, and sighs when the throttle shuts
-          this.sing += (1500 + 7300 * this.spool) * h * (1 + 0.04 * this.n3);
+          // the turbo's shaft, up to 125,000 a minute: its own note, and the saw
+          // of its blade tips once they run faster than sound. It sighs when the throttle shuts.
+          this.sing += (180 + 1900 * this.spool) * h * (1 + 0.03 * this.n3);
           this.sing -= Math.floor(this.sing);
           const s = this.spool * this.spool;
-          mech += WHISTLE * (0.03 * s * Math.sin(twoPi * this.sing) + hiss * (0.16 * s + (thr < 0.12 ? 0.9 * this.sigh : 0)));
+          const w = twoPi * this.sing;
+          const saw = s * s;
+          mech += WHISTLE * (s * Math.sin(w) + saw * (0.45 * Math.sin(2 * w + 1) + 0.5 * Math.sin(3 * w + 2) + 0.3 * Math.sin(4 * w)) + hiss * (3 * s + (thr < 0.12 ? 22 * this.sigh : 0)));
         }
         if (HUM && this.speed > 0.5) {
           // the electric motor on the crankshaft, driving or charging
-          this.buzz += ((rpm / 60) * 17 * h);
+          this.buzz += ((rpm / 60) * 16 * h); // it turns four times as fast, with four pairs of poles
           this.buzz -= Math.floor(this.buzz);
           const w = twoPi * this.buzz;
-          mech += HUM * (0.3 + 0.7 * Math.abs(2 * thr - 1)) * (Math.sin(w) + 0.5 * Math.sin(2 * w + 0.6) + 0.3 * Math.sin(3 * w)) * wob;
+          mech += HUM * p.motor * (Math.sin(w) + 0.5 * Math.sin(2 * w + 0.6) + 0.3 * Math.sin(3 * w)) * wob;
         }
         if (p.starter > 0) {
           // starter motor: gears singing, slowed by each compression
@@ -571,15 +633,16 @@ export function makeEngineDSP(k = {}) {
         this.wet *= 1 - h * 1.4;
         if (this.wet > 1) this.wet = 1;
 
-        // the ear (and a camera's microphone) evens out loud and quiet:
-        // 40 dB between idle and full throttle become about 16
+        // The ear (and a camera's microphone) evens out loud and quiet: 40 dB
+        // between idle and full throttle become about 18. It takes its time
+        // about it: when the throttle shuts, the sound really falls away.
         const sum = ex + into + mech;
         this.power += sum * sum;
         if ((this.count & 63) === 0) {
           const db = 10 * Math.log10(this.power / 64 + 1e-7);
           this.power = 0;
-          this.level += (db > this.level ? 0.045 : 0.0065) * (db - this.level);
-          this.want = 0.42 * 10 ** ((-0.6 * this.level) / 20);
+          this.level += (db > this.level ? 0.045 : 0.0012) * (db - this.level);
+          this.want = EAR * 10 ** ((-0.55 * this.level) / 20);
         }
         this.gain += 0.004 * (this.want - this.gain);
         const gain = this.gain;

@@ -109,6 +109,17 @@ export function carLimit(sim, side) {
   return min(1 / 9.6, max(1, lat) / (v * v));
 }
 
+// what the electric motor gives (or takes from the wheels, < 0) at such a charge
+function wattsOf(sim, charge) {
+  const { v } = sim;
+  if (sim.thr > 0.6 && sim.brk < 0.02) return motorAt(v) * clamp((sim.thr - 0.6) / 0.35, 0, 1) * clamp(charge / 0.06, 0, 1) * clamp(charge * 3 + (74 - v) / 30, 0.12, 1) * clamp((v - 6) / 10, 0.25, 1); // the last of it is kept for the way out of corners
+  if (sim.brk > 0.02) return -MOTOR * min(1, sim.brk * 2);
+  return sim.thr < 0.25 && v > 18 ? -170e3 * (1 - sim.thr * 4) : 0;
+}
+
+// how hard it works, 0..1, for the ear; a car in a film does not know its battery
+export const hums = (sim) => (sim.car && !sim.neutral && !sim.fall && sim.v > 3 ? min(1, abs(wattsOf(sim, sim.limits.charge ?? 0.6)) / MOTOR) : 0);
+
 // flaps, battery and electric motor; gives the motor's push, m/s2 (< 0: it
 // charges the battery)
 export function electrics(sim, dt, u) {
@@ -117,10 +128,7 @@ export function electrics(sim, dt, u) {
   const open = v > 45 && sim.thr > 0.85 && sim.brk < 0.02 && abs(v * v * sim.kappa) < 11 && !sim.off && !sim.fall;
   L.flat = clamp(L.flat + (open ? 1 / 0.4 : -1 / 0.25) * dt, 0, 1);
   if (sim.neutral || sim.fall || v < 3) return 0;
-  let watts = 0;
-  if (sim.thr > 0.6 && sim.brk < 0.02) watts = motorAt(v) * clamp((sim.thr - 0.6) / 0.35, 0, 1) * clamp(L.charge / 0.06, 0, 1) * clamp(L.charge * 3 + (74 - v) / 30, 0.12, 1) * clamp((v - 6) / 10, 0.25, 1); // the last of it is kept for the way out of corners
-  else if (sim.brk > 0.02) watts = -MOTOR * min(1, sim.brk * 2);
-  else if (sim.thr < 0.25 && v > 18) watts = -170e3 * (1 - sim.thr * 4);
+  let watts = wattsOf(sim, L.charge);
   if (watts < 0 && L.charge >= 1) watts = 0;
   L.charge = clamp(L.charge - (watts * dt * (watts > 0 ? 1.04 : 0.93)) / HALF_BATTERY, 0, 1);
   // under braking it is part of what the brakes do, not on top of it

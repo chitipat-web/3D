@@ -11,6 +11,7 @@ const clamp = (v, a, b) => min(b, max(a, v));
 
 const REVS = [[1700, 0.07], [5200, 1], [8300, 1], [13000, 1]]; // rpm, throttle; the last three with the ZX-6R's limit
 const LOUD = 0.55; // against the engine you sit on, at the same distance
+const ROUND = 2.6;
 const VOICES = 3; // the nearest ones are heard
 const HEARD = 160; // m
 
@@ -21,13 +22,14 @@ export function loop(fs, rpm, throttle, bike = BIKES.zx6r) {
   const n = round((turns * 120 * fs) / rpm);
   const real = (turns * 120 * fs) / n;
   const engine = new (makeEngineDSP(bike.sound))(fs);
-  engine.set({ rpm: real, throttle, spark: 1, fuel: 1, starter: 0, speed: 0, open: 0 });
+  engine.set({ rpm: real, throttle, spark: 1, fuel: 1, starter: 0, speed: 0, open: 0, sway: 0 });
   const warm = round(0.28 * fs);
   const fade = round(0.07 * fs);
   const all = [0, 1, 2].map(() => new Float32Array(warm + n + fade));
   engine.process(all, all[0].length);
   const out = new Float32Array(n);
-  const at = (i) => 0.85 * all[0][i] + 0.4 * all[1][i] + 0.5 * all[2][i]; // mostly the silencer
+  // mostly the silencer; the car's sharp bangs are rounded off, as they are for one's own engine
+  const at = (i) => ROUND * Math.tanh((0.85 * all[0][i] + 0.4 * all[1][i] + 0.5 * all[2][i]) / ROUND);
   for (let i = 0; i < n; i++) {
     const k = min(1, i / fade);
     out[i] = at(warm + i) * k + (k < 1 ? at(warm + n + i) * (1 - k) : 0);

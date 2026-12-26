@@ -43,7 +43,7 @@ const PAGES = [
     id: 'sound', name: 'เสียง', lines: [
       { key: 'volume', name: 'เสียงทั้งหมด', slide: true },
       { key: 'engine', name: 'เครื่องยนต์และท่อ', slide: true },
-      { key: 'wind', name: 'ลมและยาง', slide: true },
+      { key: 'wind', name: 'ลม ยาง และรอบสนาม', slide: true },
       { key: 'others', name: 'รถคันอื่น', slide: true },
     ],
   },
