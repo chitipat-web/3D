@@ -51,6 +51,7 @@ export class Online {
     this.at = { course: ride.track.course.id, real: ride.sim.real }; // what the board shows
     this.pick = { course: ride.track.course.id, real: ride.sim.real, laps: 2, bots: 0, level: 'own' }; // for a new room
     this.duel = { ...this.pick, bots: 5 }; // against computer riders
+    this.main = { ...this.at }; // the title screen, as it was seen last
     try {
       const o = JSON.parse(saved(ALONE) || '{}');
       if (LAPS.includes(o.laps)) this.duel.laps = o.laps;
@@ -154,7 +155,12 @@ export class Online {
 
   show(tab = this.tab) {
     if (!Online.on) tab = 'solo';
-    if (tab === 'solo' && this.tab !== 'solo' && !this.last) Object.assign(this.duel, { course: this.ride.track.course.id, real: this.ride.sim.real });
+    // what was chosen on the title screen since the last time holds here as well
+    const now = { course: this.ride.track.course.id, real: this.ride.sim.real };
+    if (tab === 'solo') {
+      for (const k of ['course', 'real']) if (now[k] !== this.main[k]) this.duel[k] = now[k];
+      this.main = now;
+    }
     this.tab = tab;
     $('#net-solo').hidden = tab !== 'solo';
     if (tab === 'solo') this.#lineup();

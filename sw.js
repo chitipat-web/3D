@@ -95,7 +95,7 @@ const FILES = {
  "src/net-move.js": "11121cd2979fbaf91a7c",
  "src/net.js": "900f657949e57b979556",
  "src/nooks.js": "2c838a45e864fbea1e82",
- "src/online.js": "1645a2881c1aefa9da5f",
+ "src/online.js": "4040653b2eaf61d5924a",
  "src/panel.js": "f303d5934df0024f3032",
  "src/picture.js": "463493c6cbddde70c6f8",
  "src/points.js": "c7340fa52fbc9d53b2a9",

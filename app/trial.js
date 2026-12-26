@@ -102,11 +102,13 @@ if (part === 'far') {
       $('#menu-net').click();
       $('#net-tab-solo').click();
       await w(300);
+      for (let i = 0; i < 3 && window.__viewer.online.duel.course !== course; i++) $('#solo-course').click(); // a race has a choice of its own
       $('#solo-go').click();
     } else $('#ride-start').click();
     if (!(await until(course, () => ride.active, 120000))) break;
     console.log('     made ready in ' + ((performance.now() - t) / 1000).toFixed(1) + ' s, ' + V.far.pipes.size + ' ways to draw');
     if (race) await until('the lights', () => ride.race.t > 0, 60000);
+    ok(ride.track.course.id === course, 'on ' + course);
     if (race) ride.coast();
     else $('#ride-auto').click();
     await w(6000);
