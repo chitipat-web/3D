@@ -255,7 +255,7 @@ final class FarPlayer implements SurfaceHolder.Callback, Choreographer.FrameCall
             }
         });
         try {
-            if (there) ready.await(120, TimeUnit.SECONDS); // the first time all shaders are made meanwhile
+            if (there) ready.await(300, TimeUnit.SECONDS); // the first time all shaders are made meanwhile
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
