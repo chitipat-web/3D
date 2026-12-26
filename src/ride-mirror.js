@@ -6,6 +6,7 @@
 // out: that comes from the light all round, where nothing else is in the way.
 import * as THREE from 'three';
 import { air } from './ride-air.js';
+import { mixedUp } from './ride-lean.js';
 
 // lies on the ground, is too thin to matter, or (the country) would come up
 // before the road where that dips; or is so small that nobody could tell it there
@@ -95,7 +96,9 @@ export class Mirror {
     renderer.setClearAlpha(0);
     renderer.setRenderTarget(this.target);
     renderer.clear();
+    mixedUp(true);
     renderer.render(scene, eye);
+    mixedUp(false);
     renderer.setRenderTarget(was.target);
     renderer.setClearAlpha(was.alpha);
     scene.background = was.bg;

@@ -31,8 +31,7 @@ uniform float crisp;
 uniform float shine;
 uniform bool same;
 varying vec2 vUv;
-ivec2 at0, end;
-vec3 at( int x, int y ) { return texelFetch( map, clamp( at0 + ivec2( x, y ), ivec2( 0 ), end ), 0 ).rgb; }
+vec3 at( int x, int y ) { return texelFetch( map, ivec2( x, y ), 0 ).rgb; }
 float grey( vec3 c ) { return c.g + 0.5 * ( c.r + c.b ); }
 // which way an edge runs at one of the four middle pixels, and how plain it is
 void look( inout vec3 edge, float w, float up, float le, float mid, float ri, float lo ) {
@@ -41,56 +40,66 @@ void look( inout vec3 edge, float w, float up, float le, float mid, float ri, fl
   vec2 l = min( abs( d ) / most, 1.0 );
   edge += vec3( d, dot( l, l ) ) * w;
 }
-void take( inout vec4 sum, vec2 off, vec2 way, vec2 len, float lob, vec3 c ) {
-  vec2 v = vec2( dot( off, way ), dot( off, vec2( -way.y, way.x ) ) ) * len;
-  float d = min( dot( v, v ), 1.0 / lob );
+// far: the square of how far it is, along the edge and across it
+void take( inout vec4 sum, float far, float lob, float most, vec3 c ) {
+  float d = min( far, most );
   float b = 0.4 * d - 1.0, a = lob * d - 1.0;
-  sum += vec4( c, 1.0 ) * ( 1.5625 * b * b - 0.5625 ) * a * a;
+  sum += vec4( c, 1.0 ) * ( ( 1.5625 * b * b - 0.5625 ) * a * a );
 }
 void main() {
-  end = ivec2( last / px );
+  ivec2 end = ivec2( last / px );
   vec2 pos = vUv * part / px - 0.5;
   vec3 col, low, high, near;
   if ( same ) {
-    at0 = ivec2( pos + 0.5 );
-    col = at( 0, 0 );
-    vec3 n = at( 0, 1 ), s = at( 0, -1 ), w = at( -1, 0 ), o = at( 1, 0 );
+    ivec2 at0 = ivec2( pos + 0.5 ), m = max( at0 - 1, 0 ), q = min( at0 + 1, end );
+    col = at( at0.x, at0.y );
+    vec3 n = at( at0.x, q.y ), s = at( at0.x, m.y ), w = at( m.x, at0.y ), o = at( q.x, at0.y );
     low = min( col, min( min( n, s ), min( w, o ) ) );
     high = max( col, max( max( n, s ), max( w, o ) ) );
     near = n + s + w + o;
   } else {
     vec2 f0 = floor( pos );
     vec2 p = pos - f0;
-    at0 = ivec2( f0 );
-    vec3 b = at( 0, -1 ), c = at( 1, -1 ), e = at( -1, 0 ), f = at( 0, 0 ), g = at( 1, 0 ), h = at( 2, 0 );
-    vec3 i = at( -1, 1 ), j = at( 0, 1 ), k = at( 1, 1 ), l = at( 2, 1 ), n = at( 0, 2 ), m = at( 1, 2 );
-    float F = grey( f ), G = grey( g ), J = grey( j ), K = grey( k );
-    vec3 edge = vec3( 0.0 );
-    look( edge, ( 1.0 - p.x ) * ( 1.0 - p.y ), grey( b ), grey( e ), F, G, J );
-    look( edge, p.x * ( 1.0 - p.y ), grey( c ), F, G, grey( h ), K );
-    look( edge, ( 1.0 - p.x ) * p.y, F, grey( i ), J, K, grey( n ) );
-    look( edge, p.x * p.y, G, J, K, grey( l ), grey( m ) );
-    float d2 = dot( edge.xy, edge.xy );
-    vec2 way = d2 < 3e-5 ? vec2( 1.0, 0.0 ) : edge.xy / sqrt( d2 );
-    float plain = 0.25 * edge.z * edge.z;
-    vec2 len = vec2( 1.0 + ( 1.0 / max( abs( way.x ), abs( way.y ) ) - 1.0 ) * plain, 1.0 - 0.5 * plain );
-    float lob = 0.5 - 0.29 * plain;
-    vec4 sum = vec4( 0.0 );
-    take( sum, vec2( 0.0, -1.0 ) - p, way, len, lob, b );
-    take( sum, vec2( 1.0, -1.0 ) - p, way, len, lob, c );
-    take( sum, vec2( -1.0, 0.0 ) - p, way, len, lob, e );
-    take( sum, -p, way, len, lob, f );
-    take( sum, vec2( 1.0, 0.0 ) - p, way, len, lob, g );
-    take( sum, vec2( 2.0, 0.0 ) - p, way, len, lob, h );
-    take( sum, vec2( -1.0, 1.0 ) - p, way, len, lob, i );
-    take( sum, vec2( 0.0, 1.0 ) - p, way, len, lob, j );
-    take( sum, vec2( 1.0, 1.0 ) - p, way, len, lob, k );
-    take( sum, vec2( 2.0, 1.0 ) - p, way, len, lob, l );
-    take( sum, vec2( 0.0, 2.0 ) - p, way, len, lob, n );
-    take( sum, vec2( 1.0, 2.0 ) - p, way, len, lob, m );
+    ivec2 at0 = ivec2( f0 );
+    ivec4 x = clamp( at0.x + ivec4( -1, 0, 1, 2 ), 0, end.x ), y = clamp( at0.y + ivec4( -1, 0, 1, 2 ), 0, end.y );
+    vec3 b = at( x.y, y.x ), c = at( x.z, y.x ), e = at( x.x, y.y ), f = at( x.y, y.y ), g = at( x.z, y.y ), h = at( x.w, y.y );
+    vec3 i = at( x.x, y.z ), j = at( x.y, y.z ), k = at( x.z, y.z ), l = at( x.w, y.z ), n = at( x.y, y.w ), m = at( x.z, y.w );
     low = min( min( f, g ), min( j, k ) );
     high = max( max( f, g ), max( j, k ) );
-    col = clamp( sum.rgb / sum.a, low, high );
+    vec3 wide = high - low;
+    if ( max( wide.r, max( wide.g, wide.b ) ) < 0.006 ) col = mix( mix( f, g, p.x ), mix( j, k, p.x ), p.y ); // nothing to be seen there: one step of the screen's 255
+    else {
+      float F = grey( f ), G = grey( g ), J = grey( j ), K = grey( k );
+      vec3 edge = vec3( 0.0 );
+      look( edge, ( 1.0 - p.x ) * ( 1.0 - p.y ), grey( b ), grey( e ), F, G, J );
+      look( edge, p.x * ( 1.0 - p.y ), grey( c ), F, G, grey( h ), K );
+      look( edge, ( 1.0 - p.x ) * p.y, F, grey( i ), J, K, grey( n ) );
+      look( edge, p.x * p.y, G, J, K, grey( l ), grey( m ) );
+      float d2 = dot( edge.xy, edge.xy );
+      vec2 way = d2 < 3e-5 ? vec2( 1.0, 0.0 ) : edge.xy / sqrt( d2 );
+      float plain = 0.25 * edge.z * edge.z;
+      vec2 len = vec2( 1.0 + ( 1.0 / max( abs( way.x ), abs( way.y ) ) - 1.0 ) * plain, 1.0 - 0.5 * plain );
+      float lob = 0.5 - 0.29 * plain, most = 1.0 / lob;
+      // ( dot( off, way ) * len.x )^2 + ( dot( off, across ) * len.y )^2 for all of them
+      vec2 s = way * way, t = len * len;
+      vec4 X = vec4( -1.0, 0.0, 1.0, 2.0 ) - p.x, Y = vec4( -1.0, 0.0, 1.0, 2.0 ) - p.y;
+      vec4 XX = X * X * ( s.x * t.x + s.y * t.y ), YY = Y * Y * ( s.y * t.x + s.x * t.y );
+      Y *= 2.0 * way.x * way.y * ( t.x - t.y );
+      vec4 sum = vec4( 0.0 );
+      take( sum, XX.y + YY.x + X.y * Y.x, lob, most, b );
+      take( sum, XX.z + YY.x + X.z * Y.x, lob, most, c );
+      take( sum, XX.x + YY.y + X.x * Y.y, lob, most, e );
+      take( sum, XX.y + YY.y + X.y * Y.y, lob, most, f );
+      take( sum, XX.z + YY.y + X.z * Y.y, lob, most, g );
+      take( sum, XX.w + YY.y + X.w * Y.y, lob, most, h );
+      take( sum, XX.x + YY.z + X.x * Y.z, lob, most, i );
+      take( sum, XX.y + YY.z + X.y * Y.z, lob, most, j );
+      take( sum, XX.z + YY.z + X.z * Y.z, lob, most, k );
+      take( sum, XX.w + YY.z + X.w * Y.z, lob, most, l );
+      take( sum, XX.y + YY.w + X.y * Y.w, lob, most, n );
+      take( sum, XX.z + YY.w + X.z * Y.w, lob, most, m );
+      col = clamp( sum.rgb / sum.a, low, high );
+    }
     near = mix( b, n, p.y ) + mix( c, m, p.y ) + mix( e, h, p.x ) + mix( i, l, p.x );
   }
   // less where it is close to black or white already, so that nothing rings

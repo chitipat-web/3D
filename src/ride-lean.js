@@ -84,16 +84,23 @@ export function inParts(o, parts) {
   o.onAfterRender = () => { due = null; };
 }
 
-// ---- what is solid in the order of the shaders, not of the materials
+// ---- what is solid in the order of the shaders, not of the materials, and what is
+// cut out (leaves, grass, people) after all the rest: a phone's graphics card finds
+// out first what hides what and works on nothing else, but only as long as every
+// triangle covers all that it says. The picture is the same in any order; only what
+// water mirrors is not, since leaves leave alone how much sky there is: the old one there.
 export function rank(renderer, meshes) {
   for (const o of meshes) for (const m of [o.material ?? []].flat()) m.rank = renderer.properties.get(m).currentProgram?.id ?? 0;
 }
-export const byShader = (a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || (a.material.rank ?? 0) - (b.material.rank ?? 0) || a.material.id - b.material.id || a.z - b.z || a.id - b.id;
+let mixed = false;
+export const mixedUp = (on) => { mixed = on; };
+const cut = ({ material: m }) => (!mixed && (m.alphaToCoverage || m.alphaTest > 0) ? 1 : 0);
+export const byShader = (a, b) => a.groupOrder - b.groupOrder || cut(a) - cut(b) || a.renderOrder - b.renderOrder || (a.material.rank ?? 0) - (b.material.rank ?? 0) || a.material.id - b.material.id || a.z - b.z || a.id - b.id;
 
 // ---- three.js says again for every material what nearly all of them share: where
 // the sun's shadow is, and which pictures the sky and the air are. Those get
 // places of their own, and what has not changed since is not said again.
-const PLACES = { envMap: 15, directionalShadowMap: 14, airMap: 13, airLow: 12, airSeen: 11 };
+const PLACES = { envMap: 15, directionalShadowMap: 14, airMap: 13, airLow: 12, airSeen: 11, airRound: 10 };
 const PICTURES = new Set([0x8b5e, 0x8b60, 0x8b5f, 0x8b62, 0x8dc1, 0x8dc4, 0x8dca, 0x8dd2, 0x8dcf]); // kinds of samplers
 const EMPTY = new THREE.Texture();
 function sparing({ seq }) {

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { unpack } from './ride-baked.js';
 import { SMEAR } from './ride-air.js';
-import { edit } from './ride-mesh.js';
+import { edit, uneven } from './ride-mesh.js';
 import { sent } from './scrap.js';
 
 const FROM = {
@@ -144,7 +144,7 @@ export const covered = (m, name, { lean = 1, patch = 0.7, blur = 0, metres = sca
 // at a much larger size what years have done to it. worn: where the paint has
 // come off, down to this colour.
 // road: it is the road itself, 12 m from edge to edge of its picture.
-export const grained = (m, name, { lean = 1, tone = 1, old = 0.5, metres = scans[name].metres, worn = null, road = false } = {}) => edit(m, `grained ${name} ${lean} ${tone} ${old} ${metres} ${worn} ${road}`, (h) => {
+export const grained = (m, name, { lean = 1, tone = 1, old = 0.5, metres = scans[name].metres, worn = null, road = false } = {}) => edit(uneven(m), `grained ${name} ${lean} ${tone} ${old} ${metres} ${worn} ${road}`, (h) => {
   lay(h, name);
   h.fragmentShader = h.fragmentShader
     .replace('#include <common>', `#include <common>\nuniform sampler2D scan;\nvec4 scanned;${WET}${road ? SMEAR : ''}`)

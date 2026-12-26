@@ -20,9 +20,27 @@ export class RideRecord {
     this.list = [];
     this.falls = [];
     this.last = null;
+    this.passes = [null, null];
   }
 
-  // q: { fps, fast, share, work, own, busy, late, uneven, heat, why }; those after work only
+  // What the card did with its time, by its own clock, at 120 and otherwise. list: as
+  // passes() in FarPlayer.swift gives it; what(id): the kind of thing drawn into that number
+  clock(list, { fast, share }, what) {
+    if (!(list?.[0] > 0)) return;
+    const [n, all, idle] = list;
+    const p = (this.passes[+!fast] ??= { n: 0, share: 0, all: 0, idle: 0, of: {} });
+    p.n += n;
+    p.share += share * n;
+    p.all += all * n;
+    p.idle += idle * n;
+    for (let i = 3; i + 3 < list.length; i += 4) {
+      const q = (p.of[what(list[i])] ??= [0, 0]);
+      q[0] += list[i + 2];
+      q[1] += list[i + 3];
+    }
+  }
+
+  // q: { fps, fast, share, work, own, waited, busy, late, uneven, heat, why }; those after work only
   // where the app says so. heat: 0–3; why: 120 was given up
   add(q) {
     this.list.push(q);
@@ -41,8 +59,9 @@ export class RideRecord {
     const some = (k) => (of(k).length ? [mean(of(k)), high(of(k))] : null);
     return {
       by, where, size, seconds: list.length, quick: mean(list.map((q) => +q.fast)), fps: mean(of('fps')), least: Math.min(...of('fps')),
-      share: [Math.min(...of('share')), mean(of('share')), Math.max(...of('share'))], work: some('work'), own: some('own'), busy: some('busy'),
+      share: [Math.min(...of('share')), mean(of('share')), Math.max(...of('share'))], work: some('work'), own: some('own'), waited: some('waited'), busy: some('busy'),
       late: of('late').length ? mean(of('late')) : null, uneven: of('uneven').length ? mean(of('uneven')) : null, heat: of('heat').length ? Math.max(...of('heat')) : null,
+      passes: this.passes.map((p) => p && p.n > 4 && { share: p.share / p.n, all: p.all / p.n, idle: p.idle / p.n, of: Object.entries(p.of).map(([k, q]) => [k, ...q.map((v) => v / p.n)]).sort((a, b) => b[1] + b[2] - a[1] - a[2]) }),
       many: falls.length, falls: falls.slice(-MOST),
     };
   }
@@ -76,12 +95,14 @@ export function rideLines(r, card = 'การ์ดจอ') {
     [
       r.busy && `${card} ทำงาน ${percent(r.busy[0])} ของเวลา (ช่วงหนัก ${percent(r.busy[1])})`,
       `หน้าเกม ${ms(r.work)}`,
-      r.own && `แอป ${ms(r.own)}`,
+      r.own && `แอป ${ms(r.own)}${r.waited ? ` รอ ${r.waited[0].toFixed(1)}` : ''}`,
       r.late !== null && `ขาด ${r.late.toFixed(1)} ภาพ/วินาที`,
       r.uneven !== null && `ไม่ตรงจังหวะ ${r.uneven.toFixed(1)}`,
       r.heat !== null && `ความร้อน ${r.heat}/3`,
     ].filter(Boolean).join(' · '),
   ];
+  // corners + pixels
+  (r.passes ?? []).forEach((p, i) => p && lines.push(`${card} ใช้เวลาต่อภาพ ที่ ${i ? 60 : 120} คม ${percent(p.share)}: ${p.all.toFixed(1)} ms${p.idle > 0.05 ? ` (ว่าง ${p.idle.toFixed(1)})` : ''} = ${p.of.map(([k, a, b]) => `${k} ${a.toFixed(1)}+${b.toFixed(1)}`).join(' · ')}`));
   if (r.many) lines.push(`ลดงานลง ${r.many} ครั้ง: ${r.falls.map((f) => `${clock(f.t)} ${f.slow ? '120→60' : `${percent(f.from)}→${percent(f.to)}`} (${[f.busy !== undefined && f.busy !== null && `การ์ดจอ ${percent(f.busy)}`, `หน้าเกม ${f.work.toFixed(1)} ms`, f.late > 0 && `ขาด ${Math.round(f.late)}`, f.slow && f.why].filter(Boolean).join(', ')})`).join(' · ')}`);
   return lines;
 }

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { ROAD_HALF } from './ride-physics.js';
 import { mergeGeometries } from './geom.js';
 import { REACH, bedEnd, bedStart, country, noise2, opened, pitsOf, runs, shoreAt, shoulder, toShore } from './ride-ground.js';
-import { cut, glowing, layered, matte, mirrored, offset, ribbon, std, stony, upright } from './ride-mesh.js';
+import { cut, glowing, layered, matte, mirrored, offset, ribbon, sparse, std, stony, upright } from './ride-mesh.js';
 import { asphalt, grass, gravel, kerb, paintedStrip, reseed, rnd, rubber, smooth, span, tuft } from './ride-textures.js';
 import { buildTrackside } from './ride-trackside.js';
 import { createHills, grounded, standing } from './ride-air.js';
@@ -175,7 +175,7 @@ export function createWorld(track, { small = false, fine = !small, real = false,
   add(ribbon(track, (i) => {
     const a = load[track.at(i)];
     return [[-2, 0], [-1, 0.75], [0, 1], [1, 0.75], [2, 0]].map(([d, q], k) => [d, 0.001, k / 4, [0.05, 0.05, 0.055, q * Math.min(1, 0.25 + a)]]);
-  }, { line: true, tile: 23 }), soaked(offset(std({ map: rubber(), vertexColors: true, transparent: true, depthWrite: false, roughness: 0.7 }), -2, -6)), 'Rubber', { receive: true }).renderOrder = -2;
+  }, { line: true, tile: 23 }), sparse(soaked(offset(std({ map: rubber(), vertexColors: true, transparent: true, depthWrite: false, roughness: 0.7 }), -2, -6))), 'Rubber', { receive: true }).renderOrder = -2;
   // black marks where bikes brake and drive out
   const skid = [];
   const slow = runs(track, (i) => track.lineV[track.at(i + 6)] < track.lineV[i] - 0.4, 12);
@@ -285,7 +285,7 @@ export function createWorld(track, { small = false, fine = !small, real = false,
     const card = mergeGeometries([0, 1].map((a) => new THREE.PlaneGeometry(scanned ? 2 : 1.5, 1).translate(0, 0.48, 0).rotateY(a * 1.5)));
     // lit from above, whichever way the card faces
     for (let k = 0; k < card.attributes.normal.count; k++) card.attributes.normal.setXYZ(k, 0, 1, 0);
-    const blade = matte(through(upright(grounded(std({ map: scanned ? null : tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8));
+    const blade = sparse(matte(through(upright(grounded(std({ map: scanned ? null : tuft(), alphaTest: 0.35, side: THREE.DoubleSide, roughness: 1 }))), 0.8)));
     if (scanned) dressed(blade);
     // the pictures are all equally light: as light as the lawn, and a little of its green
     const lawn = scanned ? new THREE.Color(...meanOf('grass').toArray()) : null;

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { air } from './ride-air.js';
 import { unpack } from './ride-baked.js';
-import { edit, std } from './ride-mesh.js';
+import { edit, sparse, std } from './ride-mesh.js';
 import { sent } from './scrap.js';
 
 const sheet = { colour: { value: null }, lean: { value: null } };
@@ -68,7 +68,7 @@ export function people() {
     blendDstAlpha: THREE.OneFactor,
     side: THREE.DoubleSide,
   });
-  return edit(m, 'people', (h) => {
+  return edit(sparse(m), 'people', (h) => {
     h.uniforms.lean = sheet.lean;
     h.uniforms.airTime = air.airTime;
     h.vertexShader = h.vertexShader.replace('#include <common>', `#include <common>
@@ -88,8 +88,9 @@ export function people() {
       transformed += across * who.y * 0.018 * sin( airTime * ( 0.9 + who.z ) + who.z * 40.0 );`);
     h.fragmentShader = h.fragmentShader.replace('#include <common>', `#include <common>
       uniform sampler2D lean; varying vec3 vAcross, vFront; varying float vTurned;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      vec2 bent = texture2D( lean, vMapUv ).rg * 2.0 - 1.0;`)
       .replace('#include <normal_fragment_maps>', `
-      vec2 bent = texture2D( lean, vMapUv ).rg * 2.0 - 1.0;
       // seen from the front the sheet's east is on the left
       normal = normalize( ( viewMatrix * vec4( - vAcross * bent.x * vTurned + vec3( 0.0, bent.y, 0.0 ) + vFront * sqrt( max( 0.05, 1.0 - dot( bent, bent ) ) ), 0.0 ) ).xyz );`);
   });

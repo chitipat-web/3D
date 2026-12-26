@@ -890,6 +890,7 @@ export class Ride {
     const look = this.day;
     scene.fog = new THREE.FogExp2(look.haze, look.thin * 0.7); // for the few things without the sun in their haze
     scene.environment = this.envs[(this.real ? 'real' : 'drawn') + this.look];
+    air.airRound.value = scene.environment.userData.round;
     scene.environmentRotation.set(0, 0, 0);
     scene.environmentIntensity = look.env;
     lights.key.intensity = look.power;
