@@ -47,6 +47,26 @@ await page.evaluate(new Function('race', `const V = __viewer; V.renderer.setAnim
   if (V.kind === 'f1') for (const k of [['f1soft', 'f1low'], ['f1hard', 'f1high'], []]) { V.fitKit(k); ${draw} }
   V.explode(1); ${draw} V.explode(0);
   for (const b of document.querySelectorAll('[role=tab]')) { b.click(); V.renderFrame(); }`), race);
+// every paint, in the garage and on the circuit: some have shaders of their own
+if (!race) {
+  await page.evaluate(async ({ course, light }) => {
+    const V = __viewer;
+    const paints = [...document.querySelectorAll('[data-livery]')];
+    for (const p of paints) {
+      p.click();
+      V.renderFrame();
+      V.ride.setCourse(course);
+      await V.ride.setLight(light);
+      await V.ride.enter();
+      V.ride.sim.auto = true;
+      for (let i = 0; i < 20; i++) V.ride.update(1 / 60);
+      V.renderFrame();
+      V.renderFrame();
+      V.ride.exit();
+    }
+    paints[0]?.click();
+  }, { course: courses.split(',')[0], light: lights.split(',')[0] });
+}
 for (const course of courses.split(',')) {
   for (const [j, light] of lights.split(',').entries()) {
     await page.evaluate(async ({ course, light, race, first }) => {

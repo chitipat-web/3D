@@ -219,6 +219,7 @@ export class Ride {
     this.shiny = true; // no trouble to keep up
     this.quick = false; // 120 pictures a second
     this.casting = true; // the bike throws a shadow; only not while the phone is measured
+    this.wet = false; // water mirrors something: that is drawn before every other picture
     this.shaded = false; // and did so in the last picture
     this.turn = 0;
     // steering head: turns about the fork's axis
@@ -792,7 +793,8 @@ export class Ride {
   // between it moves along: nothing else throws one there, and the light goes with the bike.
   #shade(steady) {
     const { key } = this.lights;
-    const keep = this.quick && steady && this.shaded && this.turn % 2 === 1 && !!key.shadow.map;
+    // not before the picture that has the paint's surroundings to draw as well, unless water is drawn before the others
+    const keep = this.quick && steady && this.shaded && this.turn % 2 === (this.wet ? 1 : 0) && !!key.shadow.map;
     key.shadow.autoUpdate = this.casting && !keep;
     this.shaded = this.quick && steady && this.casting;
     if (keep) key.shadow.updateMatrices(key);
@@ -809,6 +811,7 @@ export class Ride {
     const off = quick && this.turn % 2 === 1;
     const back = behind && (quick ? this.turn === 2 : this.turn % 2 === 1);
     this.still?.blind(); // from elsewhere the lake shows something else
+    if (off || !quick) this.wet = false; // is water drawn in between
     if (!fine || !this.real) this.around.rest();
     else if (!off && !back) {
       tmp.copy(this.rig.position);
@@ -825,10 +828,12 @@ export class Ride {
     else if (off || !quick || !this.still.again(camera)) {
       this.still.lay(water.geometry.boundingSphere.center.x, water.geometry.boundingSphere.center.y, water.geometry.boundingSphere.center.z, UP);
       this.still.draw(this.renderer, this.scene, camera, [this.sky, this.effects.group, this.rain.mesh, this.ghost.group], size);
+      this.wet = true;
     }
     if (!this.rain.mesh.visible) return;
     if (!fine) return this.mirror.rest();
     const { sim, mirror, rig } = this;
+    this.wet = true;
     if (quick && !off && mirror.stay(camera)) return;
     const { x, y, z } = rig.position;
     tmp.set((sim.rise(-1, 0) - sim.rise(1, 0)) / 2, 1, (sim.rise(0, -1) - sim.rise(0, 1)) / 2).normalize();

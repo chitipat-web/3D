@@ -12,6 +12,15 @@ const AGAIN = 20; // seconds of 60 before 120 is tried once more
 const WAITS = [3, 2, 1.4, 1]; // seconds of ease before each step up, as long as they all hold
 const PATIENT = 3; // half seconds in a row that are too slow, before 120 is given up
 const IDLE = 0.6; // of a picture's time: a card that needs less is not what holds it up
+// Where the app says for how much of the time the card was at work (busy): what holds
+// a picture up has no pause. One that has little to do takes its time over it, so ms
+// a picture say nothing about what it could do.
+const FULL = 0.86;
+const PRESSED = 0.93; // hardly a pause any more: then a few that are left out are too many
+const TIGHT = 1.03;
+const ROOM = 0.8; // as much of it as a sharper picture may take up at a guess
+const SOON = 1; // seconds of ease before that one
+const PATIENCE = 30; // seconds at most, there, before what did not last is tried again
 const LEAST = { 120: 0.55, auto: 0.66 }; // of the sharpness there could be, before 120 is given up
 
 // The shares of the screen's own pixels to choose from, sharpest first.
@@ -37,6 +46,7 @@ export class Pace {
     this.fps = 0; // over the last second
     this.best = QUICK; // ms a frame at 120
     this.card = 0; // ms a frame that the graphics card needs, where that is known
+    this.busy = null; // share of the time that it is at work, likewise
     this.span = 0;
     this.count = 0;
     this.load(steps, { share, rate });
@@ -51,6 +61,8 @@ export class Pace {
     this.fast = rate === 120 || rate === 'auto';
     this.grace = this.fast ? GRACE : 0;
     this.tries = this.fast ? 1 : 0; // that are left
+    this.slow = 0; // times in a row that it was late
+    this.fell = 0; // times that the trimming had to go
     this.calm = 0;
     this.hold = 0; // seconds of ease before trying a sharper step, once one did not last
     this.climbs = 0; // steps up that did
@@ -66,6 +78,11 @@ export class Pace {
 
   get share() {
     return this.rungs?.[this.at].share ?? 1;
+  }
+
+  // Is it not the card that holds it up? null: nobody says
+  get idle() {
+    return this.busy === null ? null : this.busy < FULL;
   }
 
   get lean() {
@@ -110,7 +127,7 @@ export class Pace {
   #again() {
     this.tries--;
     this.fast = true;
-    const some = this.card > 0 && this.card < this.best * IDLE ? 1 : this.rungs.findIndex((r) => r.lean && r.share <= this.steps[0] * 0.8);
+    const some = (this.busy === null ? this.card > 0 && this.card < this.best * IDLE : this.busy * 2 < FULL) ? 1 : this.rungs.findIndex((r) => r.lean && r.share <= this.steps[0] * 0.8);
     this.#go(some < 0 ? 1 : some);
     this.settled(false);
   }
@@ -143,12 +160,15 @@ export class Pace {
     const { aim } = this;
     const last = this.rungs.length - 1;
     this.list = [];
-    if (ms > aim * LATE) {
+    if (ms > aim * (this.busy > PRESSED ? TIGHT : LATE)) {
       this.since = 0;
       this.ease = 0;
+      const { idle } = this;
+      // One that gets more to do needs a moment to get up to speed, and a hiccup is over by then.
+      if (idle !== null && ++this.slow < 2 && ms < aim * 1.6) return;
       // Came back late after a step up: wait longer before the next try.
-      if (this.up && performance.now() - this.up < 8000) {
-        this.hold = Math.min(240, (this.hold || 3) * 2.5);
+      if (this.up && performance.now() - this.up < 8000 && !idle) {
+        this.hold = Math.min(idle === null ? 240 : PATIENCE, (this.hold || 3) * 2.5);
         if (this.at === 0) this.top = 1; // reflections that come and go are worse than none
       }
       this.up = this.climbs = 0;
@@ -167,9 +187,9 @@ export class Pace {
         }
       } else if (this.down) this.down = null;
       if (this.stuck) return;
-      let to = Math.min(last, this.at + (ms > aim * 2.4 ? 6 : ms > aim * 1.5 ? 3 : 2));
+      let to = Math.min(last, this.at + (ms > aim * 2.4 ? 6 : ms > aim * 1.5 ? 3 : ms > aim * LATE ? 2 : 1));
       // the card has time to spare: fewer pixels would only look worse
-      if (this.card > 0 && this.card < aim * IDLE) to = Math.max(1, this.at);
+      if (idle ?? (this.card > 0 && this.card < aim * IDLE)) to = Math.max(1, this.at);
       // 120 only as long as the picture stays about as sharp as it could be
       if (this.fast) {
         const least = this.steps[0] * LEAST[this.rate];
@@ -177,16 +197,20 @@ export class Pace {
         else if (to === this.at || this.rungs[to].share < least) return this.#settle();
       }
       if (this.at === to) return;
+      if (this.busy !== null && this.at === 0 && ++this.fell > 1) this.top = 1; // not to and fro with it
       this.down ??= { ms, from: this.at, idle: 0 };
       this.#go(to);
     } else {
       this.down = null;
-      this.late = 0;
-      this.ease = ms < aim * EASY ? this.ease + this.since : 0;
+      this.late = this.slow = 0;
+      this.ease = ms < aim * (this.idle ? LATE : EASY) ? this.ease + this.since : 0; // a hiccup says nothing about the card
       this.calm += this.since;
       this.since = 0;
       if (!this.fast && this.tries && this.calm > AGAIN && this.at < 2) return this.#again();
-      if (this.ease > (this.hold || WAITS[Math.min(this.climbs, WAITS.length - 1)]) && this.at > this.top) {
+      const wait = this.hold || WAITS[Math.min(this.climbs, WAITS.length - 1)];
+      // surely enough left for it, even if all of its work were pixels
+      const sure = this.at > 0 && this.busy !== null && this.busy * (this.rungs[this.at - 1].share / this.share) ** 2 < ROOM;
+      if (this.ease > (sure ? Math.min(SOON, wait) : wait) && this.at > this.top) {
         this.ease = 0;
         this.climbs++;
         this.up = performance.now();

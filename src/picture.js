@@ -240,7 +240,7 @@ export class Picture {
       this.size0 = this.own.map((n) => Math.max(1, Math.ceil(n * this.room)));
       t.width = t.height = 0; // so that it is taken for another size, whatever part was in use
       t.setSize(...this.size0);
-      dropDepth(this.renderer, t);
+      if (t.samples) dropDepth(this.renderer, t); // with one sample it is the only one there is
     }
     const [w, h] = this.pixels;
     t.viewport.set(0, 0, w, h);

@@ -190,6 +190,72 @@ ok(r.fps > 118 && r.log.length === 1, `every pixel, quick enough: ${tell(r)}`);
 r = quick(PHONE, { per: 4, sharp: 1, hold: false });
 ok(r.fps > 55 && r.log.every(([, q]) => q === 1), `every pixel, not quick enough: keeps the full picture: ${tell(r)}`);
 
+// ---- the iPhone app, where the card works by itself and the app says how much of the
+// time it does. It takes its time over little work: its clock follows what there is to do.
+// full, fixed: ms at its quickest for every pixel of the screen, and whatever the picture
+// hiccup: every so many seconds something else holds the pictures up for 45 ms
+// spell: every so many seconds the page needs 10 ms a picture for two seconds, as where many ride close by
+function metal({ full, fixed = 1.5, page = 3, hiccup = 0, spell = 0, rate = 120, seconds = 90, told = true, start = 1, hot = null }) {
+  now.t = 1000;
+  let step;
+  const log = [];
+  const pace = new Pace(ladder({ ...PHONE, sharp: 'auto' }), { share: start, rate, apply: (s) => { step = s; log.push([now.t / 1000 - 1, s.share, !!s.fast]); } });
+  pace.best = 1000 / 120;
+  let script = 0;
+  let [clock, ready, was, at, work, n, skipped, sharp, drawn, k] = [0.4, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < seconds * 120; i++) {
+    now.t = 1000 + (i * 1000) / 120;
+    if (i % 6 === 0) { // the clock goes for three quarters of the time at work
+      clock = Math.min(hot && now.t > 1000 + hot.at * 1000 ? hot.most : 1, Math.max(0.35, clock + ((work - was) / 50 / 0.75 - 1) * clock * 0.3));
+      was = work;
+    }
+    if (i % 120 === 119) {
+      const busy = work / 1000;
+      if (told) pace.busy = busy;
+      pace.card = busy * 1000 / Math.max(1, n) * (told ? 1 : 1.4);
+      [work, was, n] = [0, 0, 0];
+    }
+    if (!step.fast && ++k % 2) continue;
+    const held = hiccup && now.t % (hiccup * 1000) < 45;
+    if (held || script - now.t > 8.33 || ready - now.t > 2.2 * 8.33) {
+      if (now.t > 21000) skipped++;
+      continue;
+    }
+    pace.frame((now.t - at) / 1000);
+    at = now.t;
+    const ms = (fixed + (full - fixed) * step.share ** 2) / clock;
+    const own = spell && now.t % (spell * 1000) < 2000 ? 10 : page;
+    script = Math.max(script, now.t) + own;
+    const from = Math.max(ready, script);
+    ready = from + ms;
+    work += ms;
+    n++;
+    if (now.t > 21000) {
+      drawn++;
+      sharp += step.share;
+    }
+  }
+  const turns = log.filter(([, , f], i) => i && f !== log[i - 1][2]).length;
+  return { step, fps: drawn / (seconds - 20), sharp: sharp / drawn, turns, changes: log.filter(([t]) => t > 20).length };
+}
+const say = (r) => `${r.fps.toFixed(1)} a second, share ${r.sharp.toFixed(2)} on the whole${r.step.fast ? ', fast' : ''}, ${r.changes} changes after 20 s`;
+r = metal({ full: 5 });
+ok(r.fps > 119 && r.sharp > 0.99 && r.turns === 0, `Metal, a quick card: every pixel at 120: ${say(r)}`);
+r = metal({ full: 5, hiccup: 5 });
+ok(r.fps > 117 && r.sharp > 0.97 && r.turns === 0, `something else holds it up now and then: the picture stays sharp: ${say(r)}`);
+r = metal({ full: 5, spell: 12 });
+ok(r.fps > 114 && r.sharp > 0.97 && r.turns === 0 && r.changes < 4, `the page is busy for two seconds now and then: fewer pixels would not help, and what is mirrored does not come and go: ${say(r)}`);
+r = metal({ full: 5, start: 0.6 });
+ok(r.fps > 119 && r.sharp > 0.99, `was soft the last time: sharp again: ${say(r)}`);
+r = metal({ full: 10 });
+ok(r.fps > 116 && r.sharp > 0.72 && r.turns === 0, `a slower one: as sharp as it can: ${say(r)}`);
+r = metal({ full: 10, hiccup: 5 });
+ok(r.fps > 114 && r.sharp > 0.7 && r.turns === 0, `and with hiccups: ${say(r)}`);
+r = metal({ full: 5, hot: { at: 40, most: 0.5 } });
+ok(r.fps > 114 && r.sharp > 0.8, `gets hot, and does half as much: ${say(r)}`);
+r = metal({ full: 26, fixed: 11 });
+ok(Math.abs(r.fps - 60) < 2 && !r.step.fast && r.sharp > 0.52, `much too slow for 120: 60: ${say(r)}`);
+
 // ---- the time between two pictures, as the ride gets it: the browser's clock is
 // off by up to a millisecond, and now and then a picture is left out
 function even({ hz, twice = false, round = 1, drop = 0, seconds = 20, then = null }) {

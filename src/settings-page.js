@@ -110,7 +110,7 @@ export class SettingsPage {
     this.page = PAGES.find((p) => p.id === id);
     for (const b of $('#set-tabs').children) b.setAttribute('aria-selected', String(b.id === 'set-tab-' + id));
     const list = $('#set-list');
-    list.replaceChildren(...(id === 'picture' ? [this.#looks(), this.#trial(), ...(this.ways.app ? [this.#metal()] : [])] : id === 'hands' ? [this.#hands()] : []), ...this.page.lines.map((q) => this.#line(q)), this.#foot());
+    list.replaceChildren(...(id === 'picture' ? [this.#looks(), this.#trial(), ...this.#ride(), ...(this.ways.app ? [this.#metal()] : [])] : id === 'hands' ? [this.#hands()] : []), ...this.page.lines.map((q) => this.#line(q)), this.#foot());
     list.scrollTop = 0;
     this.#show();
   }
@@ -185,6 +185,12 @@ export class SettingsPage {
     this.trial = show; // the one that is on the page now
     show();
     return box;
+  }
+
+  // what the last ride was like, to be read off a picture of the screen (ride-record.js)
+  #ride() {
+    const lines = this.ways.lastRide?.();
+    return lines ? [el('div', { className: 'set-trial', id: 'set-ride' }, el('span', {}, el('b', { textContent: 'การขี่ครั้งล่าสุดลื่นแค่ไหน' }), el('small', { textContent: 'เฟรมเรต ความคม และสิ่งที่เกมต้องรอ' })), ...lines.map((t) => el('p', { textContent: t })))] : [];
   }
 
   // who draws: the phone app itself (far.js), or the page

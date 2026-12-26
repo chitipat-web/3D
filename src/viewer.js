@@ -38,6 +38,7 @@ import { dropDepth } from './scrap.js';
 import { bringOut, byShader, drawing, feed, rank } from './ride-lean.js';
 import { SettingsPage } from './settings-page.js';
 import { openFar } from './far-link.js';
+import { RideRecord, lastRide, rideLines } from './ride-record.js';
 import { keepTry, lastTry, tryPhone } from './try-phone.js';
 import { hasTouch, setUpApp, canFill, fill, filled, stayAwake, phoneApp, keepFile } from './app.js';
 
@@ -69,7 +70,7 @@ const wantsQuick = () => settings.fps === 120 || (settings.fps === 'auto' && qui
 // Where that did not work, the canvas is handed over as in Safari, until there is
 // another version of the game.
 const PAIRS = 'zx6r-pairs';
-const FOUND = 67; // what this version has found out about the phone does not count for the next one
+const FOUND = 68; // what this version has found out about the phone does not count for the next one
 let pairs = !!phoneApp?.turns && wantsQuick() && localStorage.getItem(PAIRS) !== `no ${FOUND}`;
 // Best of all, the app draws by itself, and calls for each picture (far.js). The
 // canvas stays empty then, and what is under the page is seen through it.
@@ -1629,6 +1630,7 @@ const WARM = 29; // a layer for what is being made ready
       // uploaded and drawn once, in or out of view.
       async warm(tell) {
         const how = { share: savedPicture(), rate: rate(), lean: false };
+        record.start([ride.track?.course?.name, bikeOf(kind.id).name, ride.race ? 'แข่ง' : ''].filter(Boolean).join(' · '));
         if (pace) pace.load(steps(), how);
         else pace = new Pace(steps(), { ...how, apply: usePicture, settled: tooSlow });
         resize();
@@ -1738,6 +1740,7 @@ const WARM = 29; // a layer for what is being made ready
         controls.enabled = true;
         beam.visible = true;
         savePicture();
+        record.end(picture.own);
         picture.slim = false;
         picture.share = before.share;
         setLights(before.lights);
@@ -1811,7 +1814,7 @@ let tired = false; // 120 was too much; asked for, it is tried again with every 
 const rate = () => (settings.fps !== 'auto' ? settings.fps : !tired && (beat.native || ((beat.twice || far) && quickScreen)) ? 'auto' : 60);
 // The settings say so, and the line with the frame rate: nothing in the way of the road.
 function tooSlow(slow) {
-  if (slow && !tired) why ||= work * 2 > 13 ? 'หน้าเกมช้า' : 'การ์ดจอไม่ทัน';
+  if (slow && !tired) why ||= work * 2 > 13 ? 'หน้าเกมช้า' : !pace.idle ? 'การ์ดจอไม่ทัน' : glass?.hot > 1 ? 'เครื่องร้อน' : 'ภาพมาไม่ตรงจังหวะ';
   tired = slow;
   if (!slow) why = '';
 }
@@ -1821,10 +1824,15 @@ let glass = null;
 let odd = 0; // seconds that something was not as it should be
 let why = ''; // 120 was given up
 async function lookAtGlass() {
-  const [s, beats, upper, lower, late, card, , uneven, known] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
+  const [s, beats, upper, lower, late, card, own, uneven, known, , under, hot] = (await phoneApp?.shown?.().catch(() => null)) ?? [];
   if (!(s > 0.5 && s < 3) || !ride.active || !(pace.fast || far)) return;
   glass = { rate: Math.round(beats / s), seen: Math.round((upper + lower) / s), card, even: known > 5 ? Math.max(0, Math.round(100 * (1 - (uneven + late) / beats))) : null }; // even: came when it should
-  if (far && upper + lower > 5) pace.card = card;
+  if (far && upper + lower > 5) {
+    pace.card = card;
+    // the share of the time that the card was at work, where the app counts it without what overlaps
+    if (under !== undefined) pace.busy = Math.min(1, (card * (upper + lower)) / (s * 1000));
+  }
+  Object.assign(glass, { busy: far ? pace.busy : null, own: far ? own : undefined, late: known > 5 ? late / s : undefined, uneven: known > 5 ? uneven / s : undefined, hot });
   if (!(picture.pair || (far && pace.fast)) || document.hidden) return;
   const held = glass.rate < 100; // a power saver, heat, or as set for the whole phone
   odd = held || (picture.pair && !lower) ? odd + 1 : 0;
@@ -1834,12 +1842,25 @@ async function lookAtGlass() {
   why = held ? `จอให้แค่ ${glass.rate} Hz` : 'แอปสลับภาพไม่ได้';
   pace.steady();
 }
+// the first shader that the app has nothing for, by the name three.js gives it
+const lacking = () => {
+  const text = far.lack.values().next().value?.join('\n') ?? '';
+  return (/#define SHADER_NAME (\S+)/.exec(text) ?? /#define SHADER_TYPE (\S+)/.exec(text))?.[1] ?? '?';
+};
+const record = new RideRecord(FOUND);
+// a second of the ride, for the line in the settings
+function noteSecond() {
+  if (!ride.active || document.hidden || setPage.on) return;
+  const { fast, share, fps } = pace;
+  const { busy, own, late, uneven, hot } = (far && glass) || {};
+  if (fps) record.add({ fps: (far && glass?.seen) || fps, fast, share, work, own, busy, late, uneven, heat: hot, why });
+}
 function figuresLine() {
   const fps = Math.round(((picture.pair || far) && glass?.seen) || pace.fps);
   if (!fps) return '';
   const screen = glass && pace.fast ? ` · จอ ${glass.rate} Hz` : '';
   const even = far && glass?.even != null ? ` · นิ่ง ${glass.even}%` : '';
-  return `v${FOUND} · ${fps} fps${screen}${even} · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${far ? ` · ${phoneApp.by ?? 'Metal'}${glass?.card ? ` ${glass.card.toFixed(1)} ms` : ''}${far.lack.size ? ` · ขาด ${far.lack.size}` : ''}` : ''}${tired ? ` · 120 ไม่ไหว: ${why}` : ''}`;
+  return `v${FOUND} · ${fps} fps${screen}${even} · ${Math.round(pace.share * 100)}% · ${work.toFixed(1)} ms${far ? ` · ${phoneApp.by ?? 'Metal'}${glass?.busy != null ? ` ${Math.round(glass.busy * 100)}%` : glass?.card ? ` ${glass.card.toFixed(1)} ms` : ''}${glass?.hot > 1 ? ' · เครื่องร้อน' : ''}${far.lack.size ? ` · ขาด ${far.lack.size}: ${lacking()}` : ''}` : ''}${tired ? ` · 120 ไม่ไหว: ${why}` : ''}`;
 }
 // a power saver holds the screen of an iPhone at 60, whatever is drawn
 async function askSaver() {
@@ -2131,7 +2152,8 @@ function frame(t, low) {
       shown = now;
       if (rate() !== pace.rate) pace.load(steps(), { rate: rate() }); // the screen turned out to be quicker
       askScreen(pace.fast || picture.pair);
-      if (picture.pair || far) lookAtGlass();
+      if (picture.pair || far) lookAtGlass().then(noteSecond);
+      else noteSecond();
       if (settings.count) $('#ride-fps').textContent = figuresLine();
     }
     return;
@@ -2224,6 +2246,10 @@ const setPage = new SettingsPage({
     rates: () => (quickScreen || beat.native ? [120, 60] : [60]),
     run: measure,
     choose: chooseFor,
+  },
+  lastRide() {
+    const r = (ride.active && record.sum(picture.own)) || lastRide(FOUND);
+    return r && rideLines(r, far ? `การ์ดจอ (${phoneApp.by ?? 'Metal'})` : undefined);
   },
   app: phoneApp?.drawBy && { own: !!far, by: phoneApp.by ?? 'Metal', why: phoneApp.why, change: () => phoneApp.drawBy(far ? 'web' : 'app') },
   game: ride.options(),

@@ -219,7 +219,8 @@ final class FarPlayer: @unchecked Sendable {
     private var drawing = 0 // on their way through here, or through the card
     private var errors = 0
     private var bad: String?
-    private var figures = (since: CACurrentMediaTime(), beats: 0, shown: 0, own: 0.0, card: 0.0, late: 0, uneven: 0, known: 0)
+    private var figures = (since: CACurrentMediaTime(), beats: 0, shown: 0, own: 0.0, card: 0.0, late: 0, uneven: 0, known: 0, under: 0.0)
+    private var worked = 0.0 // until when the card was at work
     private var steps: Steps // when they go to the screen
     private let unit: Double
 
@@ -381,14 +382,16 @@ final class FarPlayer: @unchecked Sendable {
 
     /// Since it was last asked for: seconds, beats of the screen, pictures, nothing, those
     /// that were late; then, ms a picture: the card, this app; and how many came to the
-    /// screen out of step, of how many that is known, and how many beats they wait for it.
+    /// screen out of step, of how many that is known, how many beats they wait for it,
+    /// ms from when the card begins with one until it is through, and how hot the phone is (0–3).
     func count() -> [Double] {
         safe {
             let now = CACurrentMediaTime()
             let f = figures
-            figures = (now, 0, 0, 0, 0, 0, 0, 0)
+            figures = (now, 0, 0, 0, 0, 0, 0, 0, 0)
             let n = Double(max(1, f.shown))
-            return [now - f.since, Double(f.beats), Double(f.shown), 0, Double(f.late), f.card * 1000 / n, f.own * 1000 / n, Double(f.uneven), Double(f.known), steps.timed ? Double(steps.hold) : -1]
+            return [now - f.since, Double(f.beats), Double(f.shown), 0, Double(f.late), f.card * 1000 / n, f.own * 1000 / n, Double(f.uneven), Double(f.known), steps.timed ? Double(steps.hold) : -1,
+                    f.under * 1000 / n, Double(ProcessInfo.processInfo.thermalState.rawValue)]
         }
     }
 
@@ -577,7 +580,10 @@ final class FarPlayer: @unchecked Sendable {
             drawing -= 1
             if shown { figures.shown += 1 }
             if shown, due > 0, c.gpuEndTime > 0 { steps.done(c.gpuEndTime, for: due) }
-            figures.card += max(0, c.gpuEndTime - c.gpuStartTime)
+            // it begins with the next one while it is still at this one: that time counts once
+            figures.card += max(0, c.gpuEndTime - max(c.gpuStartTime, worked))
+            figures.under += max(0, c.gpuEndTime - c.gpuStartTime)
+            worked = max(worked, c.gpuEndTime)
             if c.status == .error { errors += 1 } else if shown { errors = 0 }
             return errors
         }
