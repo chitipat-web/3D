@@ -26,6 +26,7 @@ export const TAPE = {
 
 const texts = new WeakMap(); // texture -> what is known of it
 const places = new WeakMap(); // where a value goes -> [program, name]
+const sources = new Set(); // what the card has got its shapes and pictures from
 
 const BOUND = { 0xde1: 0x8069, 0x8513: 0x8514, 0x806f: 0x806a, 0x8c1a: 0x8c1d }; // 2D, cube, 3D, layers -> what is bound there
 const kind = (target) => (target >= 0x8515 && target <= 0x851a ? 0x8513 : target);
@@ -60,6 +61,23 @@ export function watch() {
     if (t) Object.assign(t, { made: true, levels: Math.floor(Math.log2(Math.max(t.w, t.h))) + 1 });
   });
   after('getUniformLocation', (gl, [program, name], at) => at && places.set(at, [program, name]));
+  const from = (what) => {
+    const big = what?.buffer ?? what;
+    if (big instanceof HTMLCanvasElement || big instanceof ImageBitmap || (big instanceof ArrayBuffer && big.byteLength > 20000)) sources.add(big);
+  };
+  after('bufferData', (gl, a) => from(a[1]));
+  for (const k of ['texImage2D', 'texSubImage2D', 'texSubImage3D']) after(k, (gl, a) => from(a.findLast((x) => typeof x === 'object')));
+}
+
+// The game is over: the card has all of it, and the page needs the room.
+export function letGo() {
+  for (const s of sources) {
+    if (s instanceof HTMLCanvasElement) s.width = s.height = 0;
+    else if (s instanceof ImageBitmap) s.close();
+    else if (s.transfer) s.transfer(0);
+    else structuredClone(s, { transfer: [s] });
+  }
+  sources.clear();
 }
 
 // Which shaders: the same text always has the same name.

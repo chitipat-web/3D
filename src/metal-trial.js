@@ -4,7 +4,7 @@
 // the browser takes, writes down some seconds of what the graphics card is told
 // (record.js), and hands that to the app, which draws it again (app/ios/ZX6R/RidePlayer.swift).
 // To be the first import of viewer.js: what the others read when they begin is set here.
-import { Recorder, watch } from './record.js';
+import { letGo, Recorder, watch } from './record.js';
 
 const asked = new URLSearchParams(location.search).get('record');
 export const recording = asked !== null && !!window.ZX6RApp?.play;
@@ -31,17 +31,31 @@ if (recording) {
 
 const breath = () => new Promise((r) => setTimeout(r));
 
-// The file, in pieces of the size the app takes them.
+// The file, in pieces of the size the app takes them. Written out by hand: btoa and
+// all the strings on the way to it left four times as much behind to be swept up.
+const LETTERS = new TextEncoder().encode('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/');
 class Post {
   constructor(app) {
     this.app = app;
     this.box = new Uint8Array(3 << 18); // a multiple of 3, so that they join
     this.n = 0;
+    this.letters = new Uint8Array(4 << 18);
+    this.read = new TextDecoder('latin1');
   }
 
   async #give(bytes) {
-    let text = '';
-    for (let i = 0; i < bytes.length; i += 0x6000) text += btoa(String.fromCharCode(...bytes.subarray(i, i + 0x6000)));
+    const { letters } = this;
+    const n = bytes.length;
+    let k = 0;
+    for (let i = 0; i < n; i += 3) {
+      const b = i + 1 < n ? bytes[i + 1] : 0;
+      const c = i + 2 < n ? bytes[i + 2] : 0;
+      letters[k++] = LETTERS[bytes[i] >> 2];
+      letters[k++] = LETTERS[((bytes[i] & 3) << 4) | (b >> 4)];
+      letters[k++] = i + 1 < n ? LETTERS[((b & 15) << 2) | (c >> 6)] : 61;
+      letters[k++] = i + 2 < n ? LETTERS[c & 63] : 61;
+    }
+    const text = this.read.decode(letters.subarray(0, k));
     if (!(await this.app.add(text))) throw new Error('ที่ว่างในเครื่องไม่พอ');
   }
 
@@ -164,6 +178,7 @@ export async function record({ ride, renderer, picture, draw, app, stop, shaders
   }
   if (tape.lack.size) console.warn('shaders nobody has translated:', [...tape.lack.keys()].join(' '));
   if (tape.odd.size) console.warn('not written down:', JSON.stringify([...tape.odd]));
+  letGo();
   await tell('กำลังส่งให้แอป…');
   let said = 0;
   const file = tape.file({ size: [w, h], hz: 120, web, lack: Object.fromEntries(tape.lack), odd: [...tape.odd.keys()] }, { frame: SHOT, pixels: shot }, (share) => {
